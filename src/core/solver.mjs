@@ -1,0 +1,111 @@
+import {invalid} from './errors.mjs';
+
+// Solves x = d + Z·x, where column j of Z holds what one unit of product j needs from every other product.
+// Small systems use LU with pivoting. Large ones use Gauss–Seidel, then BiCGSTAB. A result is only returned if its residual is small.
+const DENSE=700,TOLERANCE=1e-10;
+
+export class Matrix{
+  constructor(n,entries){ // entries: Map<column, Map<row, value>> as an array of Maps
+    this.n=n;
+    const rows=new Int32Array(n+1),cols=new Int32Array(n+1);let count=0;
+    for(let j=0;j<n;j++)for(const [i,v] of entries[j])if(v){rows[i+1]++;cols[j+1]++;count++;}
+    for(let i=0;i<n;i++){rows[i+1]+=rows[i];cols[i+1]+=cols[i];}
+    this.size=count;
+    this.row={start:rows,index:new Int32Array(count),value:new Float64Array(count)};
+    this.col={start:cols,index:new Int32Array(count),value:new Float64Array(count)};
+    const r=rows.slice(),c=cols.slice();
+    for(let j=0;j<n;j++)for(const [i,v] of entries[j])if(v){
+      let k=r[i]++;this.row.index[k]=j;this.row.value[k]=v;
+      k=c[j]++;this.col.index[k]=i;this.col.value[k]=v;
+    }
+  }
+  // (I − Z)·x, or its transpose.
+  apply(x,transpose=false,out=new Float64Array(this.n)){
+    const {start,index,value}=transpose?this.col:this.row;
+    for(let i=0;i<this.n;i++){let s=x[i];for(let k=start[i];k<start[i+1];k++)s-=value[k]*x[index[k]];out[i]=s;}
+    return out;
+  }
+  factor(){
+    if(this.lu)return this.lu;
+    const n=this.n,a=new Float64Array(n*n),p=new Int32Array(n);
+    for(let i=0;i<n;i++){a[i*n+i]=1;p[i]=i;}
+    const {start,index,value}=this.row;
+    for(let i=0;i<n;i++)for(let k=start[i];k<start[i+1];k++)a[i*n+index[k]]-=value[k];
+    for(let k=0;k<n;k++){
+      let m=k;for(let i=k+1;i<n;i++)if(Math.abs(a[i*n+k])>Math.abs(a[m*n+k]))m=i;
+      if(Math.abs(a[m*n+k])<1e-14)throw singular();
+      if(m!==k){for(let j=0;j<n;j++){const t=a[k*n+j];a[k*n+j]=a[m*n+j];a[m*n+j]=t;}const t=p[k];p[k]=p[m];p[m]=t;}
+      for(let i=k+1;i<n;i++){
+        const f=a[i*n+k]/=a[k*n+k];
+        if(f)for(let j=k+1;j<n;j++)a[i*n+j]-=f*a[k*n+j];
+      }
+    }
+    return this.lu={a,p};
+  }
+  solve(d,transpose=false){
+    let norm=0;for(const v of d)norm=Math.max(norm,Math.abs(v));
+    if(!norm)return {x:new Float64Array(this.n),residual:0,method:'none'};
+    let x,method;
+    if(this.n<=DENSE){x=this.direct(d,transpose);method='LU';}
+    else{
+      x=this.sweep(d,transpose,norm);method='Gauss–Seidel';
+      if(!x){x=this.krylov(d,transpose,norm);method='BiCGSTAB';}
+    }
+    const residual=this.residual(x,d,transpose)/norm;
+    if(!(residual<1e-7))throw singular();
+    return {x,residual,method};
+  }
+  residual(x,d,transpose){const r=this.apply(x,transpose);let m=0;for(let i=0;i<this.n;i++){const v=Math.abs(r[i]-d[i]);if(!(v<=m))m=v;}return m;}
+  direct(d,transpose){
+    const {a,p}=this.factor(),n=this.n,y=new Float64Array(n);
+    if(!transpose){
+      for(let i=0;i<n;i++){let s=d[p[i]];for(let j=0;j<i;j++)s-=a[i*n+j]*y[j];y[i]=s;}
+      for(let i=n-1;i>=0;i--){let s=y[i];for(let j=i+1;j<n;j++)s-=a[i*n+j]*y[j];y[i]=s/a[i*n+i];}
+      return y;
+    }
+    for(let i=0;i<n;i++){let s=d[i];for(let j=0;j<i;j++)s-=a[j*n+i]*y[j];y[i]=s/a[i*n+i];}
+    for(let i=n-1;i>=0;i--){let s=y[i];for(let j=i+1;j<n;j++)s-=a[j*n+i]*y[j];y[i]=s;}
+    const x=new Float64Array(n);for(let i=0;i<n;i++)x[p[i]]=y[i];
+    return x;
+  }
+  sweep(d,transpose,norm){
+    const n=this.n,{start,index,value}=transpose?this.col:this.row,x=Float64Array.from(d);
+    let last=Infinity,stale=0;
+    for(let turn=0;turn<2000;turn++){
+      // Suppliers come after their consumers, so demand is settled going down and intensities going up.
+      for(let s=0;s<n;s++){
+        const i=transpose?n-1-s:s;let sum=d[i],own=1;
+        for(let k=start[i];k<start[i+1];k++)if(index[k]===i)own-=value[k];else sum+=value[k]*x[index[k]];
+        if(Math.abs(own)<1e-14)return null;
+        x[i]=sum/own;
+      }
+      if(turn%5===4){
+        const r=this.residual(x,d,transpose)/norm;
+        if(r<TOLERANCE)return x;
+        if(!(r<1e12))return null;
+        if(r>last*.95){if(++stale>8)return null;}else stale=0;
+        last=r;
+      }
+    }
+    return null;
+  }
+  krylov(d,transpose,norm){
+    const n=this.n,x=new Float64Array(n),r=Float64Array.from(d),r0=Float64Array.from(d,(v,i)=>v+norm*(.5+((i*2654435761>>>0)%1000)/1000)),p=new Float64Array(n),v=new Float64Array(n),s=new Float64Array(n),t=new Float64Array(n);
+    const dot=(a,b)=>{let z=0;for(let i=0;i<n;i++)z+=a[i]*b[i];return z;};
+    let rho=1,alpha=1,omega=1;
+    for(let turn=0;turn<5000;turn++){
+      const next=dot(r0,r);if(!next)break; // a shadow residual with full support avoids an early breakdown for unit demand
+      const beta=next/rho*(alpha/omega);rho=next;
+      for(let i=0;i<n;i++)p[i]=r[i]+beta*(p[i]-omega*v[i]);
+      this.apply(p,transpose,v);alpha=rho/dot(r0,v);
+      for(let i=0;i<n;i++)s[i]=r[i]-alpha*v[i];
+      this.apply(s,transpose,t);const tt=dot(t,t);omega=tt?dot(t,s)/tt:0;
+      let max=0;
+      for(let i=0;i<n;i++){x[i]+=alpha*p[i]+omega*s[i];r[i]=s[i]-omega*t[i];max=Math.max(max,Math.abs(r[i]));}
+      if(max/norm<TOLERANCE)return x;
+      if(!omega||!Number.isFinite(max))break;
+    }
+    return x;
+  }
+}
+const singular=()=>invalid('The process network has no stable solution. Check for a process that consumes as much of its own product as it makes.');

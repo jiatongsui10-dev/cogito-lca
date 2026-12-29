@@ -1,0 +1,151 @@
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+import {invalid} from './errors.mjs';
+
+// One database is one SQLite file. Objects keep the openLCA JSON-LD form, so import and export lose nothing.
+export const folders={UnitGroup:'unit_groups',FlowProperty:'flow_properties',Flow:'flows',Process:'processes',ProductSystem:'product_systems',
+  ImpactMethod:'lcia_methods',ImpactCategory:'lcia_categories',Parameter:'parameters',Location:'locations',Source:'sources',Actor:'actors',
+  Currency:'currencies',DQSystem:'dq_systems',SocialIndicator:'social_indicators',Project:'projects',Result:'results',Epd:'epds'};
+export const newId=()=>randomUUID();
+export const ref=(o,type=o['@type'])=>({'@type':type,'@id':o['@id'],name:o.name});
+
+// Products a process can supply: product outputs and waste inputs that are not credits.
+export function supplies(process,typeOf){
+  const list=new Set();
+  for(const e of process.exchanges||[]){
+    const id=e.flow?.['@id'],type=typeOf(id)||e.flow?.flowType;
+    if(!id||e.isAvoidedProduct)continue;
+    if(type==='PRODUCT_FLOW'&&!e.isInput||type==='WASTE_FLOW'&&e.isInput)list.add(id);
+  }
+  return [...list];
+}
+
+export class Store{
+  constructor(file){
+    this.file=file;
+    this.db=new DatabaseSync(file);
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
+      CREATE TABLE IF NOT EXISTS providers(flow TEXT NOT NULL,process TEXT NOT NULL,PRIMARY KEY(flow,process)) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS by_process ON providers(process);
+      CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY,at TEXT NOT NULL,label TEXT NOT NULL,actor TEXT NOT NULL,undone INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS changes(batch INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,type TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT);
+      CREATE INDEX IF NOT EXISTS by_batch ON changes(batch);
+      CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY,at TEXT NOT NULL,name TEXT NOT NULL,json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
+    const q=sql=>this.db.prepare(sql);
+    this.q={
+      get:q('SELECT json FROM objects WHERE type=? AND id=?'),
+      put:q('INSERT INTO objects(type,id,name,category,extra,json) VALUES(?,?,?,?,?,?) ON CONFLICT(type,id) DO UPDATE SET name=excluded.name,category=excluded.category,extra=excluded.extra,json=excluded.json'),
+      del:q('DELETE FROM objects WHERE type=? AND id=?'),
+      clear:q('DELETE FROM providers WHERE process=?'),
+      provide:q('INSERT OR IGNORE INTO providers(flow,process) VALUES(?,?)'),
+      providers:q("SELECT p.process AS id,o.name,o.extra FROM providers p JOIN objects o ON o.type='Process' AND o.id=p.process WHERE p.flow=? ORDER BY o.name,o.id"),
+      kind:q("SELECT extra FROM objects WHERE type='Flow' AND id=?")
+    };
+    if(!this.meta('created'))this.meta('created',new Date().toISOString());
+  }
+  close(){this.db.close();}
+  meta(key,value){
+    if(value===undefined)return this.db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value;
+    this.db.prepare('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,String(value));
+    return value;
+  }
+  get revision(){return +(this.meta('revision')||0);}
+  bump(){this.meta('revision',this.revision+1);}
+  get(type,id){const row=this.q.get.get(type,id);return row?JSON.parse(row.json):null;}
+  need(type,id){
+    const o=typeof id==='string'&&this.get(type,id);
+    if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');
+    return o;
+  }
+  all(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').all(type).map(r=>JSON.parse(r.json));}
+  each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
+  flowType(id){const row=this.q.kind.get(id);return row?JSON.parse(row.extra||'{}').flowType:undefined;}
+  providers(flow){return this.q.providers.all(flow).map(r=>({id:r.id,name:r.name,...JSON.parse(r.extra||'{}')}));}
+  counts(){return Object.fromEntries(this.db.prepare('SELECT type,COUNT(*) AS n FROM objects GROUP BY type').all().map(r=>[r.type,r.n]));}
+  list(type,{query='',limit=100000,offset=0}={}){
+    const words=query.trim().split(/\s+/).filter(Boolean).slice(0,8);
+    const where=words.map(()=>"AND (name LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR extra LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')").join(' ');
+    const args=words.flatMap(w=>{const p='%'+w.replace(/[\\%_]/g,'\\$&')+'%';return [p,p,p,p];});
+    return this.db.prepare(`SELECT id,name,category,extra FROM objects WHERE type=? ${where} ORDER BY category,name LIMIT ? OFFSET ?`)
+      .all(type,...args,limit,offset).map(r=>({id:r.id,name:r.name,category:r.category,...JSON.parse(r.extra||'{}')}));
+  }
+  count(type,query){return query?.trim()?this.list(type,{query}).length:this.counts()[type]||0;}
+  extra(o){
+    const pick={};
+    if(o['@type']==='Flow'){
+      pick.flowType=o.flowType;
+      const p=o.flowProperties?.find(p=>p.isRefFlowProperty)||o.flowProperties?.[0];
+      const unit=p&&this.referenceUnit(p.flowProperty?.['@id']);
+      if(unit)pick.unit=unit.name;
+    }
+    if(o['@type']==='ImpactCategory')pick.unit=o.refUnit;
+    if(o['@type']==='Location')pick.code=o.code;
+    if(o['@type']==='Parameter'){pick.value=o.value;pick.formula=o.formula;}
+    if(o['@type']==='Process'&&o.processType)pick.processType=o.processType;
+    if(o.location){const l=this.get('Location',o.location['@id']);const code=l?.code||l?.name||o.location.code||o.location.name;if(code)pick.location=code;}
+    return pick;
+  }
+  referenceUnit(property){
+    const p=property&&this.get('FlowProperty',property),g=p&&this.get('UnitGroup',p.unitGroup?.['@id']);
+    return g?.units?.find(u=>u.isRefUnit)||null;
+  }
+  // Writes one object without history. Everything a person or the assistant edits goes through commit().
+  write(o){
+    const type=o?.['@type'],id=o?.['@id'];
+    if(!folders[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
+    this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),JSON.stringify(o));
+    if(type==='Process'){
+      this.q.clear.run(id);
+      for(const flow of supplies(o,f=>this.flowType(f)))this.q.provide.run(flow,id);
+    }
+  }
+  erase(type,id){this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  transaction(fn){
+    this.db.exec('BEGIN IMMEDIATE');
+    try{const value=fn();this.db.exec('COMMIT');return value;}
+    catch(e){this.db.exec('ROLLBACK');throw e;}
+  }
+  // writes: [{type,id,object|null}]. One confirmed action is one batch, and one undo step.
+  commit(label,actor,writes){
+    if(!writes.length)throw invalid('Nothing to save');
+    return this.transaction(()=>{
+      const batch=+this.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),label,actor).lastInsertRowid;
+      const log=this.db.prepare('INSERT INTO changes VALUES(?,?,?,?,?)');
+      for(const {type,id,object} of writes){
+        const before=this.q.get.get(type,id)?.json??null;
+        if(object){object.lastChange=new Date().toISOString();this.write(object);}
+        else this.erase(type,id);
+        log.run(batch,type,id,before,object?JSON.stringify(object):null);
+      }
+      this.bump();
+      return batch;
+    });
+  }
+  history(limit=100){
+    return this.db.prepare('SELECT b.id,b.at,b.label,b.actor,b.undone,COUNT(c.id) AS objects FROM batches b LEFT JOIN changes c ON c.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT ?').all(limit);
+  }
+  undo(batch){
+    return this.transaction(()=>{
+      const b=this.db.prepare('SELECT * FROM batches WHERE id=?').get(batch);
+      if(!b||b.undone)throw invalid('This change was already undone');
+      const list=this.db.prepare('SELECT rowid,* FROM changes WHERE batch=? ORDER BY rowid DESC').all(batch);
+      if(!list.length)throw invalid('An import cannot be undone. Use a separate database for trial imports.');
+      for(const c of list)if((this.q.get.get(c.type,c.id)?.json??null)!==c.after)
+        throw invalid('This object was changed again later. Undo the later change first.');
+      for(const c of list)if(c.before)this.write(JSON.parse(c.before));else{this.unused(c.type,c.id,list);this.erase(c.type,c.id);}
+      this.db.prepare('UPDATE batches SET undone=1 WHERE id=?').run(batch);
+      this.bump();
+      return b.label;
+    });
+  }
+  usedBy(type,id,limit=20){
+    return this.db.prepare("SELECT type,id,name FROM objects WHERE json LIKE ? AND NOT(type=? AND id=?) LIMIT ?").all('%"'+id+'"%',type,id,limit);
+  }
+  unused(type,id,within=[]){
+    const users=this.usedBy(type,id,200).filter(u=>!within.some(c=>c.type===u.type&&c.id===u.id));
+    if(users.length)throw invalid('Still used by '+users.slice(0,3).map(u=>u.name).join(', ')+(users.length>3?' and '+(users.length-3)+' more':''));
+  }
+}

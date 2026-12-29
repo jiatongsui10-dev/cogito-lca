@@ -1,0 +1,76 @@
+import {plan,review} from '../core/operations.mjs';
+import {invalid} from '../core/errors.mjs';
+
+const str={type:'string'},num={type:'number'};
+const kinds=['Flow','Process','ProductSystem','ImpactMethod','ImpactCategory','Parameter','FlowProperty','Location'];
+const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
+const target={target_type:{enum:['Process','ProductSystem']},target_id:str,method_id:str,amount:{type:'number',exclusiveMinimum:0,description:'In the reference unit of the product. Omit for the stored amount.'},
+  allocation:{enum:['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL']},parameters:{type:'object',additionalProperties:{type:'number'},description:'Parameter values for this run only. Use "name" for global and "processId::name" for process parameters.'}};
+export const tools=[
+  {name:'lca_overview',description:'Counts, impact methods and product systems of the open LCA database.',inputSchema:obj({})},
+  {name:'lca_search',description:'Search objects by words in name, category, location or ID. Search before proposing new flows, and reuse existing ones.',
+    inputSchema:obj({type:{enum:kinds},query:str,limit:{type:'integer',minimum:1,maximum:60}},['type'])},
+  {name:'lca_get',description:'Read one object: exchanges with internalId, units, providers, parameters, or impact factors.',inputSchema:obj({type:{enum:kinds},id:str},['type','id'])},
+  {name:'lca_check',description:'Rule-based check of a process: missing providers, estimates, allocation, mass hint.',inputSchema:obj({process_id:str},['process_id'])},
+  {name:'lca_calculate',description:'Calculate impacts. Returns totals, warnings and a result_id. Never compute impacts yourself.',inputSchema:obj(target,['target_type','target_id','method_id'])},
+  {name:'lca_contributions',description:'Largest processes and elementary flows behind one impact category of a calculated result.',
+    inputSchema:obj({result_id:str,category_id:str,limit:{type:'integer',minimum:1,maximum:40}},['result_id','category_id'])},
+  {name:'lca_propose',description:'Draft changes for the user to review. Nothing is saved until the user confirms in the app. Put related steps in one call and refer to new objects as "$key".',
+    inputSchema:obj({title:str,reason:str,operations:{type:'array',minItems:1,maxItems:100,items:{type:'object',required:['op'],properties:{
+      op:{enum:['create_flow','create_process','add_exchange','update_exchange','remove_exchange','set_parameter','create_system','set_factor']},
+      key:{type:'string',description:'Name for a new object, used later as "$key"'},name:str,category:str,location:str,description:str,
+      flowType:{enum:['product','waste','elementary']},property:{type:'string',description:'Flow property such as Mass, Energy, Volume'},
+      process:str,flow:{type:'string',description:'ID, "$key" or exact name'},internalId:{type:'integer'},amount:num,value:num,unit:str,input:{type:'boolean'},avoided:{type:'boolean',description:'Credit for a substituted product'},
+      provider:str,formula:str,source:{enum:['user','database','document','estimate'],description:'Where the number comes from. Use estimate for anything you supply yourself.'},
+      reference:{type:'object',properties:{flow:str,amount:num,unit:str}},
+      exchanges:{type:'array',items:{type:'object',properties:{flow:str,amount:num,unit:str,input:{type:'boolean'},avoided:{type:'boolean'},provider:str,formula:str,description:str,source:{enum:['user','database','document','estimate']}},required:['flow','amount','source']}},
+      parameters:{type:'array',items:{type:'object',properties:{name:str,value:num,formula:str,description:str,source:{enum:['user','database','document','estimate']}},required:['name']}}
+    }}}},['title','operations'])}
+];
+const round=v=>typeof v==='number'?+v.toPrecision(7):v;
+
+// run.proposals collects drafts. The model has no tool that writes.
+export function callTool({store,engine,run},name,a={}){
+  if(name==='lca_overview')return {database:run.database,counts:store.counts(),methods:store.list('ImpactMethod',{limit:60}).map(m=>({id:m.id,name:m.name})),
+    systems:store.list('ProductSystem',{limit:60}).map(s=>({id:s.id,name:s.name}))};
+  if(name==='lca_search'){
+    if(!kinds.includes(a.type))throw invalid('Unknown type');
+    const limit=Math.min(60,Math.max(1,a.limit||25)),rows=store.list(a.type,{query:a.query||'',limit:limit+1});
+    return {rows:rows.slice(0,limit),more:rows.length>limit};
+  }
+  if(name==='lca_get'){
+    if(!kinds.includes(a.type))throw invalid('Unknown type');
+    const o=store.need(a.type,a.id),base={id:o['@id'],name:o.name,category:o.category,description:o.description,location:o.location?.name};
+    if(a.type==='Process')return {...base,allocation:o.defaultAllocationMethod,parameters:(o.parameters||[]).map(p=>({name:p.name,value:p.value,formula:p.formula,description:p.description})),
+      exchanges:(o.exchanges||[]).slice(0,400).map(e=>({internalId:e.internalId,side:e.isAvoidedProduct?'credit':e.isInput?'input':'output',reference:e.isQuantitativeReference||undefined,
+        flow:e.flow?.name,flow_id:e.flow?.['@id'],flow_type:store.flowType(e.flow?.['@id']),amount:e.amount,formula:e.amountFormula,unit:e.unit?.name,provider:e.defaultProvider?.name,provider_id:e.defaultProvider?.['@id'],description:e.description})),
+      exchange_count:o.exchanges?.length||0};
+    if(a.type==='Flow')return {...base,flow_type:o.flowType,properties:(o.flowProperties||[]).map(p=>({name:p.flowProperty?.name,reference:p.isRefFlowProperty,factor:p.conversionFactor})),
+      providers:o.flowType==='ELEMENTARY_FLOW'?undefined:store.providers(o['@id']).slice(0,60)};
+    if(a.type==='ImpactMethod')return {...base,categories:(o.impactCategories||[]).map(c=>({id:c['@id'],name:c.name,unit:c.refUnit||store.get('ImpactCategory',c['@id'])?.refUnit}))};
+    if(a.type==='ImpactCategory')return {...base,unit:o.refUnit,factor_count:o.impactFactors?.length||0,factors:(o.impactFactors||[]).slice(0,200).map(f=>({flow:f.flow?.name,flow_id:f.flow?.['@id'],value:f.value,per:f.unit?.name,location:f.location?.name}))};
+    if(a.type==='ProductSystem')return {...base,process:o.refProcess?.name,process_id:o.refProcess?.['@id'],amount:o.targetAmount,unit:o.targetUnit?.name};
+    return {...base,value:o.value,formula:o.formula,code:o.code};
+  }
+  if(name==='lca_check')return {findings:review(store,store.need('Process',a.process_id))};
+  if(name==='lca_calculate'){
+    const r=engine.calculate({target:{type:a.target_type,id:a.target_id},method:a.method_id,amount:a.amount,allocation:a.allocation,parameters:a.parameters});
+    run.results.push(r.id);
+    return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method.name,allocation:r.allocation,processes:r.check.processes,
+      impacts:r.impacts.map(i=>({...i,amount:round(i.amount)})),warnings:r.warnings.map(w=>({text:w.text,count:w.count,where:w.where.map(x=>x.name)}))};
+  }
+  if(name==='lca_contributions'){
+    const c=engine.contributions({result:a.result_id,category:a.category_id,limit:Math.min(40,a.limit||12)});
+    const share=v=>c.total?+(v/c.total*100).toFixed(1):null;
+    return {category:c.category,total:round(c.total),processes:c.processes.map(p=>({id:p.process,name:p.name,location:p.location,amount:round(p.amount),percent:share(p.amount)})),
+      flows:c.flows.map(f=>({id:f.id,name:f.name,amount:round(f.amount),percent:share(f.amount)})),rest:round(c.rest)};
+  }
+  if(name==='lca_propose'){
+    if(run.proposals.length>=10)throw invalid('Too many proposals in one turn');
+    const p=plan(store,a.operations),id=run.id+'-'+(run.proposals.length+1);
+    run.proposals.push({id,title:String(a.title||'Changes').slice(0,200),reason:String(a.reason||'').slice(0,2000),steps:p.steps,plan:p,state:'open'});
+    run.notify?.();
+    return {proposal:id,status:'Shown to the user for review. Nothing is saved yet.',steps:p.steps.length};
+  }
+  throw invalid('Unknown tool');
+}

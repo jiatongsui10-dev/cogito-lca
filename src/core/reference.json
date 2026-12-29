@@ -1,0 +1,432 @@
+[
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a4c8-11da-a746-0800200c9a66",
+  "name": "Units of mass",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "93a60a56-a3c8-11da-a746-0800200b9a66",
+   "name": "Mass"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "20aadc24-a391-41cf-b340-3e4529f44bde",
+    "name": "kg",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "e1317ffc-7f83-4a85-bc65-4fb229a25cf8",
+    "name": "g",
+    "conversionFactor": 0.001
+   },
+   {
+    "@type": "Unit",
+    "@id": "b872a063-0500-42b7-9e5d-441642d84417",
+    "name": "mg",
+    "conversionFactor": 1e-06
+   },
+   {
+    "@type": "Unit",
+    "@id": "83192ffa-5990-490b-a23a-b45ca072db6f",
+    "name": "t",
+    "conversionFactor": 1000.0
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "93a60a56-a3c8-11da-a746-0800200b9a66",
+  "name": "Mass",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a4c8-11da-a746-0800200c9a66",
+   "name": "Units of mass"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a3c8-11da-a746-0800200c9a66",
+  "name": "Units of energy",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "f6811440-ee37-11de-8a39-0800200c9a66",
+   "name": "Energy"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "52765a6c-3896-43c2-b2f4-c679acf13efe",
+    "name": "MJ",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "86ad2244-1f0e-4912-af53-7865283103e4",
+    "name": "kWh",
+    "conversionFactor": 3.6
+   },
+   {
+    "@type": "Unit",
+    "@id": "92e3bd49-8ed5-4885-9db6-fc88c7afcfcb",
+    "name": "MWh",
+    "conversionFactor": 3600
+   },
+   {
+    "@type": "Unit",
+    "@id": "01e58eb9-0aba-4c76-ba0c-03f6f3be1353",
+    "name": "GJ",
+    "conversionFactor": 1000
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "f6811440-ee37-11de-8a39-0800200c9a66",
+  "name": "Energy",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a3c8-11da-a746-0800200c9a66",
+   "name": "Units of energy"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a3c8-12da-a746-0800200c9a66",
+  "name": "Units of volume",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "93a60a56-a3c8-22da-a746-0800200c9a66",
+   "name": "Volume"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "1c3a9695-398d-4b1f-b07e-a8715b610f70",
+    "name": "m3",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "b80a512e-e402-4363-8ad0-7d02dcf4a459",
+    "name": "l",
+    "conversionFactor": 0.001
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "93a60a56-a3c8-22da-a746-0800200c9a66",
+  "name": "Volume",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a3c8-12da-a746-0800200c9a66",
+   "name": "Units of volume"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "838aaa21-0117-11db-92e3-0800200c9a66",
+  "name": "Units of mass*length",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "838aaa20-0117-11db-92e3-0800200c9a66",
+   "name": "Goods transport (mass*distance)"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "0dea4ed8-bb6b-4049-b2b4-b2c413ef2180",
+    "name": "t*km",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "a40229e6-7275-42e3-a304-23d590044770",
+    "name": "kg*km",
+    "conversionFactor": 0.001
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "838aaa20-0117-11db-92e3-0800200c9a66",
+  "name": "Goods transport (mass*distance)",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "838aaa21-0117-11db-92e3-0800200c9a66",
+   "name": "Units of mass*length"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "5beb6eed-33a9-47b8-9ede-1dfe8f679159",
+  "name": "Units of items",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "01846770-4cfe-4a25-8ad9-919d8d378345",
+   "name": "Number of items"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "6dabe201-aaac-4509-92f0-d00c26cb72ab",
+    "name": "Item(s)",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "01846770-4cfe-4a25-8ad9-919d8d378345",
+  "name": "Number of items",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "5beb6eed-33a9-47b8-9ede-1dfe8f679159",
+   "name": "Units of items"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a3c8-18da-a746-0800200c9a66",
+  "name": "Units of area",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "93a60a56-a3c8-19da-a746-0800200c9a66",
+   "name": "Area"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "3ce61faa-5716-41c1-aef6-b5920054acc9",
+    "name": "m2",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "debee4d9-bc47-4e35-8624-4957ecb75386",
+    "name": "ha",
+    "conversionFactor": 10000.0
+   },
+   {
+    "@type": "Unit",
+    "@id": "b9a011a0-c9bf-459b-b105-2623d1b61ddf",
+    "name": "km2",
+    "conversionFactor": 1000000.0
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "93a60a56-a3c8-19da-a746-0800200c9a66",
+  "name": "Area",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a3c8-18da-a746-0800200c9a66",
+   "name": "Units of area"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a3c8-20da-a746-0800200c9a66",
+  "name": "Units of area*time",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "93a60a56-a3c8-21da-a746-0800200c9a66",
+   "name": "Area*time"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "c7266b67-4ea2-457f-b391-9b94e26e195a",
+    "name": "m2*a",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "4866ec7b-6218-4783-87b4-cbd107280a85",
+    "name": "ha*a",
+    "conversionFactor": 10000.0
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "93a60a56-a3c8-21da-a746-0800200c9a66",
+  "name": "Area*time",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a3c8-20da-a746-0800200c9a66",
+   "name": "Units of area*time"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "af638906-3ec7-4314-8de7-f76039f2dd01",
+  "name": "Units of time",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "c0447923-0e60-4b3c-97c2-a86dddd9eea5",
+   "name": "Duration"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "9a87f840-752d-4863-b911-533f92ee5073",
+    "name": "a",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "11074cfd-08a4-449b-adad-18ce24a1b275",
+    "name": "d",
+    "conversionFactor": 0.0027397260273972603
+   },
+   {
+    "@type": "Unit",
+    "@id": "227a54d9-44e7-468c-b8bb-f2dd1ae68c7a",
+    "name": "h",
+    "conversionFactor": 0.00011415525114155251
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "c0447923-0e60-4b3c-97c2-a86dddd9eea5",
+  "name": "Duration",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "af638906-3ec7-4314-8de7-f76039f2dd01",
+   "name": "Units of time"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "838aaa22-0117-11db-92e3-0800200c9a66",
+  "name": "Units of length",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "838aaa23-0117-11db-92e3-0800200c9a66",
+   "name": "Length"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "3d314eab-ef11-4ff3-a35e-9bc5cd858694",
+    "name": "m",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "715ca68e-0ac5-4c4b-b557-fdc36623be88",
+    "name": "km",
+    "conversionFactor": 1000
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "838aaa23-0117-11db-92e3-0800200c9a66",
+  "name": "Length",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "838aaa22-0117-11db-92e3-0800200c9a66",
+   "name": "Units of length"
+  }
+ },
+ {
+  "@type": "UnitGroup",
+  "@id": "93a60a57-a3c8-16da-a746-0800200c9a66",
+  "name": "Units of radioactivity",
+  "category": "Technical unit groups",
+  "version": "01.00.000",
+  "defaultFlowProperty": {
+   "@type": "FlowProperty",
+   "@id": "93a60a56-a3c8-17da-a746-0800200c9a66",
+   "name": "Radioactivity"
+  },
+  "units": [
+   {
+    "@type": "Unit",
+    "@id": "e9773595-284e-46dd-9671-5fc9ff406833",
+    "name": "kBq",
+    "conversionFactor": 1,
+    "isRefUnit": true
+   },
+   {
+    "@type": "Unit",
+    "@id": "ac324d87-9961-463a-81a1-099bb0f7d89b",
+    "name": "Bq",
+    "conversionFactor": 0.001
+   }
+  ]
+ },
+ {
+  "@type": "FlowProperty",
+  "@id": "93a60a56-a3c8-17da-a746-0800200c9a66",
+  "name": "Radioactivity",
+  "category": "Technical flow properties",
+  "version": "01.00.000",
+  "flowPropertyType": "PHYSICAL_QUANTITY",
+  "unitGroup": {
+   "@type": "UnitGroup",
+   "@id": "93a60a57-a3c8-16da-a746-0800200c9a66",
+   "name": "Units of radioactivity"
+  }
+ }
+]

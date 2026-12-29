@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../src/core/store.mjs';
+import {Engine} from '../src/core/engine.mjs';
+import {demo,seed} from '../src/core/sample.mjs';
+import {plan} from '../src/core/operations.mjs';
+import {scope} from '../src/core/formula.mjs';
+import {Matrix} from '../src/core/solver.mjs';
+import {readPackage,writePackage,importObjects} from '../src/core/exchange-zip.mjs';
+
+const near=(a,b,t=1e-9)=>assert.ok(Math.abs(a-b)<=t*Math.max(1,Math.abs(b)),a+' ≠ '+b);
+const base=()=>{const s=new Store(':memory:');seed(s);return s;};
+const method=(s,flow,value=1)=>{
+  s.write({'@type':'ImpactCategory','@id':'c',name:'C',refUnit:'u',impactFactors:[{flow:{'@id':flow},value}]});
+  s.write({'@type':'ImpactMethod','@id':'m',name:'M',impactCategories:[{'@id':'c'}]});s.bump();
+};
+const id=(s,type,name)=>s.list(type).find(x=>x.name===name).id;
+const apply=(s,ops)=>s.commit('test','person',plan(s,ops).writes);
+
+test('formulas follow precedence, ignore name case and refuse cycles and unknown names',()=>{
+  const s=scope([{name:'A',value:2},{name:'b',formula:'a*3+2^2^0',isInputParameter:false}]);
+  assert.equal(s.evaluate('B - -1'),9);
+  assert.equal(s.evaluate('-2^2'),-4);
+  assert.equal(s.evaluate('if(A>=2; max(1;5); 0)'),5);
+  assert.throws(()=>s.evaluate('missing+1'),/Unknown parameter/);
+  assert.throws(()=>s.evaluate('1/0'),/finite/);
+  assert.throws(()=>s.evaluate('constructor(1)'),/Unknown function/);
+  assert.throws(()=>scope([{name:'x',formula:'y',isInputParameter:false},{name:'y',formula:'x',isInputParameter:false}]).evaluate('x'),/itself/);
+});
+
+test('demo result equals the hand calculation, including losses, credits and waste treatment',()=>{
+  const s=new Store(':memory:');demo(s);
+  const e=new Engine(s),r=e.calculate({target:{type:'ProductSystem',id:id(s,'ProductSystem','Battery recycling, 1 kg treated')},method:'demo-indicators'});
+  const g=29.8,n=273;
+  const power=(.55+.0011*g+9e-6*n)/(1-.03),heat=.062+.00018*g,truck=.11+4e-6*n,acid=.06*power+.05,soda=9.5*heat+.08*power+.42;
+  const nickel=3.2*power+14*heat+.7*acid+1.3,lithium=2.1*soda+38*heat+1.9*power+2.4,water=.9*power+.0004*n;
+  near(r.impacts[0].amount,1.9*power+6.5*heat+1.15*acid+.38*soda+.3*truck+.21+.006*water-.526*.95*nickel-.21*.85*lithium);
+  assert.equal(r.warnings.length,0,JSON.stringify(r.warnings));
+  assert.ok(r.impacts[1].amount<0);
+  const category=r.impacts[0].id,t=e.tree({result:r.id,category});
+  near(t.children.reduce((a,c)=>a+c.amount,0)+t.self.direct,r.impacts[0].amount);
+  const c=e.contributions({result:r.id,category,limit:3});
+  near(c.processes.reduce((a,p)=>a+p.amount,0)+c.rest,c.total);near(c.total,r.impacts[0].amount);
+  near(c.flows.reduce((a,f)=>a+f.amount,0),c.total);
+});
+
+test('units, resource inputs and per-location factors are converted',()=>{
+  const s=base();
+  apply(s,[{op:'create_flow',key:'p',name:'P',flowType:'product'},{op:'create_flow',key:'w',name:'W',flowType:'elementary',property:'Volume',category:'Resource/in water'},
+    {op:'create_process',name:'X',location:'CN',reference:{flow:'$p',amount:2,unit:'t'},exchanges:[{flow:'$w',amount:500,unit:'l',input:true}]}]);
+  const w=id(s,'Flow','W'),place=s.list('Location')[0].id;method(s,w,3);
+  const run=()=>new Engine(s).calculate({target:{type:'Process',id:id(s,'Process','X')},method:'m',amount:4000}).impacts[0].amount;
+  near(run(),3);
+  const c=s.get('ImpactCategory','c');c.impactFactors.push({flow:{'@id':w},value:10,location:{'@id':place}});s.write(c);s.bump();
+  near(run(),10);
+});
+
+test('allocation splits joint burdens and all shares add up',()=>{
+  const s=base();
+  apply(s,[...['a','b'].map(k=>({op:'create_flow',key:k,name:k,flowType:'product'})),{op:'create_flow',key:'e',name:'e',flowType:'elementary',category:'Emission to air'},
+    {op:'create_process',name:'J',reference:{flow:'$a',amount:2,unit:'kg'},exchanges:[{flow:'$b',amount:6,unit:'kg'},{flow:'$e',amount:8,unit:'kg'}]}]);
+  method(s,id(s,'Flow','e'));
+  const target={type:'Process',id:id(s,'Process','J')},e=new Engine(s);
+  let r=e.calculate({target,method:'m'});near(r.impacts[0].amount,8);assert.ok(r.warnings.some(w=>w.code==='no-allocation'));
+  r=e.calculate({target,method:'m',allocation:'PHYSICAL'});near(r.impacts[0].amount,2);
+  const p=s.get('Process',target.id);
+  p.allocationFactors=[['a',.7],['b',.3]].map(([n,value])=>({allocationType:'ECONOMIC_ALLOCATION',product:{'@id':id(s,'Flow',n)},value}));s.write(p);s.bump();
+  near(e.calculate({target,method:'m',allocation:'ECONOMIC'}).impacts[0].amount,5.6);
+  assert.throws(()=>e.calculate({target,method:'m',allocation:'CAUSAL'}),/factors/);
+});
+
+test('gaps are reported and a process that eats its whole output is refused',()=>{
+  const s=base();
+  apply(s,[...['a','b'].map(k=>({op:'create_flow',key:k,name:k,flowType:'product'})),{op:'create_flow',key:'e',name:'e',flowType:'elementary',category:'Emission to air'},
+    {op:'create_process',name:'A',reference:{flow:'$a',amount:1,unit:'kg'},exchanges:[{flow:'$b',amount:1,unit:'kg',input:true},{flow:'$e',amount:1,unit:'kg'}]}]);
+  method(s,'20aadc24-none');
+  s.write({'@type':'ImpactCategory','@id':'c',name:'C',refUnit:'u',impactFactors:[]});s.bump();
+  const e=new Engine(s),target={type:'Process',id:id(s,'Process','A')};
+  assert.deepEqual(e.calculate({target,method:'m'}).warnings.map(w=>w.code).sort(),['method-mismatch','no-factor','unlinked']);
+  apply(s,[{op:'create_process',name:'B',reference:{flow:id(s,'Flow','b'),amount:1,unit:'kg'},exchanges:[{flow:id(s,'Flow','a'),amount:1,unit:'kg',input:true}]}]);
+  assert.throws(()=>e.calculate({target,method:'m'}),/no stable solution/);
+});
+
+test('proposals leave the database alone until committed, and a commit is one undo step',()=>{
+  const s=new Store(':memory:');demo(s);
+  const p=s.get('Process',id(s,'Process','Gas'.length&&'Heat production, gas boiler')),before=JSON.stringify(p),x=p.exchanges[1];
+  const draft=plan(s,[{op:'update_exchange',process:p['@id'],internalId:x.internalId,amount:.07,source:'user'}]);
+  assert.equal(JSON.stringify(s.get('Process',p['@id'])),before);
+  assert.match(draft.steps[0].lines[0].before,/0\.062/);
+  const n=s.commit('edit','assistant',draft.writes);
+  assert.equal(s.get('Process',p['@id']).exchanges[1].amount,.07);
+  s.undo(n);assert.equal(JSON.stringify(s.get('Process',p['@id'])),before);
+  assert.throws(()=>s.undo(n),/already/);
+  assert.throws(()=>plan(s,[{op:'add_exchange',process:p['@id'],flow:'Methane, fossil',amount:1,unit:'kWh'}]),/does not fit/);
+  assert.throws(()=>plan(s,[{op:'add_exchange',process:p['@id'],flow:'Sulfuric acid',amount:1,input:true,provider:p['@id']}]),/does not supply/);
+});
+
+test('JSON-LD export and import give the same result',async()=>{
+  const a=new Store(':memory:');demo(a);
+  const {objects}=await readPackage(await writePackage(a)),b=new Store(':memory:');importObjects(b,objects);
+  const run=s=>new Engine(s).calculate({target:{type:'ProductSystem',id:s.list('ProductSystem')[0].id},method:'demo-indicators'}).impacts.map(i=>i.amount);
+  assert.deepEqual(run(a),run(b));
+  assert.equal(importObjects(b,objects).kept,objects.length);
+});
+
+test('sensitivity and Monte Carlo agree with direct recalculation and repeat with the same seed',()=>{
+  const s=new Store(':memory:');demo(s);const e=new Engine(s),target={type:'ProductSystem',id:s.list('ProductSystem')[0].id},args={target,method:'demo-indicators'};
+  const r=e.sensitivity({...args,category:'demo-gwp100',step:.1}),power=r.rows.find(p=>p.name==='power_use');
+  near(power.high,e.calculate({...args,parameters:{[power.key]:2.09}}).impacts[0].amount);
+  const u=e.uncertainty({...args,runs:200}),v=e.uncertainty({...args,runs:200});
+  assert.deepEqual(u,v);assert.equal(u.failed,0);assert.ok(u.rows[0].p5<r.base&&r.base<u.rows[0].p95);
+});
+
+test('iterative and direct solvers agree on a large random network',()=>{
+  let q=7;const rnd=()=>(q=q*16807%2147483647)/2147483647;
+  const make=n=>new Matrix(n,Array.from({length:n},()=>{const m=new Map();for(let k=0;k<8;k++)m.set(Math.floor(rnd()*n),rnd()*.2-.03);return m;}));
+  const m=make(500),d=new Float64Array(500);d[0]=1;
+  for(const t of [false,true]){
+    const x=m.direct(d,t),y=m.sweep(d,t,1),z=m.krylov(d,t,1);
+    for(let i=0;i<500;i++){near(x[i],y[i],1e-8);near(x[i],z[i],1e-7);}
+  }
+  const big=make(20000),e=new Float64Array(20000);e[0]=1;
+  assert.ok(big.solve(e).residual<1e-9);
+});

@@ -1,0 +1,45 @@
+// Drives the real interface in a browser. Usage: node test/ui.mjs <output folder>
+import {createRequire} from 'node:module';
+import {mkdtempSync,writeFileSync,chmodSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {startServer} from '../src/server.mjs';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const out=process.argv[2]||tmpdir(),dir=mkdtempSync(path.join(tmpdir(),'cogito-lca-'));
+writeFileSync(path.join(dir,'settings.json'),JSON.stringify({claudePath:fileURLToPath(new URL('./fake-claude.mjs',import.meta.url)),codexPath:'/none',engine:'claude',theme:'light'}));
+const app=await startServer({dir}),browser=await chromium.launch(),page=await browser.newPage({viewport:{width:1500,height:940},deviceScaleFactor:2,locale:'en-US',acceptDownloads:true});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+page.setDefaultTimeout(8000);
+const shot=n=>page.screenshot({path:path.join(out,n+'.png')}),b=(n,o={})=>page.getByRole('button',{name:n,...o});
+const active='.stage>.page';
+try{
+  assert.equal((await fetch(app.url.split('?')[0])).status,403);
+  await page.goto(app.url);await b('Open the demo').click();await page.getByRole('heading',{name:'Demo battery recycling'}).waitFor();await shot('1-home');
+  await b('Battery recycling, 1 kg treated').first().click();await page.locator(active).getByRole('button',{name:'Calculate',exact:true}).click();
+  await page.getByText('By process').waitFor();await page.locator('.bar-row').first().waitFor();await shot('2-result');
+  const total=await page.locator('.impacts tbody tr').first().locator('.num').innerText();
+  await b('Supply chain').click();await page.locator('.supply-row').nth(4).waitFor();await shot('3-tree');
+  await b('Network').click();await page.locator('svg .node').nth(3).waitFor();await shot('4-network');
+  await b('Inventory').click();await page.getByRole('cell',{name:'Methane, fossil'}).waitFor();
+  await b('Save as scenario').click();await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
+  await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
+  await page.waitForFunction(t=>{const x=document.querySelector('.impacts tbody .num');return x&&x.innerText!==t;},total);
+  await b('Save as scenario').click();await page.locator('dialog input').fill('Low nickel recovery');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
+  await page.locator('#app>header').getByRole('button',{name:'Scenarios'}).click();await page.locator('.scenario-table tbody tr').nth(1).waitFor();await shot('5-scenarios');
+  await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await b('Sensitivity and uncertainty').click();await page.locator('.tornado tbody tr').first().waitFor();
+  await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
+  await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await b(/Hydrometallurgical/).first().click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
+  const heat=page.locator('.exchanges tr',{hasText:'Heat, natural gas'}).getByLabel('Amount or formula');
+  await heat.fill('2 * power_use');await page.getByText('= 3.8').waitFor();await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved').waitFor();
+  await page.locator('#app>header').getByRole('button',{name:'History'}).click();await b('Undo').last().click();await page.getByRole('cell',{name:'Undone'}).waitFor();
+  await b(/^Allow for/).click();await page.locator('.composer textarea').fill('Build a cathode drying step that uses 2 kWh per kg');await b('Send').click();
+  await page.locator('.proposal').waitFor();await b('Send').waitFor();await shot('8-assistant');
+  await b('Confirm and save').click();await page.locator('.card-actions').getByText('Saved').waitFor();await page.locator('.card-actions .link').first().click();await page.locator('.title').waitFor();
+  assert.equal(await page.locator('.title').inputValue(),'Cathode drying');await shot('9-confirmed');
+  await b('Settings').click();await page.locator('dialog').getByLabel('Language').selectOption('zh');await page.locator('dialog').getByLabel('Theme').selectOption('dark');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();
+  await page.locator('dialog').waitFor({state:'detached'});await page.locator('.kinds').getByText('过程').waitFor();await page.waitForTimeout(400);await shot('10-chinese-dark');
+  await b('导入 / 导出').click();const d=page.waitForEvent('download');await b('导出当前数据库').click();await (await d).saveAs(path.join(out,'export.zip'));
+  await page.locator('dialog input[type=file]').setInputFiles(path.join(out,'export.zip'));await b('导入',{exact:true}).click();await page.getByText(/新增 0，更新 0/).waitFor();
+  assert.deepEqual(errors,[]);console.log('UI workflow passed');
+}catch(e){await shot('failure');console.error(e.message,errors);process.exitCode=1;}
+await browser.close();app.close();

@@ -1,0 +1,209 @@
+import {createServer} from 'node:http';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {Store,newId} from './core/store.mjs';
+import {Engine} from './core/engine.mjs';
+import {seed,demo} from './core/sample.mjs';
+import {plan,check,review,settle} from './core/operations.mjs';
+import {scope} from './core/formula.mjs';
+import {readPackage,writePackage,importObjects} from './core/exchange-zip.mjs';
+import {invalid} from './core/errors.mjs';
+import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
+import {openLca} from './bridge/openlca.mjs';
+import {Assistant} from './ai/assistant.mjs';
+import {callTool} from './ai/tools.mjs';
+
+const web=fileURLToPath(new URL('../web/',import.meta.url));
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter'];
+
+export async function startServer({dir,port=0}){
+  const home=path.join(dir,'databases');fs.mkdirSync(home,{recursive:true});
+  const settingsFile=path.join(dir,'settings.json');
+  let settings={};try{settings=JSON.parse(fs.readFileSync(settingsFile,'utf8'));}catch{}
+  const saveSettings=next=>{settings={...settings,...next};const tmp=settingsFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,1));fs.renameSync(tmp,settingsFile);};
+  const secret=randomBytes(32).toString('hex');
+  let store=null,engine=null,name='',copying=null,address=0;
+  const file=n=>path.join(home,n+'.sqlite');
+  const valid=n=>{
+    n=typeof n==='string'?n.normalize('NFC').trim():'';
+    if(!n||n.length>80||/[<>:"/\\|?*\x00-\x1f]/.test(n)||/^\.|[. ]$/.test(n)||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n))throw invalid('Choose a name without \\ / : * ? " < > |');
+    return n;
+  };
+  const names=()=>fs.readdirSync(home).filter(f=>f.endsWith('.sqlite')).map(f=>f.slice(0,-7)).sort((a,b)=>a.localeCompare(b));
+  function open(n){
+    if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');
+    if(copying)throw invalid('Wait until copying from openLCA has finished');
+    assistant.stopAll();
+    const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
+  }
+  const db=()=>{if(!store)throw invalid('Open or create a database first');return store;};
+  const assistant=new Assistant({dir,port:()=>address,context:()=>{db();return {database:name};}});
+  function create({name:n,content='empty'}){
+    n=valid(n);
+    if(names().some(x=>x.toLowerCase()===n.toLowerCase()))throw invalid('A database with this name already exists');
+    const s=new Store(file(n));
+    try{(content==='demo'?demo:seed)(s);s.close();}catch(e){s.close();fs.rmSync(file(n),{force:true});throw e;}
+    open(n);
+  }
+  const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',
+    language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error}});
+  const api={
+    state,
+    settings(a){
+      const next={};
+      for(const k of ['language','theme','engine','claudePath','codexPath'])if(typeof a[k]==='string'&&a[k].length<1000)next[k]=a[k];
+      if(a.model&&typeof a.model==='object')next.model=Object.fromEntries(Object.entries(a.model).filter(([k,v])=>['claude','codex'].includes(k)&&typeof v==='string'&&v.length<100));
+      saveSettings(next);return state();
+    },
+    'db.create':a=>{create(a);return state();},
+    'db.open':a=>{open(valid(a.name));return state();},
+    'db.allowAi':a=>{db().meta('ai',a.allow?'1':'0');if(!a.allow)assistant.stopAll();return state();},
+    list:a=>db().list(a.type,{query:a.query||'',limit:Math.min(a.limit||5000,100000),offset:a.offset||0}),
+    get(a){
+      const o=db().need(a.type,a.id);
+      if(a.type==='Process')return {object:o,review:review(store,o),flows:Object.fromEntries((o.exchanges||[]).map(e=>[e.flow?.['@id'],store.flowType(e.flow?.['@id'])||null]))};
+      return {object:o,...(a.type==='Flow'&&{providers:store.providers(a.id).slice(0,500),usedBy:store.usedBy('Flow',a.id,50).filter(u=>u.type!=='ProductSystem')})};
+    },
+    providers:a=>db().providers(a.flow),
+    units(a){
+      const f=db().need('Flow',a.flow),list=(f.flowProperties||[]).slice().sort((x,y)=>!!y.isRefFlowProperty-!!x.isRefFlowProperty);
+      return list.flatMap(p=>{
+        const property=store.get('FlowProperty',p.flowProperty?.['@id']),group=property&&store.get('UnitGroup',property.unitGroup?.['@id']);
+        return (group?.units||[]).map(u=>({unit:{'@type':'Unit','@id':u['@id'],name:u.name},flowProperty:{'@type':'FlowProperty','@id':property['@id'],name:property.name},reference:!!(p.isRefFlowProperty&&u.isRefUnit)}));
+      });
+    },
+    preview(a){const o=structuredClone(a.object);settle(o,scope(db().all('Parameter').filter(p=>p.parameterScope!=='PROCESS_SCOPE')));return {amounts:Object.fromEntries((o.exchanges||[]).map(e=>[e.internalId,e.amount])),parameters:Object.fromEntries((o.parameters||[]).map(p=>[p.name,p.value]))};},
+    save(a){
+      const o=a.object,type=o?.['@type'];db();
+      if(!editable.includes(type))throw invalid('This object cannot be edited here');
+      const isNew=!o['@id'];if(isNew){o['@id']=newId();o.version??='01.00.000';}
+      const old=store.get(type,o['@id']);
+      if(!isNew&&!old)throw invalid('This object was deleted in the meantime');
+      if(old&&a.lastChange!==undefined&&(old.lastChange||'')!==a.lastChange)throw invalid('This object was changed elsewhere in the meantime. Reopen it before saving.');
+      check(store,o);
+      const batch=store.commit((isNew?'Create ':'Edit ')+o.name,'person',[{type,id:o['@id'],object:o}]);
+      return {id:o['@id'],batch,object:o};
+    },
+    remove(a){
+      const o=db().need(a.type,a.id);
+      if(!editable.includes(a.type))throw invalid('This object cannot be deleted here');
+      store.unused(a.type,a.id);
+      return {batch:store.commit('Delete '+o.name,'person',[{type:a.type,id:a.id,object:null}])};
+    },
+    operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes);return {batch,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
+    history:()=>db().history(),
+    undo:a=>({label:db().undo(a.batch)}),
+    calculate:a=>{db();return engine.calculate(a);},
+    contributions:a=>{db();return engine.contributions(a);},
+    tree:a=>{db();return engine.tree(a);},
+    graph:a=>{db();return engine.graph(a);},
+    parameters:a=>{db();return engine.parameters(a.target);},
+    sensitivity:a=>{db();return engine.sensitivity(a);},
+    uncertainty:a=>{db();return engine.uncertainty(a);},
+    'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
+    'scenario.save'(a){
+      const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
+      const r=engine?.calculate(a.setup);if(!r)throw invalid('Open a database first');
+      const {id,inventory,...kept}=r,key=randomUUID();
+      store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(key,r.at,n,JSON.stringify(kept));return {id:key};
+    },
+    'scenario.remove':a=>{db().db.prepare('DELETE FROM scenarios WHERE id=?').run(a.id);return {};},
+    'olca.list':a=>remoteList(a.port),
+    async 'olca.copy'(a){
+      const target=db(),e=engine;if(copying&&!copying.error)throw invalid('A copy is already running');
+      const job=copying={done:0,known:0};
+      try{
+        const objects=await remoteFetch(a.port,a.roots,(done,known)=>{job.done=done;job.known=known;});
+        const result=importObjects(target,objects,a.mode);e.fresh();return result;
+      }finally{copying=null;}
+    },
+    // Runs the same product system in openLCA and compares by category ID, then by name.
+    async 'olca.compare'(a){
+      const rows=await openLca({mode:'calculate',port:a.port,system:a.system,method:a.method,amount:a.amount});
+      return rows.map(([label,amount,unit])=>({name:label,amount,unit}));
+    },
+    'ai.engines':a=>assistant.detect(settings,a.refresh===true),
+    'ai.start'(a){
+      if(db().meta('ai')!=='1')throw invalid('Allow the assistant to read this database first');
+      return {id:assistant.start({...a,model:settings.model?.[a.engine]||'',settings})};
+    },
+    'ai.view':a=>assistant.view(a.id),
+    'ai.stop':a=>{assistant.stop(a.id);return {};},
+    'ai.accept'(a){
+      const {run,proposal:p}=assistant.proposal(a.id);
+      if(p.state!=='open')throw invalid('This proposal was already answered');
+      if(run.database!==name)throw invalid('This proposal belongs to the database "'+run.database+'"');
+      for(const {key,json} of p.plan.base){
+        const at=key.indexOf('|'),now=store.q.get.get(key.slice(0,at),key.slice(at+1))?.json;
+        if(now!==json)throw invalid('The model changed after this proposal was made. Ask the assistant to update it.');
+      }
+      for(const w of p.plan.writes){
+        if(w.type==='Parameter')check(store,w.object);
+        for(const [type,id] of references(w.object))if(!(type===w.type&&id===w.id)&&!p.plan.writes.some(x=>x.type===type&&x.id===id)&&!(w.object.parameters||[]).some(x=>x['@id']===id)&&!store.q.get.get(type,id))
+          throw invalid('Something this proposal uses is no longer in the database. Ask the assistant to update it.');
+      }
+      p.batch=store.commit(p.title,'assistant',p.plan.writes);p.state='accepted';
+      p.saved=p.plan.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}));run.notify();
+      return {batch:p.batch,saved:p.saved};
+    },
+    'ai.dismiss'(a){const {proposal:p}=assistant.proposal(a.id);if(p.state==='open')p.state='dismissed';return {};}
+  };
+  const same=(a,b)=>typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+  async function body(req,limit){
+    const parts=[];let size=0;
+    for await(const c of req){size+=c.length;if(size>limit)throw invalid('This file is too large');parts.push(c);}
+    return Buffer.concat(parts);
+  }
+  const server=createServer(async(req,res)=>{
+    const send=(code,data)=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
+    try{
+      // Only this computer, and only pages this server delivered: other sites cannot name the host or know the key.
+      if(req.headers.host!=='127.0.0.1:'+address)return send(403,{error:'Forbidden'});
+      const url=new URL(req.url,'http://127.0.0.1');
+      if(req.method==='POST'&&url.pathname==='/tool'){
+        const run=assistant.byToken(req.headers['x-run']);
+        if(!run||run.state!=='running'||run.database!==name)return send(403,{error:'This conversation has ended'});
+        const {name:tool,args}=JSON.parse(await body(req,5e6));
+        return send(200,callTool({store:db(),engine,run},tool,args));
+      }
+      if(req.method==='POST'){
+        if(!same(req.headers['x-key'],secret))return send(403,{error:'Reload the window'});
+        if(url.pathname==='/import'){
+          const {objects,skipped}=await readPackage(await body(req,1.5e9));
+          return send(200,{...importObjects(db(),objects,url.searchParams.get('mode')||'keep'),skipped});
+        }
+        if(url.pathname==='/export'){
+          const data=await writePackage(db());
+          res.writeHead(200,{'Content-Type':'application/zip'});return res.end(data);
+        }
+        const method=url.pathname.slice(5);
+        if(!url.pathname.startsWith('/api/')||!Object.hasOwn(api,method))return send(404,{error:'Not found'});
+        return send(200,await api[method](JSON.parse((await body(req,5e7)).toString()||'{}'))??{});
+      }
+      if(req.method!=='GET')return send(405,{error:'Method not allowed'});
+      const asset=url.pathname==='/'?'index.html':url.pathname.slice(1);
+      if(!/^[\w-]+\.(html|js|css|svg)$/.test(asset))return send(404,{error:'Not found'});
+      let data=await readFile(path.join(web,asset)).catch(()=>null);
+      if(!data)return send(404,{error:'Not found'});
+      if(asset==='index.html'){
+        // The key is only given to a window opened with the address printed at start.
+        if(!same(url.searchParams.get('key'),secret)){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Open Cogito LCA from the app or with the full address shown in the terminal.');}
+        data=data.toString().replace('__KEY__',secret);
+      }
+      res.writeHead(200,{'Content-Type':mime[path.extname(asset)],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+      res.end(data);
+    }catch(e){
+      if(!e.statusCode)console.error(e);
+      if(!res.headersSent)send(e.statusCode||500,{error:e.statusCode?e.message:'Unexpected error: '+e.message});else res.end();
+    }
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+  address=server.address().port;
+  try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);}
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+}

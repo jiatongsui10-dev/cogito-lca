@@ -1,0 +1,53 @@
+{
+  "name": "cogito-lca",
+  "productName": "Cogito LCA",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone life cycle assessment workbench with an AI assistant",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "desktop": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.cogito.lca",
+    "productName": "Cogito LCA",
+    "directories": {
+      "output": "release"
+    },
+    "asar": false,
+    "files": [
+      "src/**",
+      "web/**",
+      "desktop/**",
+      "LICENSE",
+      "!node_modules/.cache/**", "!**/*.{map,md,ts}"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "desktop/Cogito.ico",
+      "artifactName": "Cogito-LCA-${version}-${arch}-setup.${ext}"
+    },
+    "toolsets": { "winCodeSign": "1.1.0" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
