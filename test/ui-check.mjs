@@ -1,18 +1,24 @@
 // Incomplete results, fixed suppliers and the comparison with openLCA in a browser, with a stand-in for openLCA: node test/ui-check.mjs <output folder>
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {mkdtempSync,readFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {startServer} from '../src/server.mjs';
+import JSZip from 'jszip';
 import {client} from './formats/client.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const out=process.argv[2]||tmpdir(),app=await startServer({dir:mkdtempSync(path.join(tmpdir(),'cogito-check-'))}),{api}=client(app);
+const out=process.argv[2]||tmpdir(),app=await startServer({dir:mkdtempSync(path.join(tmpdir(),'cogito-check-'))}),{api,send}=client(app);
 await api('db.create',{name:'Check',content:'demo'});
 const [system]=await api('list',{type:'ProductSystem'}),get=async(type,id)=>(await api('get',{type,id})).object,save=object=>api('save',{object});
 // One category gets a factor for another place only, and one category is missing in the database.
 const c=await get('ImpactCategory','demo-gwp100'),place=(await api('list',{type:'Location'}))[0],used=c.impactFactors.find(f=>/Methane/.test(f.flow.name))||c.impactFactors[1];
 used.location={'@type':'Location','@id':place.id,name:place.name};await save(c);
-const m=await get('ImpactMethod','demo-indicators');m.impactCategories.push({'@type':'ImpactCategory','@id':'gone',name:'Land use',refUnit:'m2a'});await save(m);
+const m=await get('ImpactMethod','demo-indicators');m.impactCategories.push({'@type':'ImpactCategory','@id':'gone',name:'Land use',refUnit:'m2a'});
+// The editor refuses such a method, a file can bring one.
+await assert.rejects(save(m),/not in this database/);
+const zip=new JSZip(),given=path.join(mkdtempSync(path.join(tmpdir(),'cogito-given-')),'method.zip');zip.file('olca-schema.json','{"version":2}');zip.file('lcia_methods/'+m['@id']+'.json',JSON.stringify(m));
+writeFileSync(given,await zip.generateAsync({type:'nodebuffer'}));await send([given],{into:true,mode:'replace'});
+const brought=await get('ImpactMethod',m['@id']);brought.description='Edited after the import';await save(brought);
 const kept=await save(await get('ProductSystem',system.id));assert.equal(kept.choices.stored,true);
 const own=await api('calculate',{target:{type:'ProductSystem',id:system.id},method:'demo-indicators'});
 assert.deepEqual(own.impacts.map(i=>i.status),['partial','valid','unavailable']);

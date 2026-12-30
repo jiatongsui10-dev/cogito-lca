@@ -131,9 +131,10 @@ export const checks={
     const units=groupOf(store,store.need('FlowProperty',o.activityQuantity['@id'])['@id'])?.units||[];
     if(!units.some(u=>u['@id']===o.activityUnit?.['@id']))throw invalid('Choose a unit of the activity variable');
   },
-  ImpactMethod(store,o){
+  ImpactMethod(store,o,old){
     const list=o.impactCategories||[];
-    for(const c of list)store.need('ImpactCategory',c?.['@id']);
+    // A file may name a category that it does not contain. That is reported in results and must not block other edits.
+    for(const c of list)if(!old?.impactCategories?.some(x=>x['@id']===c?.['@id']))store.need('ImpactCategory',c?.['@id']);
     unique(list,c=>c['@id'],'Impact category');
     for(const s of o.nwSets||[]){
       s.name=text(s.name);if(!s.name)throw invalid('A normalisation and weighting set needs a name');
