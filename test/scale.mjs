@@ -18,7 +18,7 @@ if(!existsSync(file)){
     for(let i=0;i<size;i++){
       const n=8+Math.floor(random()*24),m=10+Math.floor(random()*60),ex=[{internalId:1,isQuantitativeReference:true,isInput:false,amount:1,flow:flow('a',i%products)}];
       for(let k=0;k<n;k++){const p=Math.floor(size*(random()<.5?random()**4*.03:random()));ex.push({internalId:ex.length+1,isInput:true,amount:random()*1.5/n,flow:flow('a',p%products),defaultProvider:process(p)});}
-      for(let k=0;k<m;k++)ex.push({internalId:ex.length+1,isInput:k%5===0,amount:random()**4,flow:flow('b',Math.floor(elementary*random()**2))});
+      for(let k=0;k<m;k++){const f=Math.floor(elementary*random()**2);ex.push({internalId:ex.length+1,isInput:f%5===0,amount:random()**4,flow:flow('b',f)});}
       s.write({...process(i),category:'Sector '+i%21+'/Class '+i%400,processType:'LCI_RESULT',location:{'@type':'Location','@id':id('d',i%places),name:'Place '+i%places},processDocumentation:{technologyDescription:'Text about the technology. '.repeat(40)},
         exchanges:ex.map(e=>({'@type':'Exchange',...e,unit,flowProperty:fp,uncertainty:{distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:e.amount||1e-9,geomSd:1.2},dqEntry:'(1;2;3;4;5)',description:'Calculated from the plant data'}))});
     }

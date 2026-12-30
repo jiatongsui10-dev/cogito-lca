@@ -8,7 +8,9 @@ const total=async(id,amount=3)=>(await api('calculate',{target:{type:'Process',i
 try{
   await api('db.create',{name:'Demo data',content:'demo'});
   // One process with two products, so that the allocation is in the library too.
-  const soda=await find('Process','Soda ash production'),acid=await find('Flow','Sulfuric acid'),main=soda.exchanges.find(e=>e.isQuantitativeReference),salt={...structuredClone(acid),'@id':'salt',name:'Salt'};await api('save',{object:salt}).catch(()=>{});
+  const soda=await find('Process','Soda ash production'),acid=await find('Flow','Sulfuric acid'),main=soda.exchanges.find(e=>e.isQuantitativeReference),salt={...structuredClone(acid),'@id':'salt',name:'Salt'},made={...structuredClone(acid),name:'Salt',category:'Demo'};delete made['@id'];Object.assign(made,(await api('save',{object:made})).object);
+  soda.exchanges.push({...structuredClone(main),internalId:90,isQuantitativeReference:false,amount:.5,flow:{...ref(made),flowType:'PRODUCT_FLOW'},flowProperty:made.flowProperties[0].flowProperty});delete soda.exchanges.at(-1).unit;soda.exchanges.at(-1).unit=soda.exchanges.find(x=>x.flowProperty['@id']===made.flowProperties[0].flowProperty['@id']).unit;
+  soda.defaultAllocationMethod='PHYSICAL_ALLOCATION';soda.allocationFactors=[[main.flow,.7],[made,.3]].map(([f,value])=>({allocationType:'PHYSICAL_ALLOCATION',product:{...ref(f),'@type':'Flow'},value}));await api('save',{object:soda});
   const all=await api('list',{type:'Process'}),before=new Map();for(const p of all)before.set(p.id,await total(p.id));
   const zip=file('Demo data.zip',await take('library')),names=Object.keys((await JSZip.loadAsync(await (await import('node:fs/promises')).readFile(zip))).files);assert.ok(names.includes('meta.zip')&&names.some(n=>/^A\./.test(n)));
   const r=await send([zip]);assert.equal(r.found,'library');assert.notEqual((await api('state')).database,'Demo data');assert.equal((await api('list',{type:'Process'})).length,all.length);
@@ -20,6 +22,6 @@ try{
   await assert.rejects(send([linked]),/Choose the library packages/);await send([linked,zip]);close(wanted,await total('own',1));
   const cache=fileURLToPath(new URL('../../converter/cache/',import.meta.url)),jdk=readdirSync(cache).find(n=>/^jdk_[^.]*(\.\d+)*_\d$/.test(n)),java=path.join(cache,jdk,readdirSync(path.join(cache,jdk))[0],'bin','java'),work=path.join(dir,'work');mkdirSync(work);
   execFileSync(java,['-cp',path.join(cache,'lib','*'),fileURLToPath(new URL('Linked.java',import.meta.url)),zip,model,work,path.join(dir,'linked.zolca')],{stdio:'inherit',cwd:work});
-  await assert.rejects(send([path.join(dir,'linked.zolca')]),/uses the openLCA library Demo data\. Choose/);await send([path.join(dir,'linked.zolca'),zip]);close(wanted,await total('own',1));assert.equal((await api('list',{type:'Process'})).length,all.length+1);
+  await assert.rejects(send([path.join(dir,'linked.zolca')]),/uses the openLCA library Demo data\. Choose/);await send([path.join(dir,'linked.zolca'),zip]);close(wanted,await total('own',1));for(const p of all)close(before.get(p.id),await total(p.id));assert.equal((await api('list',{type:'Process'})).length,all.length+1);
   console.log('Libraries work: '+all.length+' processes with the same results');
 }finally{app.close();}

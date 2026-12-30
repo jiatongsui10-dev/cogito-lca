@@ -35,7 +35,7 @@ Open files from the start screen, with "Import / export", or by dropping them on
 | Format | Open | Write | Remarks |
 |---|---|---|---|
 | openLCA database (`.zolca`) | yes | yes | tested with openLCA 1.11, 2.0, 2.4, 2.5 and 2.7. A backup that depends on openLCA libraries is opened together with their packages |
-| openLCA library (`.zip`) | yes | yes | becomes ordinary processes and methods. Encrypted libraries and libraries with total results only cannot be read |
+| openLCA library (`.zip`) | yes | yes | becomes ordinary processes and methods. As openLCA defines them, libraries hold no formulas, parameters or product systems, and a flow that a process takes in and gives off counts with its net amount. Uncertainties of a library are not read. Encrypted libraries and libraries with total results only cannot be read. Writing a database of 25,000 processes takes about 8 minutes |
 | openLCA JSON-LD (`.zip`) | yes | yes | |
 | ecoSpold 2 (`.spold`, `.zip`, `.7z`) | yes | no | |
 | ecoSpold 1 (`.xml`, `.zip`) | yes | yes | |

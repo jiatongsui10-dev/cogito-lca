@@ -72,7 +72,7 @@ public class Convert{
   final Map<Kind,List<File>> zips=new EnumMap<>(Kind.class);
   final List<Path> databases=new ArrayList<>(),packages=new ArrayList<>(),libraries=new ArrayList<>();
   final Map<String,Integer> problems=new LinkedHashMap<>();
-  int extracted=0;
+  int extracted=0;boolean mixed=false;
 
   void run(Path input,Path units)throws Exception{
     progress("read",0,0);
@@ -219,39 +219,143 @@ public class Convert{
     var dir=shelf();var open=new LinkedHashSet<Library>();var missing=new TreeSet<String>();
     for(var name:names){var lib=dir.getLibrary(name);if(lib.isEmpty())missing.add(name);else open.add(lib.get());}
     if(!missing.isEmpty())throw new Stop("This database uses the openLCA library "+String.join(", ",missing)+". Choose the library package (.zip) together with the database, so that no data is missing");
-    for(var lib:open){
-      var files=lib.folder().list();if(files!=null&&Stream.of(files).anyMatch(n->n.endsWith(".enc")))throw new Stop("The openLCA library "+lib.name()+" is encrypted and can only be read by openLCA itself");
-      if(!has(lib,"A")&&has(lib,"INV"))throw new Stop("The openLCA library "+lib.name()+" holds only total results of its processes, not their inputs");
-    }
-    int n=0;for(var lib:open){progress("library",n++,open.size());
-      var reader=org.openlca.core.library.reader.LibReader.of(lib,db).create();var type=org.openlca.core.model.ImpactCategory.class;
-      var impacts=db.getDescriptors(type).stream().filter(d->lib.name().equals(d.library)).map(d->d.id).toList();
-      Unmounter.keepAll(db,reader);
-      // openLCA 2.7.1 leaves out credits, which are negative inputs or negative waste outputs, and all impact factors.
-      var index=reader.techIndex();
-      if(index!=null)for(int c=0;c<index.size();c++){
-        var column=reader.columnOf(LibMatrix.A,c);org.openlca.core.model.Process p=null;
-        for(int r=0;r<column.length;r++){
-          var from=index.at(r);if(r==c||column[r]==0||column[r]>0==from.isWaste())continue;
-          if(p==null)p=db.get(org.openlca.core.model.Process.class,index.at(c).providerId());
-          if(p.exchanges.stream().anyMatch(e->e.defaultProviderId==from.providerId()&&e.flow!=null&&e.flow.id==from.flowId()))continue;
-          var flow=db.get(org.openlca.core.model.Flow.class,from.flowId());
-          var e=from.isWaste()?org.openlca.core.model.Exchange.output(flow,column[r]):org.openlca.core.model.Exchange.input(flow,-column[r]);
-          e.defaultProviderId=from.providerId();e.internalId=++p.lastInternalId;p.exchanges.add(e);
-        }
-        if(p!=null)db.update(p);
-      }
-      for(var id:impacts){var i=db.get(type,id);if(i!=null&&i.impactFactors.isEmpty()){Libraries.fillFactorsOf(db,reader,i);db.update(i);}}
-    }
+    for(var lib:open)check(lib);
+    for(var lib:open)readers.put(lib.name(),org.openlca.core.library.reader.LibReader.of(lib,db).create());
     db.clearCache();
   }
-  static boolean has(Library lib,String matrix){return Stream.of(".npy",".npz").anyMatch(e->new File(lib.folder(),matrix+e).exists());}
-  void mount(IDatabase db,LibraryDir dir){
-    for(var lib:dir.getLibraries())if(!db.getLibraries().contains(lib.name())){Mounter.of(db,lib).run();}
+  // The matrices of each library in use, and the flows and places met so far.
+  final Map<String,org.openlca.core.library.reader.LibReader> readers=new HashMap<>();
+  final Map<Long,org.openlca.core.model.Flow> flows=new ConcurrentHashMap<>();final Map<Long,org.openlca.core.model.Location> places=new ConcurrentHashMap<>();
+  // openLCA has a function for this too, but in 2.7.1 it leaves out credits, and it reads every flow again for every process.
+  void fill(IDatabase db,RootEntity x){
+    var reader=x.library==null?null:readers.get(x.library);if(reader==null)return;
+    if(x instanceof org.openlca.core.model.ImpactCategory i&&i.impactFactors.isEmpty())synchronized(reader){Libraries.fillFactorsOf(db,reader,i);}
+    if(x instanceof org.openlca.core.model.Process p){
+      var index=reader.techIndex();if(index==null)return;var envi=reader.enviIndex();
+      var made=p.exchanges.stream().filter(e->e.flow!=null&&e.isInput==(e.flow.flowType==org.openlca.core.model.FlowType.WASTE_FLOW)&&e.flow.flowType!=org.openlca.core.model.FlowType.ELEMENTARY_FLOW)
+        .map(e->index.of(org.openlca.core.matrix.index.TechFlow.of(p,e.flow))).filter(c->c>=0).distinct().mapToInt(c->c).toArray();if(made.length==0)return;
+      var tech=new double[made.length][];var direct=new double[made.length][];synchronized(reader){for(int i=0;i<made.length;i++){tech[i]=reader.columnOf(LibMatrix.A,made[i]);direct[i]=reader.columnOf(LibMatrix.B,made[i]);}}
+      var own=new HashSet<Integer>();for(int c:made)own.add(c);
+      each(tech,(r,sum,shares)->{
+        // A credit is an input with a negative amount.
+        if(own.contains(r))return;var from=index.at(r);var e=add(db,p,from.flowId(),!from.isWaste(),from.isWaste()?sum:-sum);e.defaultProviderId=from.providerId();share(p,index,made,e,shares);
+      });
+      if(envi!=null)each(direct,(r,sum,shares)->{
+        var f=envi.at(r);var e=add(db,p,f.flow().id,f.isInput(),f.isInput()?-sum:sum);share(p,index,made,e,shares);
+        if(f.location()!=null)e.location=places.computeIfAbsent(f.location().id,id->db.get(org.openlca.core.model.Location.class,id));
+      });
+      if(made.length>1)p.defaultAllocationMethod=org.openlca.core.model.AllocationMethod.CAUSAL;
+      var costs=reader.hasCostData()?reader.costs():null;
+      if(costs!=null&&made.length==1&&costs[made[0]]!=0&&p.quantitativeReference!=null){p.quantitativeReference.costs=-costs[made[0]];p.quantitativeReference.currency=new CurrencyDao(db).getReferenceCurrency();}
+    }
   }
+  // A process with several products has one column for each. Together they are one process with a causal share for each product.
+  interface Entry{void take(int row,double sum,double[] shares);}
+  static void each(double[][] columns,Entry to){
+    int k=columns.length;if(k==0||columns[0]==null)return;
+    for(int r=0;r<columns[0].length;r++){
+      if(k==1){if(columns[0][r]!=0)to.take(r,columns[0][r],null);continue;}
+      double sum=0,size=0;for(var c:columns){sum+=c[r];size+=Math.abs(c[r]);}if(size==0)continue;
+      var shares=new double[k];
+      if(Math.abs(sum)>size*1e-6){for(int i=0;i<k;i++)shares[i]=columns[i][r]/sum;to.take(r,sum,shares);}
+      // Shares that cancel out stay apart.
+      else for(int i=0;i<k;i++)if(columns[i][r]!=0){var one=new double[k];one[i]=1;to.take(r,columns[i][r],one);}
+    }
+  }
+  static void share(org.openlca.core.model.Process p,org.openlca.core.matrix.index.TechIndex index,int[] made,org.openlca.core.model.Exchange e,double[] shares){
+    if(shares!=null)for(int i=0;i<made.length;i++){var a=new org.openlca.core.model.AllocationFactor();a.method=org.openlca.core.model.AllocationMethod.CAUSAL;a.productId=index.at(made[i]).flowId();a.exchange=e;a.value=shares[i];p.allocationFactors.add(a);}
+  }
+  org.openlca.core.model.Exchange add(IDatabase db,org.openlca.core.model.Process p,long flow,boolean input,double amount){
+    var f=flows.computeIfAbsent(flow,id->db.get(org.openlca.core.model.Flow.class,id));
+    var e=input?org.openlca.core.model.Exchange.input(f,amount):org.openlca.core.model.Exchange.output(f,amount);e.internalId=++p.lastInternalId;p.exchanges.add(e);return e;
+  }
+  static boolean has(Library lib,String matrix){return Stream.of(".npy",".npz").anyMatch(e->new File(lib.folder(),matrix+e).exists());}
+  void check(Library lib){
+    var files=lib.folder().list();if(files!=null&&Stream.of(files).anyMatch(n->n.endsWith(".enc")))throw new Stop("The openLCA library "+lib.name()+" is encrypted and can only be read by openLCA itself");
+    if(!has(lib,"A")&&has(lib,"INV"))throw new Stop("The openLCA library "+lib.name()+" holds only total results of its processes, not their inputs");
+  }
+  interface Columns{double[] at(int c);}
+  static Columns columns(Library lib,LibMatrix m){
+    if(new File(lib.folder(),m.name()+".npy").exists())return c->m.readColumnFrom(lib,c).orElseThrow();
+    var all=m.readFrom(lib).orElse(null);return all==null?null:all::getColumn;
+  }
+  static String id(JsonObject o,String key){return o!=null&&o.has(key)&&o.get(key).isJsonObject()&&o.getAsJsonObject(key).has("@id")?o.getAsJsonObject(key).get("@id").getAsString():null;}
+  static JsonObject link(String type,JsonObject o){var r=new JsonObject();r.addProperty("@type",type);r.add("@id",o.get("@id"));r.add("name",o.get("name"));return r;}
+  static JsonObject main(JsonObject o,String list,String flag){
+    if(o!=null&&o.has(list))for(var x:o.getAsJsonArray(list)){var e=x.getAsJsonObject();if(e.has(flag)&&e.get(flag).getAsBoolean())return e;}
+    return null;
+  }
+  // Without a database of openLCA in between, which would take minutes for a library the size of ecoinvent.
   void alone()throws Exception{
-    line("found","library");
-    try(var db=new Derby(work.resolve("library").toFile())){progress("import",0,0);mount(db,shelf());resolve(db,List.copyOf(db.getLibraries()));write(db);}
+    line("found","library");var libs=shelf().getLibraries();for(var l:libs)check(l);
+    for(var l:libs)for(var d:l.getInfo().dependencies())if(libs.stream().noneMatch(x->x.name().equals(d)))throw new Stop("The openLCA library "+l.name()+" needs the library "+d+". Choose both packages together");
+    var known=new HashMap<String,JsonObject>();var seen=new HashSet<String>();var zips=new ArrayList<ZipFile>();
+    try{
+      int total=0,n=0;var by=new ArrayList<Map<ModelType,List<java.util.zip.ZipEntry>>>();
+      for(var l:libs){
+        var zip=new ZipFile(l.getJsonZip());zips.add(zip);var m=new EnumMap<ModelType,List<java.util.zip.ZipEntry>>(ModelType.class);by.add(m);
+        for(var e:zip.stream().toList()){var parts=e.getName().split("/");if(parts.length!=2||!parts[1].endsWith(".json"))continue;var t=ModelPath.typeOf(parts[0]);if(t.isPresent()&&t.get()!=ModelType.CATEGORY){m.computeIfAbsent(t.get(),k->new ArrayList<>()).add(e);total++;}}
+      }
+      for(var t:order)for(int i=0;i<libs.size();i++){
+        if(!by.get(i).containsKey(t))continue;
+        var fill=t==ModelType.PROCESS?exchanges(libs.get(i),known):t==ModelType.IMPACT_CATEGORY?factors(libs.get(i),known):null;
+        for(var e:by.get(i).get(t)){
+          var o=json(zips.get(i),e);var id=o.get("@id").getAsString();progress("write",++n,total);if(!seen.add(t+id))continue;
+          o.remove("@context");o.remove("library");o.addProperty("@type",t.getModelClass().getSimpleName());
+          if(t==ModelType.UNIT_GROUP||t==ModelType.FLOW_PROPERTY||t==ModelType.FLOW)known.put(id,o);
+          if(t==ModelType.CURRENCY&&id.equals(id(o,"refCurrency")))known.put("currency",o);
+          if(fill!=null)fill.accept(o);
+          line("object",o);
+        }
+      }
+    }finally{for(var z:zips)z.close();}
+  }
+  // An amount in the reference unit of a flow.
+  static JsonObject amount(Map<String,JsonObject> known,String flow,String key,double value){
+    var f=known.get(flow);var main=main(f,"flowProperties","isRefFlowProperty");if(main==null)main=f!=null&&f.has("flowProperties")&&!f.getAsJsonArray("flowProperties").isEmpty()?f.getAsJsonArray("flowProperties").get(0).getAsJsonObject():null;
+    var property=known.get(String.valueOf(id(main,"flowProperty")));var unit=main(property==null?null:known.get(id(property,"unitGroup")),"units","isRefUnit");
+    if(unit==null)throw new Stop("A flow of this openLCA library has no unit");
+    var o=new JsonObject();var r=link("Flow",f);r.add("flowType",f.get("flowType"));o.add("flow",r);o.add("flowProperty",link("FlowProperty",property));o.add("unit",link("Unit",unit));o.addProperty(key,value);return o;
+  }
+  static JsonObject place(String id,String name){var o=new JsonObject();o.addProperty("@type","Location");o.addProperty("@id",id);o.addProperty("name",name);return o;}
+  static boolean waste(Map<String,JsonObject> known,String flow){var f=known.get(flow);return f!=null&&f.has("flowType")&&f.get("flowType").getAsString().equals("WASTE_FLOW");}
+  Consumer<JsonObject> exchanges(Library lib,Map<String,JsonObject> known){
+    var index=org.openlca.core.matrix.io.index.IxTechIndex.readFromDir(lib.folder()).items();var envi=org.openlca.core.matrix.io.index.IxEnviIndex.readFromDir(lib.folder()).items();
+    var tech=columns(lib,LibMatrix.A);var direct=columns(lib,LibMatrix.B);var costs=lib.getCosts().orElse(null);var at=new HashMap<String,List<Integer>>();for(int i=0;i<index.size();i++)at.computeIfAbsent(index.get(i).provider().id(),k->new ArrayList<>()).add(i);
+    return o->{
+      var made=at.get(o.get("@id").getAsString());if(made==null)return;
+      var list=o.has("exchanges")?o.getAsJsonArray("exchanges"):new JsonArray();o.add("exchanges",list);int[] last={0};for(var e:list)if(e.getAsJsonObject().has("internalId"))last[0]=Math.max(last[0],e.getAsJsonObject().get("internalId").getAsInt());
+      var shared=new JsonArray();
+      BiConsumer<JsonObject,double[]> put=(e,shares)->{
+        e.addProperty("internalId",++last[0]);list.add(e);
+        if(shares!=null)for(int i=0;i<shares.length;i++){var a=new JsonObject();a.addProperty("allocationType","CAUSAL_ALLOCATION");a.add("product",link("Flow",known.get(index.get(made.get(i)).flow().id())));a.addProperty("value",shares[i]);var x=new JsonObject();x.addProperty("internalId",last[0]);a.add("exchange",x);shared.add(a);}
+      };
+      each(made.stream().map(c->tech==null?null:tech.at(c)).toArray(double[][]::new),(r,sum,shares)->{
+        // A credit is an input with a negative amount.
+        if(made.contains(r))return;var from=index.get(r);boolean waste=waste(known,from.flow().id());var e=amount(known,from.flow().id(),"amount",waste?sum:-sum);
+        var p=place(from.provider().id(),from.provider().name());p.addProperty("@type","Process");e.add("defaultProvider",p);e.addProperty("isInput",!waste);put.accept(e,shares);
+      });
+      each(made.stream().map(c->direct==null?null:direct.at(c)).toArray(double[][]::new),(r,sum,shares)->{
+        var f=envi.get(r);var e=amount(known,f.flow().id(),"amount",f.isInput()?-sum:sum);e.addProperty("isInput",f.isInput());
+        if(!f.location().isEmpty())e.add("location",place(f.location().id(),f.location().name()));put.accept(e,shares);
+      });
+      o.addProperty("lastInternalId",last[0]);if(!shared.isEmpty()){o.add("allocationFactors",shared);o.addProperty("defaultAllocationMethod","CAUSAL_ALLOCATION");}
+      var main=main(o,"exchanges","isQuantitativeReference");
+      if(costs!=null&&made.size()==1&&costs[made.get(0)]!=0&&main!=null&&known.containsKey("currency")){main.addProperty("costValue",-costs[made.get(0)]);main.add("currency",link("Currency",known.get("currency")));}
+    };
+  }
+  Consumer<JsonObject> factors(Library lib,Map<String,JsonObject> known){
+    var index=org.openlca.core.matrix.io.index.IxImpactIndex.readFromDir(lib.folder()).items();var envi=org.openlca.core.matrix.io.index.IxEnviIndex.readFromDir(lib.folder()).items();
+    var all=LibMatrix.C.readFrom(lib).orElse(null);var at=new HashMap<String,Integer>();for(int i=0;i<index.size();i++)at.put(index.get(i).impact().id(),i);
+    return o->{
+      var row=at.get(o.get("@id").getAsString());if(row==null||all==null)return;
+      var list=new JsonArray();var values=all.getRow(row);var direction=o.has("direction")?o.get("direction").getAsString():null;
+      for(int c=0;c<values.length;c++)if(values[c]!=0){
+        var f=envi.get(c);var x=amount(known,f.flow().id(),"value",(direction==null?f.isInput():direction.equals("INPUT"))?-values[c]:values[c]);
+        if(!f.location().isEmpty())x.add("location",place(f.location().id(),f.location().name()));list.add(x);
+      }
+      o.add("impactFactors",list);
+    };
   }
 
   // ---- openLCA JSON-LD
@@ -267,8 +371,7 @@ public class Convert{
       if(version>SchemaVersion.CURRENT)throw new Stop("This package comes from a newer openLCA version than this program can read");
       if(uses){
         if(libraries.isEmpty())throw new Stop("This package uses openLCA libraries. Choose the library packages (.zip) together with it, so that no data is missing");
-        try(var db=new Derby(work.resolve("package"+extracted++).toFile());var store=ZipStore.open(file.toFile())){progress("import",0,0);mount(db,shelf());new JsonImport(store,db).run();resolve(db,List.copyOf(db.getLibraries()));write(db);}
-        return;
+        if(!mixed){alone();mixed=true;}
       }
       if(version<2){
         // openLCA itself brings the format of openLCA 1 up to date.
@@ -425,9 +528,10 @@ public class Convert{
       }
     }
   }
-  static void one(IDatabase db,JsonExport export,ModelType type,long id){
+  void one(IDatabase db,JsonExport export,ModelType type,long id){
     RootEntity e=db.get(type.getModelClass(),id);
     if(e==null)return;
+    fill(db,e);e.library=null;
     // The Excel import of openLCA gives global parameters no ID.
     if(e.refId==null||e.refId.isBlank())e.refId=org.openlca.util.KeyGen.get(type.name(),e.name==null?""+id:e.name);
     export.write(e,(message,entity)->{if(message.error!=null)throw new Stop("\""+(entity==null?type:entity.name)+"\" could not be read: "+message.error);});
