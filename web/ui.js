@@ -41,6 +41,22 @@ const zh=[
   [/^No process, flow or impact method could be read from these files(.*)$/,'未能从这些文件读取任何过程、流或评价方法$1'],[/^Not enough free disk space: about (\d+) GB is needed and (\d+) GB is free$/,'磁盘空间不足：约需 $1 GB，可用 $2 GB'],[/^There is not enough free disk space$/,'磁盘空间不足'],
   [/^This computer has too little free memory for this file$/,'可用内存不足，无法读取该文件'],[/^The file converter is missing\..*$/,'缺少文件转换组件，请重新安装 Cogito LCA'],[/^The file could not be read: (.*)$/,'无法读取文件：$1'],
   [/^Wait until the (import|current import or export) has finished$/,'请等待导入或导出完成'],[/^This database has no processes to export$/,'该数据库没有可导出的过程'],
+  [/^The uncertainty of "(.+)" needs a number$/,'请填写「$1」不确定性的数值'],[/^The uncertainty of "(.+)" needs a positive geometric standard deviation$/,'「$1」的几何标准差必须为正数'],
+  [/^The uncertainty of "(.+)" needs a standard deviation of 0 or more$/,'「$1」的标准差不能为负'],[/^The limits of the uncertainty of "(.+)" are in the wrong order$/,'「$1」的不确定性上下限顺序有误'],
+  [/^(?:Unit|Parameter|Flow property|Impact category|Social indicator|Normalisation and weighting set) "(.+)" is listed twice$/,'「$1」重复列出'],[/^The data quality of (.+) does not fit "(.+)"$/,'$1 的数据质量评分与「$2」不符'],
+  [/^The base uncertainty of "(.+)" must be 1 or more$/,'「$1」的基础不确定性不能小于 1'],[/^Choose a currency for the price of "(.+)"$/,'请为「$1」的价格选择货币'],[/^The price of "(.+)" needs a number$/,'请填写「$1」的价格'],
+  [/^The time period of the process ends before it starts$/,'过程的结束日期早于开始日期'],[/^The conversion factor of the reference (property|unit) must be 1$/,'参考项的换算系数必须为 1'],
+  [/^A removed flow property is still used by (.+)$/,'已移除的流属性仍被「$1」使用'],[/^A unit group needs one reference unit$/,'单位组需要一个参考单位'],[/^A unit needs a name$/,'请填写单位名称'],
+  [/^The conversion factor(?: of "(.+)")? must be positive$/,'换算系数必须为正数：$1'],[/^Unit "(.+)" is still used by (.+)$/,'单位「$1」仍被「$2」使用'],[/^"(.+)" does not use this unit group$/,'「$1」不使用此单位组'],
+  [/^The reference unit cannot change: "(.+)" converts (.+) into another quantity$/,'不能更改参考单位：「$1」在 $2 与其他量之间换算'],[/^The unit group of a flow property in use cannot change$/,'使用中的流属性不能更改单位组'],
+  [/^UnitGroup \? is not in this database$/,'请选择单位组'],[/^The year needs a whole number$/,'年份必须为整数'],[/^The link must start with http.*$/,'链接必须以 http:// 或 https:// 开头'],[/^A location needs a code$/,'请填写地点代码'],[/^Another location has the code "(.+)"$/,'代码「$1」已用于其他地点'],
+  [/^The latitude must lie between .*$/,'纬度必须在 -90 与 90 之间'],[/^The longitude must lie between .*$/,'经度必须在 -180 与 180 之间'],[/^A currency needs a code$/,'请填写货币代码'],[/^A data quality system needs an indicator$/,'数据质量体系需要至少一个指标'],[/^A data quality system needs scores$/,'数据质量体系需要评分等级'],
+  [/^An indicator needs a name$/,'请填写指标名称'],[/^The uncertainty factors of "(.+)" must be 1 or more$/,'「$1」的不确定性系数不能小于 1'],[/^The number of indicators and scores of a system in use cannot change$/,'使用中的体系不能更改指标和等级的数量'],
+  [/^Choose a unit of the activity variable$/,'请选择活动变量的单位'],[/^A normalisation and weighting set needs a name$/,'请填写归一化与加权集的名称'],[/^A normalisation factor cannot be 0$/,'归一化因子不能为 0'],[/^The factor of "(.+)" needs a number$/,'请填写「$1」的因子'],[/^The allocation factor of "(.+)" needs a number$/,'请填写「$1」的分配因子'],
+  [/^This folder is empty$/,'该文件夹为空'],[/^A folder cannot move into itself$/,'文件夹不能移动到自身之内'],[/^The folder already has this name$/,'文件夹已是此名称'],[/^This folder holds (\d+) data sets\. .*$/,'该文件夹有 $1 个数据集，每次最多移动 5000 个'],
+  [/^"(.+)" has no price$/,'「$1」没有价格'],[/^"(.+)" does not have this quantity$/,'「$1」没有这个量'],[/^The products add up to 0$/,'产品合计为 0'],
+  [/^PubChem cannot be reached\..*$/,'无法连接 PubChem，请检查网络'],[/^PubChem knows no compound with this name$/,'PubChem 中没有该名称的化合物'],[/^This file is not a readable Excel workbook$/,'无法读取该 Excel 文件'],[/^This is an old Excel file\..*$/,'这是旧版 Excel 文件，请先另存为 .xlsx'],
+  [/^This table has more than (\d+) rows$/,'表格超过 $1 行'],[/^This file is not a table$/,'该文件不是表格'],[/^This workbook is empty$/,'该工作簿为空'],[/^Choose a unit that fits (.+)$/,'请为 $1 选择匹配的单位'],
   [/^Process data sets in the file that could not be imported$/,'文件中未能导入的过程数据集']
 ];
 export function say(message){
@@ -56,6 +72,9 @@ async function post(url,body,headers={}){
   return data;
 }
 export const call=(method,args={})=>post('/api/'+method,JSON.stringify(args));
+export const sheet=file=>post('/sheet',file,{'X-Name':encodeURIComponent(file.name||'')});
+export const attach=(id,file)=>post('/attach?id='+encodeURIComponent(id),file,{'X-Name':encodeURIComponent(file.name)});
+export const attachedUrl=id=>'/attached?id='+encodeURIComponent(id)+'&key='+key;
 export const send=(id,file)=>post('/file?id='+id,file,{'X-Name':encodeURIComponent(file.name)});
 export function downloadJob(id){const a=E('a',{href:'/download?id='+id,download:''});document.body.append(a);a.click();a.remove();}
 
@@ -83,6 +102,15 @@ const shapes={
   Flow:'M8 2s4.5 4.6 4.5 7.5a4.5 4.5 0 0 1-9 0C3.5 6.6 8 2 8 2z',
   ImpactMethod:'M2.5 12a5.8 5.8 0 1 1 11 0M8 11l2.3-3.8',
   Parameter:'M1.5 8.5h2.7l2-5 3.3 9 2-4h3',
+  ImpactCategory:'M3 13V7M6.5 13V4M10 13V9M13.5 13V6',
+  FlowProperty:'M1.5 5.5h13v5h-13zM4.5 5.5V8M8 5.5v3M11.5 5.5V8',
+  UnitGroup:'M8 2.5v11M3 13.5h10M3 4.5h10M3 4.5 1.5 9h3zM13 4.5 11.5 9h3z',
+  Location:'M8 14s4.5-4 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10 8 14 8 14zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  Source:'M3 2.5h7.5L13 5v8.5H3zM5.5 7h5M5.5 10h5',
+  Actor:'M8 8a2.7 2.7 0 1 0 0-5.4A2.7 2.7 0 0 0 8 8zM2.8 13.5a5.2 5.2 0 0 1 10.4 0',
+  Currency:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM10 5.8H7.3a1.3 1.3 0 0 0 0 2.4h1.4a1.3 1.3 0 0 1 0 2.4H6M8 4.5v7',
+  DQSystem:'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
+  SocialIndicator:'M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 8a1.7 1.7 0 1 0 0-3.4A1.7 1.7 0 0 0 11 8zM1.8 13a3.7 3.7 0 0 1 7.4 0M10.5 10a3.2 3.2 0 0 1 3.7 3',
   search:'M11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10 10l3.5 3.5',
   plus:'M8 3.5v9M3.5 8h9',
   save:'M4 2.5h8v11L8 10.5l-4 3z',
@@ -134,16 +162,21 @@ export const csv=rows=>rows.map(r=>r.map(v=>{
   return /[",\n\r]/.test(s)?'"'+s.replaceAll('"','""')+'"':s;
 }).join(',')).join('\r\n');
 export const kinds={ProductSystem:['Product systems','产品系统'],Process:['Processes','过程'],Flow:['Flows','流'],ImpactMethod:['Impact methods','评价方法'],Parameter:['Global parameters','全局参数']};
+// Data sets that processes, flows and methods refer to.
+export const basics={ImpactCategory:['Impact categories','影响类别'],FlowProperty:['Flow properties','流属性'],UnitGroup:['Unit groups','单位组'],Location:['Locations','地点'],Source:['Sources','来源'],Actor:['Actors','人员与机构'],
+  Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标']};
+export const kindName=k=>two(kinds[k]||basics[k]||{Project:['Projects','项目'],Result:['Results','结果'],Epd:['EPDs','EPD']}[k])||k;
 export const flowTypes={PRODUCT_FLOW:['Product','产品'],WASTE_FLOW:['Waste','废物'],ELEMENTARY_FLOW:['Elementary','基本流']};
 export const two=p=>p?L(...p):'';
 
-export function picker(type,title,choose,{filter=()=>true,query=''}={}){
+export function picker(type,title,choose,{filter=()=>true,query='',rows:given,limit=400}={}){
   const list=E('div','pick-list'),input=E('input',{type:'search',placeholder:L('Search name, category or ID','按名称、分类或 ID 搜索'),value:query});
   const d=dialog(title,[input,list]);d.classList.add('picker');let timer,seq=0;
   const load=attempt(async()=>{
-    const n=++seq,rows=(await call('list',{type,query:input.value,limit:400})).filter(filter);
+    const n=++seq,words=input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows=given?given.filter(r=>words.every(w=>[r.name,r.category,r.location,r.id].join(' ').toLowerCase().includes(w))).slice(0,limit):(await call('list',{type,query:input.value,limit})).filter(filter);
     if(n!==seq)return;
-    list.replaceChildren(...rows.map(r=>E('button',{type:'button',class:'pick',onclick:()=>{d.close();choose(r);}},E('strong',{},r.name),E('small',{},[two(flowTypes[r.flowType]),r.unit,r.location,r.category].filter(Boolean).join(' · ')))),
+    list.replaceChildren(...rows.map(r=>E('button',{type:'button',class:'pick',onclick:()=>{d.close();choose(r);}},E('strong',{},r.name),E('small',{},[two(flowTypes[r.flowType]),r.unit,r.code,r.location,r.category,r.note].filter(Boolean).join(' · ')))),
       ...(rows.length?[]:[E('p','empty',L('Nothing found','没有找到'))]));
   });
   input.oninput=()=>{clearTimeout(timer);timer=setTimeout(load,150);};

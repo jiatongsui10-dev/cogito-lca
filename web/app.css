@@ -88,6 +88,8 @@ nav{border-right:1px solid var(--line);background:var(--surface);display:flex;fl
 .kinds button small{margin-left:auto;font-variant-numeric:tabular-nums}
 .kinds button:hover{color:var(--ink);background:var(--well)}
 .kinds button[aria-pressed=true]{color:var(--accent);font-weight:600;background:none}
+.kinds .others .glyph{transition:transform .18s var(--ease)}
+.kinds .others[aria-expanded=true] .glyph{transform:rotate(90deg)}
 .nav-tools{display:flex;gap:6px;padding:4px 8px 10px;border-bottom:1px solid var(--line)}
 .search{flex:1;min-width:0;position:relative}
 .search .glyph{position:absolute;left:9px;top:50%;margin-top:-7px;width:14px;height:14px;color:var(--ink3);pointer-events:none}
@@ -96,6 +98,9 @@ nav{border-right:1px solid var(--line);background:var(--surface);display:flex;fl
 .tree summary{padding:3px 4px;border-radius:6px;color:var(--ink2);transition:background-color var(--quick)}
 .tree summary:hover{background:var(--well)}
 .tree summary small{margin-left:2px}
+.tree summary .folder{margin-left:auto;border:0;background:none;color:var(--ink3);border-radius:5px;padding:0 6px;cursor:pointer;opacity:0;transition:opacity var(--quick)}
+.tree summary:hover .folder,.tree summary .folder:focus-visible{opacity:1}
+.tree summary .folder:hover{background:var(--edge);color:var(--ink)}
 .branch{padding-left:14px}
 .item{display:flex;gap:6px;justify-content:space-between;width:100%;border:0;background:none;text-align:left;border-radius:6px;padding:4px 8px;cursor:pointer;transition:background-color var(--quick),color var(--quick)}
 .item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -161,6 +166,31 @@ input.title:hover:not([readonly]){border-color:var(--line)}
 .setup .field>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .field.narrow{max-width:380px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.grid2>.check,.grid3>.check{align-self:center;padding-top:6px}
+.refbox{display:flex;gap:2px}
+.refbox>.pickfield{flex:1;min-width:0}
+.field>.refbox{font-size:inherit;color:inherit}
+.field a.btn{color:inherit;text-decoration:none}
+a.btn{color:inherit;text-decoration:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{display:inline-flex;align-items:center;background:var(--well);border-radius:7px;padding:2px 2px 2px 9px;max-width:100%;overflow-wrap:anywhere}
+.section{border:1px solid var(--line);border-radius:10px;margin:12px 0}
+.section>summary{padding:9px 12px;border-radius:10px}
+.section>summary:hover{background:var(--surface)}
+.section>summary strong{font-weight:600}
+.section>summary small{margin-left:6px}
+.section-body{padding:4px 14px 12px}
+.section-body textarea{min-height:46px}
+.section h4{margin:14px 0 8px}
+.card{border:1px solid var(--line);border-radius:10px;padding:2px 14px 6px;margin:0 0 10px}
+.card .group-head{margin-top:4px}
+.scope{display:grid;grid-template-columns:200px 1fr 30px;gap:12px;align-items:start;border-top:1px solid var(--line);padding:10px 0}
+.checks-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 12px}
+.matrix{overflow:auto;margin-bottom:12px}
+.matrix textarea{min-height:58px;min-width:128px}
+.matrix table.grid{table-layout:auto}
+.matrix .grid input{min-width:90px}
 .setup{display:flex;flex-wrap:wrap;gap:0 12px;align-items:end}
 .setup>.field{flex:1 1 124px}
 .setup>.check{margin-bottom:14px;height:28px;align-items:center;padding:0;white-space:nowrap}
@@ -201,6 +231,31 @@ tr.faded{opacity:.6}
 .grid input:focus,.grid select:focus{border-color:var(--accent);background-color:var(--canvas)}
 .grid td:last-child .btn{opacity:0}
 .grid tr:hover td:last-child .btn,.grid td:last-child .btn:focus-visible{opacity:1}
+.exchanges .grid th:last-child{width:64px}
+.exchanges .grid td:last-child{white-space:nowrap;text-align:right;padding-right:0}
+.exchanges .grid td:last-child .btn{padding-inline:5px}
+.facts{color:var(--accent)}
+.grid.starred th:first-child{width:30px}
+.grid.starred th:nth-child(3){width:21%}
+.grid.starred th:nth-child(2){width:18%}
+.grid.narrow3{max-width:640px}
+.grid.narrow3 th:first-child{width:30px}
+.grid.narrow3 th:nth-child(3){width:34%}
+.grid.factors th:first-child{width:32%}
+.grid.factors th:nth-child(3){width:90px}
+.grid.plain{table-layout:auto}
+.grid td .refbox .icon{opacity:0}
+.grid tr:hover td .refbox .icon,.grid td .refbox .icon:focus-visible{opacity:1}
+tfoot td{font-weight:600}
+.grid td.sum{padding-left:9px}
+input[aria-invalid=true],input.bad{border-color:var(--err)!important}
+.bad{color:var(--err)}
+.btn.pickfield.bad{border-color:var(--err)}
+.convert{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.convert input{width:84px}
+.convert input:last-child{width:130px}
+table.review td{vertical-align:top}
+table.review .btn.pickfield{max-width:270px}
 .amount small{padding-left:10px}
 .grid tr.ref{background:var(--soft)}
 .star{border:0;background:none;cursor:pointer;color:var(--accent);font-size:15px;padding:0 4px;transition:transform .18s var(--ease)}
@@ -323,6 +378,7 @@ aside>*{width:367px}
 /* Layers above the page */
 dialog{display:none;flex-direction:column;border:0;border-radius:14px;padding:0;width:min(620px,92vw);max-height:86vh;background:var(--canvas);color:var(--ink);box-shadow:var(--float);opacity:0;transform:translateY(10px) scale(.985);transition:opacity .16s,transform .16s var(--ease),overlay .16s allow-discrete,display .16s allow-discrete}
 dialog[open]{display:flex;opacity:1;transform:none;transition-duration:.22s}
+dialog.wide{width:min(980px,94vw)}
 dialog::backdrop{background:rgb(12 16 24/.36);opacity:0;transition:opacity .18s,overlay .18s allow-discrete,display .18s allow-discrete}
 dialog[open]::backdrop{opacity:1}
 @starting-style{dialog[open]{opacity:0;transform:translateY(10px) scale(.985)}dialog[open]::backdrop{opacity:0}}
@@ -344,6 +400,7 @@ dialog footer{justify-content:flex-end;gap:8px;border-top:1px solid var(--line)}
 .toast .btn{background:rgb(255 255 255/.12);border-color:transparent;box-shadow:none;color:inherit}
 .toast .btn:hover{background:rgb(255 255 255/.22)}
 
+@container (max-width:760px){.grid3{grid-template-columns:1fr 1fr}.scope{grid-template-columns:1fr 30px}.scope>.checks-row{grid-row:2;grid-column:1/-1}}
 @container (max-width:640px){
   .bar-row{grid-template-columns:minmax(130px,1fr) minmax(80px,1fr) 140px 48px;gap:8px}
   .page{padding-inline:20px}

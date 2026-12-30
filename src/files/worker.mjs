@@ -5,6 +5,7 @@ import path from 'node:path';
 import {Store} from '../core/store.mjs';
 import {order,received,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
 import {withLinks} from '../core/links.mjs';
+import {withEvidence} from '../core/manage.mjs';
 import {converter,convert} from './converter.mjs';
 
 // Runs next to the app, so that the window stays usable while millions of rows are read or written.
@@ -48,7 +49,7 @@ async function write(){
   db.exec('BEGIN');
   try{
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
-    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
+    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
   await convert(job.folder,['write','objects.ndjson','work',job.result,job.format],tell,c=>{child=c;});
   rmSync(file,{force:true});return {open};

@@ -1,4 +1,4 @@
-import {ui,L,E,call,button,field,select,toast,attempt,dialog,ask,kinds,two,number,icon,mark} from './ui.js';
+import {ui,L,E,call,button,field,select,toast,attempt,dialog,ask,kinds,basics,kindName,two,number,icon,mark} from './ui.js';
 import {enter,glide,still} from './motion.js';
 import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
@@ -83,7 +83,9 @@ async function paintNav(){
   if(!s.database){nav.replaceChildren();return;}
   const rows=await call('list',{type:app.kind,query:app.query,limit:100000});
   if(seq!==navSeq)return;
-  const tabs=E('div','kinds',Object.entries(kinds).map(([k,t])=>E('button',{type:'button','aria-pressed':String(k===app.kind),onclick:()=>{app.kind=k;paintNav();}},icon(k),E('span',{},two(t)),E('small',{},(s.counts[k]||0).toLocaleString()))));
+  const entry=([k,t])=>E('button',{type:'button','aria-pressed':String(k===app.kind),onclick:()=>{app.kind=k;paintNav();}},icon(k),E('span',{},two(t)),E('small',{},(s.counts[k]||0).toLocaleString()));
+  const other=app.others||app.kind in basics,tabs=E('div','kinds',Object.entries(kinds).map(entry),
+    E('button',{type:'button',class:'others','aria-expanded':String(other),onclick:()=>{app.others=!other;if(!app.others&&app.kind in basics)app.kind='Process';paintNav();}},icon('chevron'),E('span',{},L('Other data','其他数据'))),other&&Object.entries(basics).map(entry));
   const search=nav.querySelector('input')||E('input',{type:'search',oninput:e=>{app.query=e.target.value;clearTimeout(timer);timer=setTimeout(attempt(paintNav),180);}});
   search.placeholder=L('Search','搜索');
   const tree={rows:[],sub:new Map()};
@@ -93,7 +95,7 @@ async function paintNav(){
   function branch(node){
     const out=[];
     for(const [name,sub] of [...node.sub].sort((a,b)=>a[0].localeCompare(b[0]))){
-      const head=E('summary',{},E('span',{},name),E('small',{},count(sub))),d=E('details',{open:app.expanded.has(sub.path)||(small&&!app.expanded.has('-'+sub.path))},head);
+      const path=sub.path.slice(app.kind.length+1),head=E('summary',{},E('span',{},name),E('small',{},count(sub)),E('button',{type:'button',class:'folder',title:L('Folder','文件夹'),'aria-label':L('Folder ','文件夹 ')+name,onclick:e=>{e.preventDefault();e.stopPropagation();folder(app.kind,path);}},'⋯')),d=E('details',{open:app.expanded.has(sub.path)||(small&&!app.expanded.has('-'+sub.path))},head);
       const fill=()=>{if(d.childNodes.length===1)d.append(E('div','branch',branch(sub)));};
       d.ontoggle=()=>{app.expanded[d.open?'add':'delete'](sub.path);app.expanded[d.open?'delete':'add']('-'+sub.path);if(d.open)fill();};
       // Filled before it opens, so the height can move.
@@ -104,8 +106,8 @@ async function paintNav(){
     if(offset<node.rows.length){const b=button(L('Show more','显示更多'),()=>{b.before(...more());if(offset>=node.rows.length)b.remove();},'small');out.push(b);}
     return out;
   }
-  const item=r=>E('button',{type:'button',class:'item',title:r.name+'\n'+r.id,'aria-current':String(app.active?.id===r.id),'data-id':r.id,onclick:()=>open(app.kind,r.id,r.name)},E('span',{},r.name),E('small',{},app.kind==='Parameter'?number(r.value):r.location||r.unit||''));
-  const add=app.kind==='ImpactMethod'?null:button(mark('plus',L('New','新建')),()=>fresh(app.kind),'small');
+  const item=r=>E('button',{type:'button',class:'item',title:r.name+'\n'+r.id,'aria-current':String(app.active?.id===r.id),'data-id':r.id,onclick:()=>open(app.kind,r.id,r.name)},E('span',{},r.name),E('small',{},app.kind==='Parameter'?number(r.value):r.code||r.location||r.unit||''));
+  const add=button(mark('plus',L('New','新建')),()=>fresh(app.kind),'small');
   const box=E('div','tree',branch(tree),!rows.length&&E('p','empty',app.query?L('Nothing found','没有找到'):L('Nothing here yet','暂无内容')));
   const top=nav.querySelector('.tree')?.scrollTop||0,focus=document.activeElement===search;
   nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),add),box);box.scrollTop=top;if(focus)search.focus();
@@ -148,8 +150,19 @@ export function home(){
     systems.replaceChildren(E('h3',{},two(kinds.ProductSystem)),E('div','recent',rows.map(r=>E('div',{},button(r.name,()=>open('ProductSystem',r.id,r.name),'link'),button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:'ProductSystem',id:r.id,name:r.name}}),'small')))));
   })();
 }
-const freshNames={Flow:['New flow','新建流'],Process:['New process','新建过程'],ProductSystem:['New product system','新建产品系统'],Parameter:['New parameter','新建参数']};
-export function fresh(kind){open(kind,'',()=>L(...freshNames[kind]),{create:true,key:Date.now()});}
+const freshNames={Flow:['New flow','新建流'],Process:['New process','新建过程'],ProductSystem:['New product system','新建产品系统'],Parameter:['New parameter','新建参数'],
+  ImpactMethod:['New impact method','新建评价方法'],ImpactCategory:['New impact category','新建影响类别'],FlowProperty:['New flow property','新建流属性'],UnitGroup:['New unit group','新建单位组'],Location:['New location','新建地点'],Source:['New source','新建来源'],
+  Actor:['New person or organisation','新建人员或机构'],Currency:['New currency','新建货币'],DQSystem:['New data quality system','新建数据质量体系'],SocialIndicator:['New social indicator','新建社会指标']};
+export function fresh(kind,preset){open(kind,'',()=>L(...freshNames[kind]),{create:true,preset,key:Date.now()});}
+// Folders are the paths of the data sets in them, so renaming and moving is one change of all of these.
+function folder(kind,path){
+  const to=E('input',{value:path,maxLength:500}),d=dialog(kindName(kind)+' · '+path,[field(L('Name and place of the folder','文件夹名称与位置'),to,L('Use / between folders. With the name of an existing folder, both are joined.','用 / 分隔文件夹。填写已有文件夹的名称会将两者合并。'))],
+    [button(mark('plus',L('New here','在此新建')),()=>{d.close();fresh(kind,{category:path});}),button(L('Rename or move','重命名或移动'),attempt(async()=>{
+      if(app.tabs.some(t=>t.dirty&&t.kind===kind))throw Error(L('Save or close the open changes first','请先保存或关闭未保存的修改'));
+      const r=await call('folder.move',{type:kind,from:path,to:to.value});d.close();await refresh();reloadTabs();
+      toast(L(r.count+' data sets moved','已移动 '+r.count+' 个数据集'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});await refresh();reloadTabs();})});}),'primary')]);
+  to.select();
+}
 function create(){
   const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['demo',L('Demo battery recycling','示例 电池回收')]]);
   const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content)],[button(L('Create','创建'),attempt(async()=>{

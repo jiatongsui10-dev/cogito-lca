@@ -34,6 +34,7 @@ export class Store{
       CREATE TABLE IF NOT EXISTS changes(batch INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,type TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT);
       CREATE INDEX IF NOT EXISTS by_batch ON changes(batch);
       CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY,at TEXT NOT NULL,name TEXT NOT NULL,json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS files(source TEXT PRIMARY KEY,name TEXT NOT NULL,size INTEGER NOT NULL,data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
     const q=sql=>this.db.prepare(sql);
     this.q={
@@ -65,6 +66,12 @@ export class Store{
   each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
   flowType(id){const row=this.q.kind.get(id);return row?JSON.parse(row.extra||'{}').flowType:undefined;}
   providers(flow){return this.q.providers.all(flow).map(r=>({id:r.id,name:r.name,...JSON.parse(r.extra||'{}')}));}
+  // The document behind a source, such as a paper. It stays in the database file.
+  attach(id,file){
+    if(!file){this.db.prepare('DELETE FROM files WHERE source=?').run(id);return;}
+    this.db.prepare('INSERT INTO files VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE SET name=excluded.name,size=excluded.size,data=excluded.data').run(id,file.name,file.data.length,file.data);
+  }
+  attached(id,data=false){return this.db.prepare('SELECT name,size'+(data?',data':'')+' FROM files WHERE source=?').get(id)||null;}
   counts(){return Object.fromEntries(this.db.prepare('SELECT type,COUNT(*) AS n FROM objects GROUP BY type').all().map(r=>[r.type,r.n]));}
   list(type,{query='',limit=100000,offset=0}={}){
     const words=query.trim().split(/\s+/).filter(Boolean).slice(0,8);
@@ -121,10 +128,20 @@ export class Store{
         if(object){object.lastChange=new Date().toISOString();this.write(object);}
         else this.erase(type,id);
         log.run(batch,type,id,before,object?JSON.stringify(object):null);
+        this.relabel(type,id,before);
       }
       this.bump();
       return batch;
     });
+  }
+  // Lists show the unit of a flow and the code of a place. They follow when a reference unit or a code changes.
+  relabel(type,id,before){
+    const old=before&&JSON.parse(before),now=old&&this.get(type,id);
+    if(!now)return;
+    const main=o=>o.units?.find(u=>u.isRefUnit)?.name,like=(t,v)=>this.db.prepare('SELECT id,json FROM objects WHERE type=? AND json LIKE ?').all(t,'%"'+v+'"%');
+    const update=rows=>{for(const r of rows){const o=JSON.parse(r.json);this.db.prepare('UPDATE objects SET extra=? WHERE type=? AND id=?').run(JSON.stringify(this.extra(o)),o['@type'],r.id);}};
+    if(type==='UnitGroup'&&main(old)!==main(now))for(const p of like('FlowProperty',id))update(like('Flow',p.id));
+    if(type==='Location'&&(old.code!==now.code||old.name!==now.name))update(like('Process',id));
   }
   history(limit=100){
     return this.db.prepare('SELECT b.id,b.at,b.label,b.actor,b.undone,COUNT(c.id) AS objects FROM batches b LEFT JOIN changes c ON c.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT ?').all(limit);
@@ -138,6 +155,7 @@ export class Store{
       for(const c of list)if((this.q.get.get(c.type,c.id)?.json??null)!==c.after)
         throw invalid('This object was changed again later. Undo the later change first.');
       for(const c of list)if(c.before)this.write(JSON.parse(c.before));else{this.unused(c.type,c.id,list);this.erase(c.type,c.id);}
+      for(const c of list)this.relabel(c.type,c.id,c.after);
       this.db.prepare('UPDATE batches SET undone=1 WHERE id=?').run(batch);
       this.bump();
       return b.label;

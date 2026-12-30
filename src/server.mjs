@@ -8,7 +8,8 @@ import {Store,newId} from './core/store.mjs';
 import {Engine} from './core/engine.mjs';
 import {seed,demo} from './core/sample.mjs';
 import {plan,check,review,settle} from './core/operations.mjs';
-import {scope} from './core/formula.mjs';
+import {globalScope} from './core/checks.mjs';
+import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,allocationFactors,matchFlows} from './core/manage.mjs';
 import {importObjects} from './core/exchange-zip.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
@@ -16,13 +17,16 @@ import {openLca} from './bridge/openlca.mjs';
 import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
 import {Jobs} from './files/jobs.mjs';
+import {readSheet} from './files/sheet.mjs';
+import {lookUp} from './bridge/pubchem.mjs';
 
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','remove','operations','undo','scenario.save','scenario.remove','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
-const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter'];
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator'];
+const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
 export async function startServer({dir,port=0}){
   const home=path.join(dir,'databases');fs.mkdirSync(home,{recursive:true});
@@ -76,19 +80,17 @@ export async function startServer({dir,port=0}){
     'db.allowAi':a=>{db().meta('ai',a.allow?'1':'0');if(!a.allow)assistant.stopAll();return state();},
     list:a=>db().list(a.type,{query:a.query||'',limit:Math.min(a.limit||5000,100000),offset:a.offset||0}),
     get(a){
-      const o=db().need(a.type,a.id);
-      if(a.type==='Process')return {object:o,review:review(store,o),flows:Object.fromEntries((o.exchanges||[]).map(e=>[e.flow?.['@id'],store.flowType(e.flow?.['@id'])||null]))};
+      const o=withNames(db(),db().need(a.type,a.id));
+      if(a.type==='Source')return {object:o,file:store.attached(a.id)};
+      // Elementary flows with the same name differ only in their folder.
+      const places=list=>{const q=store.db.prepare("SELECT category FROM objects WHERE type='Flow' AND id=?");return Object.fromEntries((list||[]).filter(e=>e.flow?.['@id']).map(e=>[e.flow['@id'],q.get(e.flow['@id'])?.category||'']));};
+      if(a.type==='ImpactCategory')return {object:o,places:places(o.impactFactors)};
+      if(a.type==='Process')return {object:o,places:places(o.exchanges),review:review(store,o),flows:Object.fromEntries((o.exchanges||[]).map(e=>[e.flow?.['@id'],store.flowType(e.flow?.['@id'])||null]))};
       return {object:o,...(a.type==='Flow'&&{providers:store.providers(a.id).slice(0,500),usedBy:store.usedBy('Flow',a.id,50).filter(u=>u.type!=='ProductSystem')})};
     },
     providers:a=>db().providers(a.flow),
-    units(a){
-      const f=db().need('Flow',a.flow),list=(f.flowProperties||[]).slice().sort((x,y)=>!!y.isRefFlowProperty-!!x.isRefFlowProperty);
-      return list.flatMap(p=>{
-        const property=store.get('FlowProperty',p.flowProperty?.['@id']),group=property&&store.get('UnitGroup',property.unitGroup?.['@id']);
-        return (group?.units||[]).map(u=>({unit:{'@type':'Unit','@id':u['@id'],name:u.name},flowProperty:{'@type':'FlowProperty','@id':property['@id'],name:property.name},reference:!!(p.isRefFlowProperty&&u.isRefUnit)}));
-      });
-    },
-    preview(a){const o=structuredClone(a.object);settle(o,scope(db().all('Parameter').filter(p=>p.parameterScope!=='PROCESS_SCOPE')));return {amounts:Object.fromEntries((o.exchanges||[]).map(e=>[e.internalId,e.amount])),parameters:Object.fromEntries((o.parameters||[]).map(p=>[p.name,p.value]))};},
+    units:a=>units(db(),a.flow),
+    preview(a){const o=structuredClone(a.object);settle(o,globalScope(db()));return {amounts:Object.fromEntries((o.exchanges||[]).map(e=>[e.internalId,e.amount])),shares:(o.allocationFactors||[]).map(f=>f.value),parameters:Object.fromEntries((o.parameters||[]).map(p=>[p.name,p.value]))};},
     save(a){
       const o=a.object,type=o?.['@type'];db();
       if(!editable.includes(type))throw invalid('This object cannot be edited here');
@@ -96,6 +98,7 @@ export async function startServer({dir,port=0}){
       const old=store.get(type,o['@id']);
       if(!isNew&&!old)throw invalid('This object was deleted in the meantime');
       if(old&&a.lastChange!==undefined&&(old.lastChange||'')!==a.lastChange)throw invalid('This object was changed elsewhere in the meantime. Reopen it before saving.');
+      if(old&&(o.version||'')===(old.version||''))o.version=nextVersion(old.version);
       check(store,o);
       const batch=store.commit((isNew?'Create ':'Edit ')+o.name,'person',[{type,id:o['@id'],object:o}]);
       return {id:o['@id'],batch,object:o};
@@ -106,6 +109,27 @@ export async function startServer({dir,port=0}){
       store.unused(a.type,a.id);
       return {batch:store.commit('Delete '+o.name,'person',[{type:a.type,id:a.id,object:null}])};
     },
+    folders:a=>db().db.prepare("SELECT DISTINCT category FROM objects WHERE type=? AND category<>'' ORDER BY category LIMIT 5000").all(a.type).map(r=>r.category),
+    quantities:()=>db().all('FlowProperty').map(p=>({id:p['@id'],name:p.name,units:(store.get('UnitGroup',p.unitGroup?.['@id'])?.units||[]).map(u=>({id:u['@id'],name:u.name,synonyms:u.synonyms||[],reference:!!u.isRefUnit}))})),
+    usage:a=>db().usedBy(a.type,a.id,200),
+    copy(a){
+      if(!editable.includes(a.type))throw invalid('This object cannot be copied here');
+      const o=copyOf(db(),a.type,a.id);return {id:o['@id'],name:o.name,batch:store.commit('Copy '+store.need(a.type,a.id).name,'person',[{type:a.type,id:o['@id'],object:o}])};
+    },
+    'folder.move'(a){const w=folderMoves(db(),a.type,a.from,a.to);return {count:w.length,batch:store.commit('Move folder '+a.from+' to '+(a.to||'/'),'person',w)};},
+    'currency.reference'(a){const w=currencyMoves(db(),a.id);return {batch:store.commit('Reference currency '+store.need('Currency',a.id).name,'person',w)};},
+    'allocation.options':a=>sharedProperties(db(),a.object),
+    'allocation.calculate'(a){settle(a.object,globalScope(db()));return allocationFactors(store,a.object,a);},
+    'flows.match':a=>matchFlows(db(),a.rows),
+    // New flows of an imported table are one step in the history.
+    'flows.create'(a){
+      if(!Array.isArray(a.flows)||!a.flows.length||a.flows.length>5000)throw invalid('Choose the flows to create');
+      const writes=a.flows.map(f=>{const o=check(db(),{...f,'@type':'Flow','@id':newId(),version:'01.00.000'});return {type:'Flow',id:o['@id'],object:o};});
+      return {batch:store.commit(String(a.label||'Create flows').slice(0,200),'person',writes),ids:writes.map(w=>w.id)};
+    },
+    // Leaves this computer: only the name or number typed by the user is sent.
+    'pubchem':a=>lookUp(a.query),
+    detach:a=>{db().attach(a.id,null);return {};},
     operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes);return {batch,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
     'file.start':()=>({id:jobs.start().id}),
     // Files become a database of their own, or are added to the open one.
@@ -202,6 +226,12 @@ export async function startServer({dir,port=0}){
       if(req.method==='POST'){
         if(!same(req.headers['x-key'],secret))return send(403,{error:'Reload the window'});
         if(url.pathname==='/file'){await jobs.receive(url.searchParams.get('id'),decodeURIComponent(req.headers['x-name']||''),req);return send(200,{});}
+        if(url.pathname==='/sheet')return send(200,await readSheet(await body(req,5e7),decodeURIComponent(req.headers['x-name']||'')));
+        if(url.pathname==='/attach'){
+          if(jobs.writing)throw invalid('Wait until the import has finished');
+          const id=url.searchParams.get('id');db().need('Source',id);const data=await body(req,1e8);
+          db().attach(id,{name:path.basename(decodeURIComponent(req.headers['x-name']||'file').replace(/\\/g,'/')).slice(-200),data});return send(200,{});
+        }
         const method=url.pathname.slice(5);
         if(!url.pathname.startsWith('/api/')||!Object.hasOwn(api,method))return send(404,{error:'Not found'});
         if(jobs.writing&&changes.includes(method))throw invalid('Wait until the import has finished');
@@ -209,6 +239,12 @@ export async function startServer({dir,port=0}){
       }
       if(req.method!=='GET')return send(405,{error:'Method not allowed'});
       if(url.pathname==='/download')return jobs.download(url.searchParams.get('id'),res);
+      if(url.pathname==='/attached'){
+        const f=same(url.searchParams.get('key'),secret)&&store?.attached(url.searchParams.get('id'),true);
+        if(!f)return send(404,{error:'Not found'});
+        // Always saved, never shown: an attached page must not run with the rights of this program.
+        res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name)});return res.end(f.data);
+      }
       const asset=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if(!/^[\w-]+\.(html|js|css|svg)$/.test(asset))return send(404,{error:'Not found'});
       let data=await readFile(path.join(web,asset)).catch(()=>null);
