@@ -35,6 +35,11 @@ try{
   // Parameter sets.
   await view.locator('summary',{hasText:'Parameter sets'}).click();await b('Parameter set').click();const add=async(n,v)=>{await b('Parameter').last().click();await box.locator('.pick',{hasText:n}).click();await view.getByLabel('Value of '+n).last().fill(v);};await add('power_use','1.9');
   await b('Parameter set').click();await view.getByLabel('Value of power_use').last().fill('3.8');await saved();s=await system();assert.deepEqual(s.parameterSets.map(x=>[x.name,!!x.isBaseline,x.parameters[0].value]),[['Baseline',true,1.9],['Set 1',false,3.8]]);assert.ok((await total({set:'Set 1'})).impacts[0].amount>before);
+  // The page for results offers both sets and the shares of the groups.
+  await b('Calculate').click();await view.locator('.impacts').waitFor();const first=await view.locator('.impacts tbody .num').first().textContent();
+  await view.getByLabel('Parameter set').selectOption('Set 1');await b('Calculate').click();await page.waitForFunction(t=>document.querySelector('.stage>.page .impacts tbody .num').textContent!==t,first);
+  await view.locator('.segments').getByRole('button',{name:'By group'}).click();await view.locator('.bars').getByText('Energy').waitFor();await shot('results');
+  await page.locator('.tabs').getByText(/^Battery recycling/).first().click();await view.locator('.title').waitFor();
   // Remove a process with its suppliers, then build the chain again with options.
   await node('Lithium').click();await b('Remove with suppliers').click();await node('Lithium').waitFor({state:'detached'});await node('Soda ash').waitFor();await saved();await view.locator('.segments').getByRole('button',{name:'Check'}).click();await view.getByText('No supplier (1)').waitFor();await shot('3-check');
   await view.locator('.segments').getByRole('button',{name:'Table'}).click();await view.locator('.field',{hasText:/^Show/}).locator('select').selectOption('open');await view.locator('.inputs tr',{hasText:'Lithium carbonate'}).waitFor();await shot('4-table');

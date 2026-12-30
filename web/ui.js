@@ -61,7 +61,11 @@ const zh=[
   [/^"(.+)" has no price$/,'「$1」没有价格'],[/^"(.+)" does not have this quantity$/,'「$1」没有这个量'],[/^The products add up to 0$/,'产品合计为 0'],
   [/^PubChem cannot be reached\..*$/,'无法连接 PubChem，请检查网络'],[/^PubChem knows no compound with this name$/,'PubChem 中没有该名称的化合物'],[/^This file is not a readable Excel workbook$/,'无法读取该 Excel 文件'],[/^This is an old Excel file\..*$/,'这是旧版 Excel 文件，请先另存为 .xlsx'],
   [/^This table has more than (\d+) rows$/,'表格超过 $1 行'],[/^This file is not a table$/,'该文件不是表格'],[/^This workbook is empty$/,'该工作簿为空'],[/^Choose a unit that fits (.+)$/,'请为 $1 选择匹配的单位'],
-  [/^Process data sets in the file that could not be imported$/,'文件中未能导入的过程数据集']
+  [/^Process data sets in the file that could not be imported$/,'文件中未能导入的过程数据集'],
+  [/^"(.+)" is left out on purpose: (.*)$/,'「$1」已有意排除：$2'],[/^This supply chain is too large to store\..*$/,'该供应链过大，无法存储，请在每次计算时自动选择供应过程'],[/^A link of this system is not complete$/,'该系统有不完整的链接'],
+  [/^Give a reason for leaving out "(.+)"$/,'请填写排除「$1」的理由'],[/^A parameter set needs a name$/,'请填写参数集名称'],[/^An analysis group needs a name$/,'请填写分析组名称'],[/^A variant needs a name$/,'请填写方案名称'],
+  [/^(?:Parameter set|Analysis group|Variant) "(.+)" is listed twice$/,'「$1」重复列出'],[/^Parameter "(.+?)"(?: of "(.+)")? needs a number$/,'请为参数「$1」填写数值'],[/^The amount of "(.+)" must be positive$/,'「$1」的数量必须为正'],
+  [/^This project has no variant to calculate$/,'该项目没有可计算的方案'],[/^This project is empty$/,'该项目为空'],[/^This product system has no parameter set "(.+)"$/,'该产品系统没有参数集「$1」']
 ];
 export function say(message){
   if(ui.language!=='zh')return message;
@@ -102,6 +106,7 @@ const shapes={
   settings:'M2 5h5.5M11.5 5H14M2 11h2.5M8.5 11H14M11.5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM8.5 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
   assistant:'M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
   ProductSystem:'M2 3h4v3H2zM10 3h4v3h-4zM10 10h4v3h-4zM6 4.5h4M12 6v4',
+  Project:'M2 3.5h5v9H2zM9 3.5h5v5H9zM9 11h5',
   Process:'M4.5 4h6v8h-6zM1.5 8h3M10.5 8h4M12.7 6.2 14.5 8l-1.8 1.8',
   Flow:'M8 2s4.5 4.6 4.5 7.5a4.5 4.5 0 0 1-9 0C3.5 6.6 8 2 8 2z',
   ImpactMethod:'M2.5 12a5.8 5.8 0 1 1 11 0M8 11l2.3-3.8',
@@ -165,11 +170,11 @@ export const csv=rows=>rows.map(r=>r.map(v=>{
   let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;
   return /[",\n\r]/.test(s)?'"'+s.replaceAll('"','""')+'"':s;
 }).join(',')).join('\r\n');
-export const kinds={ProductSystem:['Product systems','产品系统'],Process:['Processes','过程'],Flow:['Flows','流'],ImpactMethod:['Impact methods','评价方法'],Parameter:['Global parameters','全局参数']};
+export const kinds={Project:['Projects','项目'],ProductSystem:['Product systems','产品系统'],Process:['Processes','过程'],Flow:['Flows','流'],ImpactMethod:['Impact methods','评价方法'],Parameter:['Global parameters','全局参数']};
 // Data sets that processes, flows and methods refer to.
 export const basics={ImpactCategory:['Impact categories','影响类别'],FlowProperty:['Flow properties','流属性'],UnitGroup:['Unit groups','单位组'],Location:['Locations','地点'],Source:['Sources','来源'],Actor:['Actors','人员与机构'],
   Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标']};
-export const kindName=k=>two(kinds[k]||basics[k]||{Project:['Projects','项目'],Result:['Results','结果'],Epd:['EPDs','EPD']}[k])||k;
+export const kindName=k=>two(kinds[k]||basics[k]||{Result:['Results','结果'],Epd:['EPDs','EPD']}[k])||k;
 export const flowTypes={PRODUCT_FLOW:['Product','产品'],WASTE_FLOW:['Waste','废物'],ELEMENTARY_FLOW:['Elementary','基本流']};
 export const two=p=>p?L(...p):'';
 

@@ -5,7 +5,7 @@ import {saveFigure} from './figure.js';
 
 // The supply chain of a product system as a diagram and as a table. Both change the same links, so they are always in step.
 const W=196,H=52,GX=116,GY=22,id=()=>crypto.randomUUID(),keyOf=l=>l.process['@id']+'|'+l.exchange.internalId;
-const colors=['#4e79a7','#d9822b','#3f9b6b','#b04a5a','#7a5fa8','#8a7a3b','#3a94a8','#a0567f'];
+const colors=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
 const codes={'no-process':['Not in the database','不在数据库中'],gone:['The supplier does not supply this flow, or is missing','供应过程不供应该流或已缺失'],'no-input':['The process no longer has this input','该过程已没有此输入'],double:['Linked twice, only the first link counts','重复链接，仅第一条有效'],
   open:['No supplier','没有供应过程'],apart:['Not connected with the reference process','未与参考过程相连'],'left-out':['Left out on purpose','有意舍去']};
 const nodeKinds={ProductSystem:['Product system','产品系统'],Result:['Result','结果']};

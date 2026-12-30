@@ -45,7 +45,9 @@ const distributed=x=>/^(LOG_NORMAL|NORMAL|UNIFORM|TRIANGLE)_DISTRIBUTION$/.test(
 const isSupply=x=>!x.e.isAvoidedProduct&&(x.flow.flowType==='PRODUCT_FLOW'&&!x.e.isInput||x.flow.flowType==='WASTE_FLOW'&&!!x.e.isInput);
 // Values that replace stored parameters. The key holds the process or impact category they belong to, if any.
 const redefKey=(context,name)=>(context||'')+'::'+String(name).trim().toLowerCase();
+// A calculation can name a parameter set. null stands for none.
 function baseline(system,chosen){
+  if(chosen===null)return new Map();
   const sets=system?.parameterSets,set=chosen?sets?.find(s=>s.name===chosen):sets?.find(s=>s.isBaseline)||sets?.[0],map=new Map();
   if(chosen&&!set)throw invalid('This product system has no parameter set "'+chosen+'"');
   for(const p of set?.parameters||[])if(Number.isFinite(p.value))map.set(redefKey(p.context?.['@id'],p.name),{context:p.context?.['@id']||'',name:p.name,value:p.value,uncertainty:p.uncertainty,fixed:!!p.isProtected});
@@ -425,7 +427,7 @@ export class Engine{
     const id=randomUUID();
     this.results.set(id,state);while(this.results.size>6)this.results.delete(this.results.keys().next().value);
     return {id,target:{...args.target,name:b.name+(args.target.set?' · '+args.target.set:'')},product:b.reference.name,amount:b.demand,unit:b.unit,
-      method:{id:method['@id'],name:method.name,version:method.version||''},allocation:b.allocation,regionalized:b.regional,parameters:args.parameters||{},
+      method:{id:method['@id'],name:method.name,version:method.version||''},allocation:b.allocation,regionalized:b.regional,parameters:args.parameters||{},...(system?.analysisGroups?.some(g=>g.name?.trim()&&g.processes?.length)&&{groups:true}),
       status,impacts:rows,inventory,warnings:b.warnings.list(),
       check:{processes:n,links:matrix.size,solver:forward.method,residual:forward.residual,gap,ms:Math.round(performance.now()-started)},
       revision:this.store.revision,at:new Date().toISOString()};
@@ -507,6 +509,7 @@ export class Engine{
     for(const j of keep)for(const [i,z] of s.columns[j])if(keep.has(i))links.push({from:i,to:j,share:s.upstream[k][i]*z*s.x[j]/base});
     return {unit:s.categories[k].unit,total:s.upstream[k][0]*s.demand,nodes:rows.filter(r=>keep.has(r.node)),links,hidden:rows.length-keep.size};
   }
+  sets(id){const s=this.store.need('ProductSystem',id).parameterSets||[],b=s.find(x=>x.isBaseline)||s[0];return s.map(x=>({name:x.name,baseline:x===b}));}
   parameters(target){
     this.fresh();
     const b=this.build({target}),seen=new Set(),list=[];

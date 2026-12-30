@@ -2,10 +2,12 @@ import {parentPort,workerData as job} from 'node:worker_threads';
 import {closeSync,writeFileSync,openSync,readFileSync,readdirSync,writeSync,copyFileSync,rmSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
+import JSZip from 'jszip';
 import {Store} from '../core/store.mjs';
 import {order,received,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
 import {withLinks} from '../core/links.mjs';
 import {withEvidence} from '../core/manage.mjs';
+import {writeStudy} from './study.mjs';
 import {converter,convert} from './converter.mjs';
 
 // Runs next to the app, so that the window stays usable while millions of rows are read or written.
@@ -13,13 +15,20 @@ let child;parentPort.on('message',m=>{if(m==='cancel'){child?.kill();process.exi
 const say=o=>parentPort.postMessage(o);
 const tell=o=>{if(o.stage)say({stage:o.stage,done:o.done,total:o.total});else if(o.found)say({found:o.found,version:o.version});};
 
+async function isStudy(){
+  const files=readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile());if(files.length!==1||!/\.zip$/i.test(files[0].name))return false;
+  const data=readFileSync(path.join(files[0].parentPath,files[0].name));if(!data.includes('study.json'))return false;
+  try{return !!(await JSZip.loadAsync(data)).file('study.json');}catch{return false;}
+}
 async function read(){
   const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]};
   // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
   store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
   store.db.exec('BEGIN IMMEDIATE');
   try{
-    if(converter()){
+    // A study keeps fields that openLCA's reader would drop, such as the recorded result and reasons for cut-offs.
+    const own=await isStudy();
+    if(converter()&&!own){
       copyFileSync(new URL('../core/reference.json',import.meta.url),path.join(job.folder,'units.json'));
       await convert(job.folder,['read','in','work','units.json'],o=>{
         if(o.problem)return result.problems.push([o.problem,o.count]);
@@ -43,6 +52,7 @@ async function read(){
 }
 
 async function write(){
+  if(job.format==='study'){const store=new Store(job.database);try{const {data,left}=await writeStudy(store,job.study);writeFileSync(path.join(job.folder,job.result),data);return {left};}finally{store.close();}}
   if(job.format==='jsonld'&&!converter()){const store=new Store(job.database);try{writeFileSync(path.join(job.folder,job.result),await writePackage(store));}finally{store.close();}return {};}
   const model=new Store(job.database),{complete,open}=withLinks(model);
   const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');

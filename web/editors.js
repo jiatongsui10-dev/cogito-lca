@@ -3,6 +3,7 @@ import {open,close,refresh,reloadTabs,dropTabs} from './app.js';
 import {refOf as plain,line,text as textField,check,refField,grid,head,removeButton,numeric,section,uncertaintyFields} from './forms.js';
 import {records,blanks} from './records.js';
 import {modelSection,parameterSets} from './model.js';
+import {projectPage} from './projects.js';
 import {processFields} from './process.js';
 
 export async function editor(tab,{create,preset}={}){
@@ -38,6 +39,7 @@ export async function editor(tab,{create,preset}={}){
   if(tab.kind==='Flow')flowFields(page,o,touch,loaded);
   if(tab.kind==='Process')processFields(page,o,touch,loaded,tab);
   records[tab.kind]?.(page,o,touch,loaded,tab);
+  if(tab.kind==='Project')projectPage(page,o,touch,loaded,tab);
   if(tab.kind==='ProductSystem')systemFields(page,o,touch,tab);
   if(tab.kind==='Parameter')parameterFields(page,o,touch);
   page.append(text(L('Description','说明'),'description',true),section(tab,'more',L('More','更多'),(o.tags||[]).join(', '),()=>moreFields(o,touch,tab)));

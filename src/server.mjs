@@ -13,6 +13,9 @@ import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,alloca
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
 import {nodes,inputs,suppliers,complete,inspect} from './core/model.mjs';
+import {run,record,compare,sheets,systemFacts} from './core/projects.mjs';
+import {workbook} from './files/workbook.mjs';
+import {overview} from './files/study.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -26,8 +29,9 @@ const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
 const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
-const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator'];
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
 export async function startServer({dir,port=0}){
@@ -123,6 +127,14 @@ export async function startServer({dir,port=0}){
     'model.suppliers':a=>{db();engine.fresh();return suppliers(engine,a.flow,a.system);},
     'model.complete':a=>{db();return complete(engine,a.object,a.options);},
     'model.inspect':a=>{db();return inspect(engine,a.id);},
+    'project.system':a=>{db();return systemFacts(engine,a.id);},
+    'project.run':a=>{db();return run(store,engine,a.object);},
+    'project.record':a=>record(a.result,'Cogito LCA '+software),
+    'project.compare':a=>compare(a.recorded,a.result),
+    async 'project.excel'(a){return {data:(await workbook(sheets(a.result))).toString('base64')};},
+    'project.contents':a=>overview(db(),a.id),
+    'project.package'(a){const p=db().need('Project',a.id);return jobs.export(store.file,p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').slice(0,80),'study',{study:{id:a.id,leave:a.leave||[],software}});},
+    sets:a=>{db();return engine.sets(a.id);},
     groups:a=>{db();return engine.groups(a);},
     'folder.move'(a){const w=folderMoves(db(),a.type,a.from,a.to);return {count:w.length,batch:store.commit('Move folder '+a.from+' to '+(a.to||'/'),'person',w)};},
     'currency.reference'(a){const w=currencyMoves(db(),a.id);return {batch:store.commit('Reference currency '+store.need('Currency',a.id).name,'person',w)};},
