@@ -161,7 +161,7 @@ export function plan(store,operations){
       const amount=x.amount===undefined?e.amount:number(x.amount,'Amount');
       if(!(amount>0))throw invalid('The amount must be positive');
       const o=make('ProductSystem',text(x.name,255)||p.name,{category:text(x.category,500),refProcess:ref(p),refExchange:{internalId:e.internalId},
-        targetAmount:amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[ref(p)],processLinks:[],linking:'auto'});
+        targetAmount:amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[ref(p)],processLinks:[],linking:'lock'});
       if(text(x.description))o.description=text(x.description);
       keep(x.key,o);
       return {title:o.name,kind:'ProductSystem',lines:[{label:'reference',after:amount+' '+(e.unit?.name||'')+' '+e.flow.name+' · '+p.name}]};

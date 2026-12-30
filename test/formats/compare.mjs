@@ -6,15 +6,16 @@ import {startServer} from '../../src/server.mjs';
 import {Store} from '../../src/core/store.mjs';
 import {Engine} from '../../src/core/engine.mjs';
 import {client} from './client.mjs';
+import {check,report} from '../parity/check.mjs';
 const [dir,...only]=process.argv.slice(2);
 export const files={zolca:'sample.zolca',jsonld:'data.zip',ecospold1:'ecospold1.zip',ecospold2:'ecospold2.zip',ilcd:'ilcd.zip',simapro:'simapro.zip',excel:'excel.zip'};
 const home=mkdtempSync(path.join(tmpdir(),'lca-formats-')),app=await startServer({dir:home}),{send}=client(app);
-let failed=0;
+let failed=0,formats=0;
 for(const [format,name] of Object.entries(files)){
   if(only.length&&!only.includes(format)||!existsSync(path.join(dir,name)))continue;
   const {result,found}=await send([path.join(dir,name)]);
   const s=new Store(path.join(home,'databases',result.database+'.sqlite')),e=new Engine(s),warnings=new Map(),wants=new Map();
-  let n=0,bad=0,worst=0;
+  const ours=[],theirs=[];formats++;
   if(!s.counts().ImpactMethod){
     // This format holds processes only: use the method of the original.
     const {readPackage,importObjects}=await import('../../src/core/exchange-zip.mjs');
@@ -24,12 +25,12 @@ for(const [format,name] of Object.entries(files)){
   for(const [k,list] of wants){
     const [id,method]=k.split('\t'),r=e.calculate({target:{type:'Process',id},method:s.get('ImpactMethod',method)?method:s.list('ImpactMethod')[0].id,allocation:'DEFAULT'});
     r.warnings.forEach(w=>warnings.set(w.code,(warnings.get(w.code)||0)+1));
-    for(const [i,want,size] of list){
-      const got=r.impacts.find(x=>x.id===i)?.amount,d=Math.abs(got-want)/Math.max(1e-12,Math.abs(want));n++;worst=Math.max(worst,d||0);
-      if(!(d<1e-8)&&Math.abs(got-want)>1e-12){bad++;if(bad<6)console.log('  ',s.get('Process',id).name,i,'openLCA',want,'ours',got,'size',size,r.check.processes);}
-    }
+    for(const [i,want] of list)theirs.push([k+' '+i,want]);
+    for(const i of r.impacts)ours.push([k+' '+i.id,i.amount]);
   }
-  failed+=bad;console.log(format+' ('+found+'): '+JSON.stringify(s.counts())+'\n   '+n+' totals, '+bad+' differ, largest relative difference '+worst+' '+JSON.stringify([...warnings])+' problems '+JSON.stringify(result.problems));
+  const seen=check(ours,theirs),tsv=path.join(dir,(format==='jsonld'?'zolca':format)+'.tsv');if(!seen.ok)failed++;
+  console.log(report(dir,'check-'+format,seen,[path.join(dir,name),tsv])+'\n   ('+found+') '+JSON.stringify(s.counts())+' '+JSON.stringify([...warnings])+' problems '+JSON.stringify(result.problems));
   s.close();
 }
+if(!formats){failed++;console.log('FAIL: no file to compare in '+dir);}
 app.close();process.exitCode=failed?1:0;

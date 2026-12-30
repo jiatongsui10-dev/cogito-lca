@@ -46,7 +46,7 @@ const e=new Engine(s),lines=[],warnings=new Set();
 for(const p of s.list('Process'))for(const allocation of ['DEFAULT','PHYSICAL']){
   const r=e.calculate({target:{type:'Process',id:p.id},method:'demo-indicators',allocation});
   r.warnings.forEach(w=>warnings.add(w.code));
-  for(const i of r.impacts)lines.push([p.id,allocation,i.id,r.amount,i.amount,r.check.processes].join('\t'));
+  for(const i of r.impacts)lines.push([p.id,allocation,'impact',i.id,i.amount].join('\t'));
 }
 const sys=s.list('ProductSystem')[0];
 writeFileSync(process.argv[2]+'/data.zip',await writePackage(s));writeFileSync(process.argv[2]+'/ours.tsv',lines.join('\n'));

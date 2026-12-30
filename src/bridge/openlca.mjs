@@ -59,6 +59,13 @@ export async function openLca(args){
   }
   if(mode==='browse')return browseLca(rpc,args);
   if(['catalog','providers','units','create'].includes(mode))return modelLca(rpc,args);
+  if(mode==='describe'){
+    // What the other side knows about the system. Anything it does not give stays undefined.
+    const read=async(type,id)=>{try{const o=await rpc('data/get',{'@type':type,'@id':id});return o?.['@id']===id?o:null;}catch{return null;}};
+    const s=await read('ProductSystem',system),m=await read('ImpactMethod',method),flow=s&&(await read('Process',s.refProcess?.['@id']))?.exchanges?.find(e=>e.internalId===s.refExchange?.internalId)?.flow;
+    return {system:s&&{name:s.name,version:s.version,process:s.refProcess?.['@id'],flow:flow?.['@id'],amount:s.targetAmount,unit:s.targetUnit?.name,processes:s.processes?.length||0,links:s.processLinks?.length||0},
+      method:m&&{name:m.name,version:m.version,categories:m.impactCategories?.length||0}};
+  }
   if(mode==='list')return {systems:await list('ProductSystem'),methods:await list('ImpactMethod')};
   if(mode!=='calculate'||![system,method].every(id=>typeof id==='string'&&id.length>0&&id.length<=128)
      ||!Number.isFinite(amount)||amount<=0)throw invalid('请选择产品系统、评价方法并输入正数');
@@ -77,9 +84,10 @@ export async function openLca(args){
     }
     if(state.error)throw invalid('openLCA · '+state.error);
     const rows=await rpc('result/total-impacts',ref);
-    if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r?.impactCategory?.name||!Number.isFinite(r.amount)))
+    if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r?.impactCategory?.name||args.ids!==true&&!Number.isFinite(r.amount)))
       throw invalid('未获得有效的环境影响结果');
     const totals=rows.map(r=>[r.impactCategory.name,r.amount,r.impactCategory.refUnit||'']);
+    if(args.ids===true)return rows.map(r=>({id:r.impactCategory['@id'],name:r.impactCategory.name,unit:r.impactCategory.refUnit||'',amount:Number.isFinite(r.amount)?r.amount:null}));
     if(args.contributions!==true)return totals;
     return {rows:totals,parts:await contributions(rpc,ref,rows)};
   }finally{await rpc('result/dispose',ref).catch(()=>{});}

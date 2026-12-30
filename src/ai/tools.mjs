@@ -12,7 +12,7 @@ export const tools=[
     inputSchema:obj({type:{enum:kinds},query:str,limit:{type:'integer',minimum:1,maximum:60}},['type'])},
   {name:'lca_get',description:'Read one object: exchanges with internalId, units, providers, parameters, or impact factors.',inputSchema:obj({type:{enum:kinds},id:str},['type','id'])},
   {name:'lca_check',description:'Rule-based check of a process: missing providers, estimates, allocation, mass hint.',inputSchema:obj({process_id:str},['process_id'])},
-  {name:'lca_calculate',description:'Calculate impacts. Returns totals, warnings and a result_id. Never compute impacts yourself.',inputSchema:obj(target,['target_type','target_id','method_id'])},
+  {name:'lca_calculate',description:'Calculate impacts. Returns totals, warnings and a result_id. The status of a total is valid, partial (the value of openLCA, but the listed issues are missing in it), unavailable or failed (no value). Always tell the user about any status other than valid. Never compute impacts yourself.',inputSchema:obj(target,['target_type','target_id','method_id'])},
   {name:'lca_contributions',description:'Largest processes and elementary flows behind one impact category of a calculated result.',
     inputSchema:obj({result_id:str,category_id:str,limit:{type:'integer',minimum:1,maximum:40}},['result_id','category_id'])},
   {name:'lca_propose',description:'Draft changes for the user to review. Nothing is saved until the user confirms in the app. Put related steps in one call and refer to new objects as "$key".',
@@ -57,7 +57,7 @@ export function callTool({store,engine,run},name,a={}){
     const r=engine.calculate({target:{type:a.target_type,id:a.target_id},method:a.method_id,amount:a.amount,allocation:a.allocation,regionalized:a.regionalized===true,parameters:a.parameters});
     run.results.push(r.id);
     return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method.name,allocation:r.allocation,regionalized:r.regionalized,processes:r.check.processes,
-      impacts:r.impacts.map(i=>({...i,amount:round(i.amount)})),warnings:r.warnings.map(w=>({text:w.text,count:w.count,where:w.where.map(x=>x.name)}))};
+      status:r.status,impacts:r.impacts.map(({issues,more,...i})=>({...i,amount:round(i.amount),...(issues.length&&{issue_count:issues.length+(more||0),issues:issues.slice(0,8).map(x=>({code:x.code,flow:x.flow?.name,places:x.places,processes:x.processes.map(p=>p.name),times:x.count}))})})),warnings:r.warnings.map(w=>({text:w.text,count:w.count,where:w.where.map(x=>x.name)}))};
   }
   if(name==='lca_contributions'){
     const c=engine.contributions({result:a.result_id,category:a.category_id,limit:Math.min(40,a.limit||12)});

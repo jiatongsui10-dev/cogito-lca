@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {settle} from '../src/core/links.mjs';
+import {comparison} from '../web/compare.js';
+import {check} from './parity/check.mjs';
 import {Store} from '../src/core/store.mjs';
 import {Engine} from '../src/core/engine.mjs';
 import {demo,seed} from '../src/core/sample.mjs';
@@ -176,4 +179,71 @@ test('Monte Carlo draws impact factors, and log-normal values keep their mean',(
   f.uncertainty={distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:f.value,geomSd:1.5};s.write(c);s.bump();
   const u=e.uncertainty(args).rows.find(r=>r.id==='demo-gwp100');
   assert.ok(u.sd>0&&Math.abs(u.mean-base)<4*u.sd/Math.sqrt(4000),u.mean+' ≠ '+base);
+});
+
+// The six cases of the roadmap: complete, a category missing, all places unmatched, some unmatched, a real zero, and contributions that cancel.
+test('a total says whether something is missing in it, and names it',()=>{
+  const s=base();
+  apply(s,[{op:'create_flow',key:'a',name:'a',flowType:'product'},...['e','f'].map(k=>({op:'create_flow',key:k,name:k,flowType:'elementary',category:'Emission to air'})),
+    {op:'create_process',name:'A',reference:{flow:'$a',amount:1,unit:'kg'},exchanges:[{flow:'$e',amount:2,unit:'kg'},{flow:'$f',amount:2,unit:'kg'}]}]);
+  const flow=n=>({'@id':id(s,'Flow',n)}),pid=id(s,'Process','A'),e=new Engine(s),place=n=>{s.write({'@type':'Location','@id':n,name:n,code:n});return {'@id':n};};
+  const here=place('here'),there=place('there'),p=s.get('Process',pid);p.location=here;s.write(p);
+  method(s,flow('e')['@id']);const c=s.get('ImpactCategory','c');
+  const run=(impactFactors,x)=>{s.write({...c,impactFactors});s.bump();return e.calculate({target:{type:'Process',id:pid},method:'m',...x});};
+  const one=(f,value,x)=>({flow:flow(f),value,...x}),codes=r=>r.impacts[0].issues.map(i=>[i.code,i.flow?.name]),region={regionalized:true};
+  let r=run([one('e',3)]);near(r.impacts[0].amount,6);assert.equal(r.status,'valid');assert.deepEqual(r.impacts[0].issues,[]);
+  r=run([one('e',3,{location:there}),one('f',1,{location:there})],region);
+  assert.equal(r.impacts[0].amount,0);assert.equal(r.status,'partial');assert.deepEqual(codes(r).sort(),[['place-missing','e'],['place-missing','f']]);
+  assert.deepEqual(r.impacts[0].issues[0].places,['here']);assert.deepEqual(r.impacts[0].issues[0].processes.map(x=>x.id),[pid]);
+  r=run([one('e',3,{location:there}),one('f',1,{location:here})],region);near(r.impacts[0].amount,2);assert.deepEqual(codes(r),[['place-missing','e']]);
+  r=run([one('e',3,{location:there}),one('f',1)]);near(r.impacts[0].amount,2);assert.deepEqual(codes(r),[['place-only','e']]);
+  for(const list of [[one('e',0)],[one('e',1),one('f',-1)],[one('e',0,{location:here})]]){r=run(list,region);assert.equal(r.impacts[0].amount,0);assert.equal(r.status,'valid');}
+  r=run([one('e',3,{unit:{'@id':'gone'},flowProperty:{'@id':'gone'}})]);assert.equal(r.impacts[0].amount,null);assert.equal(r.status,'failed');
+  const m=s.get('ImpactMethod','m');s.write({...m,impactCategories:[...m.impactCategories,{'@id':'gone',name:'Gone'}]});r=run([one('e',3)]);
+  assert.deepEqual(r.impacts.map(i=>[i.id,i.amount,i.status]),[['c',6,'valid'],['gone',null,'unavailable']]);
+  assert.throws(()=>e.contributions({result:r.id,category:'gone'}),/no result/);
+});
+
+test('saved systems keep their suppliers, and a missing one is reported instead of replaced',()=>{
+  const s=base(),e=new Engine(s);
+  apply(s,[...['a','b'].map(k=>({op:'create_flow',key:k,name:k,flowType:'product'})),{op:'create_flow',key:'e',name:'e',flowType:'elementary'},
+    {op:'create_process',name:'M',reference:{flow:'$a',amount:1,unit:'kg'},exchanges:[{flow:'$e',amount:2,unit:'kg'}]},
+    {op:'create_process',name:'R',parameters:[{name:'on',value:0}],reference:{flow:'$b',amount:1,unit:'kg'},exchanges:[{flow:'$a',amount:1,formula:'on',unit:'kg',input:true}]}]);
+  method(s,id(s,'Flow','e'));const R=s.get('Process',id(s,'Process','R')),M=id(s,'Process','M');
+  const o={'@type':'ProductSystem','@id':'x',name:'x',linking:'lock',refProcess:{'@id':R['@id']},refExchange:{internalId:R.exchanges.find(x=>x.isQuantitativeReference).internalId},targetAmount:1};
+  const save=limit=>{o.linking='lock';const batch=s.commit('x','person',[{type:'ProductSystem',id:'x',object:o}]);return settle(s,e,batch,[o],limit)[0];};
+  const run=()=>e.calculate({target:{type:'ProductSystem',id:'x'},method:'m',parameters:{[R['@id']+'::on']:1}}),codes=()=>run().warnings.map(w=>w.code);
+  // The amount is 0 while saving, but the link is kept for when it is not.
+  assert.equal(save().stored,true);assert.equal(o.linking,'given');assert.equal(o.processLinks.length,1);near(run().impacts[0].amount,2);
+  const copy=()=>{const n=s.get('Process',M);n['@id']='aaa';n.name='A better one';n.exchanges.find(x=>!x.isQuantitativeReference).amount=9;s.write(n);s.bump();};
+  copy();near(run().impacts[0].amount,2);
+  s.erase('Process',M);s.bump();const r=run();assert.equal(r.impacts[0].amount,0);assert.equal(r.status,'partial');assert.ok(r.warnings.some(w=>w.code==='provider-gone'));
+  s.undo(s.history()[0].id);assert.equal(s.get('ProductSystem','x'),null);
+  // Too large to store: the change is reported.
+  assert.equal(save(0).stored,false);assert.equal(o.linking,'auto');assert.deepEqual(codes(),[]);
+  const back=s.get('Process','aaa');back['@id']='a first';s.erase('Process','aaa');back['@id']='bbb';s.write(back);s.bump();assert.ok(codes().includes('links-changed'));
+});
+
+test('comparisons match by ID and keep what does not match',()=>{
+  const a=(id,name,amount,unit='kg',x)=>({id,name,amount,unit,...x}),c=comparison([a('1','A',1),a('2','B',5),a('3','C',-2),a('4','D',0),a('5','E',null,'kg',{status:'unavailable'}),a('6','F',1,'kg CO2 eq')],
+    [a('1','A',1+1e-9),a('9','B',5),a('3','C',-3),a('4','D',1e-20),a('5','E',1),a('6','F',1,'t'),a('7','G',4)]),by=k=>c.rows.find(r=>r.id===k);
+  assert.ok(by('1').equal&&by('4').equal);assert.equal(by('4').relative,null);near(by('3').difference,1);near(by('3').relative,1/3);
+  assert.deepEqual(['2','9','5','6','7'].map(k=>by(k).reason),['only-ours','only-theirs','no-result','unit','only-theirs']);assert.equal(by('2').alike,'9');
+  assert.equal(c.verdict,'different');assert.equal(comparison([],[]).verdict,'incomplete');assert.equal(comparison([a('1','A',1)],[a('1','A',1)]).verdict,'equal');
+  assert.equal(comparison([a('1','A',1),a('1','A',1)],[a('1','A',1)]).rows[0].reason,'duplicate');
+});
+
+test('the parity check fails on anything missing, doubled, altered or not a number',()=>{
+  const rows=[['x impact 1',1],['x impact 2',-2]],ok=(a,b)=>check(a,b,{optional:k=>k.includes(' flow ')}).ok;
+  assert.ok(ok(rows,rows));assert.ok(ok([...rows,['x flow 1',0]],rows));
+  for(const bad of [[],rows.slice(1),[...rows,rows[0]],[...rows,['x impact 3',0]],[...rows,['x flow 1',1]],[['x impact 1',1.001],rows[1]],[['x impact 1',NaN],rows[1]]]){assert.ok(!ok(rows,bad));assert.ok(!ok(bad,rows));}
+  assert.ok(!ok([],[]));
+});
+
+test('a sensitivity run names the parameters it leaves out',()=>{
+  const s=base();
+  apply(s,[{op:'create_flow',key:'a',name:'a',flowType:'product'},{op:'create_flow',key:'e',name:'e',flowType:'elementary'},
+    {op:'create_process',name:'A',parameters:Array.from({length:63},(_,i)=>({name:'p'+i,value:1})),reference:{flow:'$a',amount:1,unit:'kg'},exchanges:[{flow:'$e',amount:2,unit:'kg'}]}]);
+  method(s,id(s,'Flow','e'));const r=new Engine(s).sensitivity({target:{type:'Process',id:id(s,'Process','A')},method:'m',category:'c'});
+  assert.equal(r.rows.length+r.left.length,63);assert.equal(r.left.length,3);
 });

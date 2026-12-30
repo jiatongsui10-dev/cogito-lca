@@ -13,7 +13,7 @@ export async function editor(tab,{create,preset}={}){
     const r=await call('save',{object:o,...(o['@id']&&{lastChange:before})});
     const old=tab.key;tab.id=r.id;tab.key=tab.kind+'|'+r.id;tab.dirty=false;tab.rename(r.object.name);
     toast(L('Saved','已保存'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});await refresh();if(old===tab.key)tab.load();else dropTabs(t=>t===tab);reloadTabs(tab);})});
-    await refresh();await tab.load();reloadTabs(tab);
+    tab.choices=r.choices;await refresh();await tab.load();tab.choices=null;reloadTabs(tab);
   });
   tab.save=keep;
   const saveButton=button(L('Save','保存'),keep,'primary',{disabled:!tab.dirty});
@@ -31,7 +31,7 @@ export async function editor(tab,{create,preset}={}){
   page.append(E('div','grid2',text(L('Category','分类'),'category'),tab.kind==='Process'?placeField(o,touch):null));
   if(tab.kind==='Flow')flowFields(page,o,touch,loaded);
   if(tab.kind==='Process')processFields(page,o,touch,loaded,tab);
-  if(tab.kind==='ProductSystem')systemFields(page,o,touch);
+  if(tab.kind==='ProductSystem')systemFields(page,o,touch,tab);
   if(tab.kind==='Parameter')parameterFields(page,o,touch);
   page.append(text(L('Description','说明'),'description',true));
 }
@@ -55,21 +55,27 @@ function flowFields(page,o,touch,{providers=[],usedBy=[]}){
   const list=(title,rows)=>rows.length?[E('h3',{},title),E('div','links',rows.map(r=>button([r.name,r.location].filter(Boolean).join(' · '),()=>open(r.type||'Process',r.id,r.name),'link')))]:[];
   page.append(...list(L('Supplied by','供应过程'),providers),...list(L('Used by','被引用'),usedBy.filter(u=>['Process'].includes(u.type))));
 }
-function systemFields(page,o,touch){
+function systemFields(page,o,touch,tab){
   const unit=E('span','unit',o.targetUnit?.name||'');
   const amount=E('input',{type:'number',step:'any',min:0,value:o.targetAmount??'',oninput:e=>{o.targetAmount=+e.target.value;touch();}});
   const process=button(o.refProcess?.name||L('Choose…','选择…'),()=>picker('Process',L('Reference process','参考过程'),attempt(async r=>{
     const {object:p}=await call('get',{type:'Process',id:r.id}),e=p.exchanges.find(e=>e.isQuantitativeReference);
     if(!e)throw Error(L('This process has no reference flow','该过程没有参考流'));
-    Object.assign(o,{refProcess:plain('Process',p),refExchange:{internalId:e.internalId},targetAmount:e.amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[plain('Process',p)],processLinks:[],linking:'auto'});
+    Object.assign(o,{refProcess:plain('Process',p),refExchange:{internalId:e.internalId},targetAmount:e.amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[plain('Process',p)],processLinks:[],linking:'lock'});delete o.linksDigest;
     if(!o.name){o.name=p.name;page.querySelector('.title').value=p.name;}
     paint();process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();
   })),'pickfield');
-  const note=E('div',{}),paint=()=>{
-    const links=o.processLinks?.length;
-    note.replaceChildren(...links||o.processes?.length>1?[E('p','note',L((links||0)+' fixed links between '+o.processes.length+' processes. Only these links are used.',(links||0)+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。'))]:
-      [E('label','check',E('input',{type:'checkbox',checked:o.linking!=='given',onchange:e=>{o.linking=e.target.checked?'auto':'given';touch();paint();}}),E('span',{},L('Link suppliers automatically','自动链接供应过程'))),
-        E('p','note',o.linking==='given'?L('This system has no links. Only the reference process itself is calculated, as in openLCA.','该系统没有链接，只计算参考过程本身，与 openLCA 相同。'):L('Links follow the providers chosen in each process when you calculate.','计算时按各过程指定的供应过程自动链接。'))]);
+  const note=E('div','links-note'),paint=()=>{
+    const links=o.processLinks?.length,again=()=>{Object.assign(o,{linking:'lock',processLinks:[],processes:[o.refProcess]});touch();paint();};
+    const mode=o.linking==='given'?'given':o.linking==='lock'||o.linksDigest?'lock':'auto';
+    const explain={lock:['When you save, the suppliers are chosen once and kept. Later changes elsewhere in the database do not alter the supply chain unnoticed.','保存时选定供应过程并固定下来。之后数据库中的其他改动不会悄悄改变供应链。'],
+      auto:['Suppliers are chosen anew at every calculation, from the provider set in each process.','每次计算时都按各过程指定的供应过程重新选择。'],given:['This system has no links. Only the reference process itself is calculated, as in openLCA.','该系统没有链接，只计算参考过程本身，与 openLCA 相同。']};
+    note.replaceChildren(...links||o.processes?.length>1?[E('p','note',L((links||0)+' fixed links between '+o.processes.length+' processes. Only these links are used.',(links||0)+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。')),button(L('Choose suppliers again','重新选择供应过程'),again,'small')]:
+      [field(L('Suppliers','供应过程'),select([['lock',L('Fixed when saved','保存时固定')],['auto',L('Chosen at every calculation','每次计算时选择')],['given',L('No suppliers','不链接')]],mode,e=>{o.linking=e.target.value;delete o.linksDigest;touch();paint();})),E('p','note',two(explain[mode]))]);
+    const c=tab.choices;if(!c)return;
+    if(c.error)note.append(E('p','finding warning',L('The suppliers could not be fixed: ','无法固定供应过程：')+say(c.error)));
+    else if(!c.stored)note.append(E('p','finding note',L('This supply chain has '+c.links.toLocaleString()+' links, too many to store in the system. A calculation will tell you if it has changed since now.','该供应链有 '+c.links.toLocaleString()+' 条链接，过多而无法存入系统。若之后发生变化，计算时会提示。')));
+    note.append(...c.warnings.slice(0,30).map(w=>E('div','finding warning',say(w.text)+(w.count>1?' ('+w.count+'×)':''))),...(c.warnings.length>30?[E('p','note',L('and '+(c.warnings.length-30)+' more','另有 '+(c.warnings.length-30)+' 条'))]:[]));
   };paint();
   page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),note);
 }

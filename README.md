@@ -43,6 +43,11 @@ Known differences:
 - A flow used both as input and as output, in a category without a direction: openLCA takes the sign from the use it reads first, this program from the category of the flow.
 - Regionalised, with some processes or stored flows that have no place: openLCA can then drop the place of other processes, depending on their order. This program keeps it.
 - Several possible suppliers and none chosen: openLCA takes any of them, this program one from the same place, with a warning.
+- A process names a supplier that is gone: this program reports it and uses no other one.
+
+Every total has a status. `partial` means that the value is the one of openLCA but something is missing in it: a flow has factors only for other places, a chosen supplier is gone, or a formula cannot be read. The flows, places and processes are listed with it, on the screen, in the CSV file and for the assistant. `unavailable` and `failed` totals have no value. A flow that a method does not cover, or an input for which no supplier was ever chosen, gives a warning but no status.
+
+A new product system fixes its suppliers when it is saved. Later changes in the database then do not alter its supply chain unnoticed. A chain of more than 200,000 links is not stored. Its fingerprint is, and a calculation says if the chain has changed. "Compare with openLCA" matches impact categories by ID and lists the settings of both sides, or "not verified" where openLCA does not tell.
 
 ## What came from Cogito
 
@@ -54,7 +59,7 @@ Known differences:
 
 ## Tests
 
-`npm test` runs the engine and service tests. `node test/ui.mjs <folder>` drives the interface with Playwright and a stand-in for Claude Code. `test/parity` compares random networks with GreenDelta's `olca-core` 2.7.1 (Java 25), with the library on the class path. `node test/parity/systems.mjs <folder> <seed>` and `Systems <folder>` compare every impact and flow of random product systems, for all allocation methods, with and without regionalisation. With `mc` after the seed, `Simulation <folder>` compares the Monte Carlo results. `node test/parity/make.mjs <folder> <seed>` and `Parity <folder>` do it for processes. `test/formats` does the same for every file format: `Formats <folder> src/core/reference.json` writes the network with GreenDelta's exporters and records openLCA's totals (Java 25, `olca-io` 2.7.1), and `node test/formats/compare.mjs <folder>` opens the files here and compares. `node test/ui-files.mjs <folder> <output>` opens them through the interface. All test data are generated.
+`npm test` runs the engine and service tests. `node test/ui.mjs <folder>` drives the interface with Playwright and a stand-in for Claude Code. `test/parity` compares random networks with GreenDelta's `olca-core` 2.7.1 (Java 25), with the library on the class path. `node test/parity/systems.mjs <folder> <seed>` and `Systems <folder>` followed by `node test/parity/check.mjs <folder>` compare every impact and flow of random product systems, for all allocation methods, with and without regionalisation. With `mc` after the seed, `Simulation <folder>` compares the Monte Carlo results. `node test/parity/make.mjs <folder> <seed>` and `Parity <folder>` do it for processes. The check fails on differences, on missing, doubled or non-finite values and when nothing was compared, and writes `check.csv`, `check.json` and `check.txt` with the hashes of the inputs. `test/formats` does the same for every file format: `Formats <folder> src/core/reference.json` writes the network with GreenDelta's exporters and records openLCA's totals (Java 25, `olca-io` 2.7.1), and `node test/formats/compare.mjs <folder>` opens the files here and compares. `node test/ui-files.mjs <folder> <output>` opens them through the interface. `node test/ui-check.mjs <output>` tests incomplete results, fixed suppliers and the comparison. All test data are generated.
 
 ## Not supported yet
 

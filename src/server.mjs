@@ -10,6 +10,7 @@ import {seed,demo} from './core/sample.mjs';
 import {plan,check,review,settle} from './core/operations.mjs';
 import {scope} from './core/formula.mjs';
 import {importObjects} from './core/exchange-zip.mjs';
+import {automatic,settle as keepLinks} from './core/links.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -98,7 +99,7 @@ export async function startServer({dir,port=0}){
       if(old&&a.lastChange!==undefined&&(old.lastChange||'')!==a.lastChange)throw invalid('This object was changed elsewhere in the meantime. Reopen it before saving.');
       check(store,o);
       const batch=store.commit((isNew?'Create ':'Edit ')+o.name,'person',[{type,id:o['@id'],object:o}]);
-      return {id:o['@id'],batch,object:o};
+      return {id:o['@id'],batch,choices:keepLinks(store,engine,batch,[o])[0],object:o};
     },
     remove(a){
       const o=db().need(a.type,a.id);
@@ -106,7 +107,7 @@ export async function startServer({dir,port=0}){
       store.unused(a.type,a.id);
       return {batch:store.commit('Delete '+o.name,'person',[{type:a.type,id:a.id,object:null}])};
     },
-    operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes);return {batch,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
+    operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes),choices=keepLinks(store,engine,batch,p.writes.map(w=>w.object).filter(Boolean));return {batch,choices,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
     'file.start':()=>({id:jobs.start().id}),
     // Files become a database of their own, or are added to the open one.
     'file.open'(a){
@@ -149,11 +150,20 @@ export async function startServer({dir,port=0}){
         const result=importObjects(target,objects,a.mode);e.fresh();return result;
       }finally{copying=null;}
     },
-    // Runs the same product system in openLCA and compares by category ID, then by name.
+    // Runs the same product system in openLCA. The settings are listed for both sides, with null for what the other side does not tell.
     async 'olca.compare'(a){
-      db();const setup=engine.setup({...a,target:{type:'ProductSystem',id:a.system}});
-      const rows=await openLca({mode:'calculate',port:a.port,system:a.system,method:a.method,amount:a.amount,setup});
-      return rows.map(([label,amount,unit])=>({name:label,amount,unit}));
+      const s=db(),target={type:'ProductSystem',id:a.system},setup=engine.setup({...a,target}),system=s.need('ProductSystem',a.system),method=s.need('ImpactMethod',a.method);
+      const at={port:a.port,system:a.system,method:a.method},there=await openLca({...at,mode:'describe'});
+      if(!there.system)throw invalid('This product system is not in the database that is open in openLCA');
+      if(!there.method)throw invalid('This impact method is not in the database that is open in openLCA');
+      const goal=engine.target(target),automaticLinks=automatic(system);
+      const own=automaticLinks?null:{processes:system.processes?.length||0,links:system.processLinks?.length||0};
+      const impacts=await openLca({...at,mode:'calculate',amount:a.amount,setup,ids:true});
+      const row=(key,ours,theirs)=>({key,ours:ours??null,theirs:theirs??null});
+      return {impacts,settings:[row('system-version',system.version,there.system.version),row('process',goal.process['@id'],there.system.process),row('product',goal.flow,there.system.flow),
+        row('processes',own?.processes,there.system.processes),row('links',own?.links??'auto',there.system.links),row('method-version',method.version,there.method.version),row('categories',method.impactCategories?.length||0,there.method.categories),
+        // These are sent along with the request. openLCA does not confirm them.
+        {key:'amount',ours:a.amount,sent:true},{key:'allocation',ours:a.allocation||'DEFAULT',sent:true},{key:'regionalized',ours:!!a.regionalized,sent:true},{key:'parameters',ours:setup.parameters.length,sent:true},row('database',name||null,null)]};
     },
     'ai.engines':a=>assistant.detect(settings,a.refresh===true),
     'ai.start'(a){
@@ -175,7 +185,7 @@ export async function startServer({dir,port=0}){
         for(const [type,id] of references(w.object))if(!(type===w.type&&id===w.id)&&!p.plan.writes.some(x=>x.type===type&&x.id===id)&&!(w.object.parameters||[]).some(x=>x['@id']===id)&&!store.q.get.get(type,id))
           throw invalid('Something this proposal uses is no longer in the database. Ask the assistant to update it.');
       }
-      p.batch=store.commit(p.title,'assistant',p.plan.writes);p.state='accepted';
+      p.batch=store.commit(p.title,'assistant',p.plan.writes);keepLinks(store,engine,p.batch,p.plan.writes.map(w=>w.object).filter(Boolean));p.state='accepted';
       p.saved=p.plan.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}));run.notify();
       return {batch:p.batch,saved:p.saved};
     },
