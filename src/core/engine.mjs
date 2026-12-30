@@ -196,13 +196,13 @@ export class Engine{
     const amounts=pid=>{
       if(evaluated.has(pid))return evaluated.get(pid);
       const p=this.object('Process',pid),where={id:pid,name:p.name},list=[];
-      p.ready??=(p.exchanges||[]).map(e=>{const flow=this.object('Flow',e.flow?.['@id']);return {e,flow,factor:flow&&this.toReference(flow,e.flowProperty?.['@id'],e.unit?.['@id'])};});
-      for(const {e,flow,factor} of p.ready){
+      p.ready??=(p.exchanges||[]).map(e=>{const flow=this.object('Flow',e.flow?.['@id']);const loc=e.location?.['@id']||p.location?.['@id']||'';return {e,flow,loc,k:flow&&this.numbered(flow['@id'],loc),supply:!!flow&&isSupply({e,flow}),spread:distributed(e),formula:!!e.amountFormula?.trim(),factor:flow&&this.toReference(flow,e.flowProperty?.['@id'],e.unit?.['@id'])};});
+      for(const {e,flow,loc,k,supply,spread,formula,factor} of p.ready){
         if(!flow){warnings.add('missing-flow','An exchange points to a flow that is not in the database and was left out',where);continue;}
         // In a Monte Carlo run a distribution comes before a formula, as in openLCA.
-        let amount=random&&distributed(e)?sample(e.uncertainty,e.amount,random):e.amountFormula?.trim()?this.formula(local(pid),e.amountFormula,e.amount,warnings,where):e.amount;
+        let amount=random&&spread?sample(e.uncertainty,e.amount,random):formula?this.formula(local(pid),e.amountFormula,e.amount,warnings,where):e.amount;
         if(!Number.isFinite(amount))amount=0;
-        list.push({e,flow,amount:amount*factor});
+        list.push({e,flow,loc,k,supply,amount:amount*factor});
       }
       evaluated.set(pid,list);
       return list;
@@ -218,8 +218,8 @@ export class Engine{
     if(node(root['@id'],rootFlow)<0)throw invalid('"'+root.name+'" does not produce "'+(this.object('Flow',rootFlow)?.name||rootFlow)+'"');
     for(let j=0;j<nodes.length;j++){
       const {process:pid,type,flow:product}=nodes[j],col=new Map(),env=new Map();costs.push(0);
-      const put=(flow,loc,input,value)=>{
-        const k=this.numbered(flow,loc),at=env.get(k);
+      const put=(flow,loc,input,value,k=this.numbered(flow,loc))=>{
+        const at=env.get(k);
         if(at)at.value+=value;else env.set(k,{flow,loc,value,input,k});
       };
       if(type!=='Process'){
@@ -227,7 +227,7 @@ export class Engine{
         costs[j]=nodes[j].inner?.cost||0;columns.push(col);bio.push([...env.values()]);continue;
       }
       const p=this.object('Process',pid),list=amounts(pid),where={id:pid,name:p.name};
-      const made=list.filter(isSupply),own=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
+      const made=list.filter(x=>x.supply),own=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
       if(!own&&!(args.limit&&j)){
         if(!j)throw invalid('"'+p.name+'" does not produce "'+(this.object('Flow',product)?.name||product)+'"');
         // As in openLCA, such a provider supplies nothing and carries nothing.
@@ -244,8 +244,8 @@ export class Engine{
         costs[j]+=sold?-c:c;
       };
       for(const x of list){
-        const flow=x.flow['@id'],loc=x.e.location?.['@id']||p.location?.['@id']||'',sign=x.e.isInput?-1:1;
-        if(isSupply(x)){
+        const flow=x.flow['@id'],loc=x.loc,sign=x.e.isInput?-1:1;
+        if(x.supply){
           if(flow===product||allocation==='NONE')pay(x,1);
           // Without allocation openLCA lists the other products in the inventory.
           if(allocation==='NONE'&&flow!==product)put(flow,loc,!!x.e.isInput,sign*x.amount/own);
@@ -254,7 +254,7 @@ export class Engine{
         // An amount can be 0 only for the present parameters, so its link is listed all the same.
         const portion=share(x),part=x.amount*portion/(own||1);pay(x,portion);
         if(!part&&!args.limit)continue;
-        if(x.flow.flowType==='ELEMENTARY_FLOW'){put(flow,loc,!!x.e.isInput,sign*part);continue;}
+        if(x.flow.flowType==='ELEMENTARY_FLOW'){put(flow,loc,!!x.e.isInput,sign*part,x.k);continue;}
         const provider=choose(p,x),i=provider?node(provider,flow):-1,credit=x.e.isAvoidedProduct?-1:1;
         if(i<0){
           // A supplier someone chose is never replaced by another one.
