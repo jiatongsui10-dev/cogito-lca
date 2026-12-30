@@ -64,7 +64,12 @@ export class Store{
   }
   all(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').all(type).map(r=>JSON.parse(r.json));}
   each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
-  flowType(id){const row=this.q.kind.get(id);return row?JSON.parse(row.extra||'{}').flowType:undefined;}
+  // During an import the kinds of flows are kept, because every exchange asks for one.
+  flowType(id){
+    if(!this.bulk)return this.readFlowType(id);
+    let t=this.bulk.get(id);if(t===undefined)this.bulk.set(id,t=this.readFlowType(id)||null);return t||undefined;
+  }
+  readFlowType(id){const row=this.q.kind.get(id);return row?JSON.parse(row.extra||'{}').flowType:undefined;}
   processType(id){const row=this.db.prepare("SELECT extra FROM objects WHERE type='Process' AND id=?").get(id);return row?JSON.parse(row.extra||'{}').processType:undefined;}
   providers(flow){return this.q.providers.all(flow).map(r=>({id:r.id,name:r.name,...JSON.parse(r.extra||'{}')}));}
   // The document behind a source, such as a paper. It stays in the database file.
@@ -102,11 +107,12 @@ export class Store{
     return g?.units?.find(u=>u.isRefUnit)||null;
   }
   // Writes one object without history. Everything a person or the assistant edits goes through commit().
-  write(o){
+  write(o,text){
     const type=o?.['@type'],id=o?.['@id'];
     if(!folders[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
     this.touched.add(type+'|'+id);
-    this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),JSON.stringify(o));
+    this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),text||JSON.stringify(o));
+    if(type==='Flow')this.bulk?.set(id,o.flowType||null);
     if(type==='Process'){
       this.q.clear.run(id);
       for(const flow of supplies(o,f=>this.flowType(f)))this.q.provide.run(flow,id);

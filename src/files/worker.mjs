@@ -1,5 +1,5 @@
 import {parentPort,workerData as job} from 'node:worker_threads';
-import {closeSync,writeFileSync,openSync,readFileSync,readdirSync,writeSync,copyFileSync,rmSync} from 'node:fs';
+import {closeSync,writeFileSync,openSync,readFileSync,readdirSync,statSync,writeSync,copyFileSync,rmSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -16,26 +16,28 @@ const say=o=>parentPort.postMessage(o);
 const tell=o=>{if(o.stage)say({stage:o.stage,done:o.done,total:o.total});else if(o.found)say({found:o.found,version:o.version});};
 
 async function isStudy(){
-  const files=readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile());if(files.length!==1||!/\.zip$/i.test(files[0].name))return false;
-  const data=readFileSync(path.join(files[0].parentPath,files[0].name));if(!data.includes('study.json'))return false;
+  const files=readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile()),file=files[0]&&path.join(files[0].parentPath,files[0].name);if(files.length!==1||!/\.zip$/i.test(file)||statSync(file).size>3e8)return false;
+  const data=readFileSync(file);if(!data.includes('study.json'))return false;
   try{return !!(await JSZip.loadAsync(data)).file('study.json');}catch{return false;}
 }
 async function read(){
   const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]};
   // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
   store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
+  store.bulk=new Map();const head='{"object":';
   store.db.exec('BEGIN IMMEDIATE');
   try{
     // A study keeps fields that openLCA's reader would drop, such as the recorded result and reasons for cut-offs.
     const own=await isStudy();
     if(converter()&&!own){
       copyFileSync(new URL('../core/reference.json',import.meta.url),path.join(job.folder,'units.json'));
-      await convert(job.folder,['read','in','work','units.json'],o=>{
+      await convert(job.folder,['read','in','work','units.json'],(o,text)=>{
         if(o.problem)return result.problems.push([o.problem,o.count]);
         if(!o.object)return tell(o);
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
         if(exists&&job.mode!=='replace'){result.kept++;return;}
-        store.write(received(o.object));store.touched.clear();result[exists?'updated':'added']++;
+        // The text is kept as it came. Writing it again from the object would take longer than reading it.
+        const object=received(o.object);store.write(object,object===o.object&&text.startsWith(head)?text.slice(head.length,-1):undefined);store.touched.clear();result[exists?'updated':'added']++;
       },c=>{child=c;});
     }else{
       // Without the converter, openLCA 2 packages still work.

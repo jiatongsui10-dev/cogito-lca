@@ -9,7 +9,7 @@ const linkable=(e,flow)=>!!flow&&flow.flowType!=='ELEMENTARY_FLOW'&&(!!e.isAvoid
 function describe(engine,id){
   const type=providerTypes.find(t=>engine.object(t,id));if(!type)return {id,type:null,name:id,missing:true};
   const o=engine.object(type,id),place=engine.object('Location',o.location?.['@id']);
-  return {id,type,name:o.name,...(place&&{location:place.code||place.name}),...(type==='Process'&&engine.store.processType(id)==='LCI_RESULT'&&{system:true})};
+  return {id,type,name:o.name,...(place&&{location:place.code||place.name}),...(type==='Process'&&o.processType==='LCI_RESULT'&&{system:true})};
 }
 const outputs=(engine,id)=>{
   const p=engine.object('Process',id);if(p)return supplies(p,f=>engine.object('Flow',f)?.flowType);

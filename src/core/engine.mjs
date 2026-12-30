@@ -75,7 +75,7 @@ function given(parameters={}){
 
 export class Engine{
   constructor(store){this.store=store;this.reset();}
-  reset(){this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.revision=this.store.revision;this.store.touched.clear();}
+  reset(){this.known=new Map();this.count=0;this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.revision=this.store.revision;this.store.touched.clear();}
   // After an edit only the changed objects are read again. An import that ran next to the app changes everything.
   fresh(all=false){
     const {store,cache}=this;
@@ -98,7 +98,7 @@ export class Engine{
   // A background database has more than a million exchanges. Only what a calculation needs is kept, and equal references are shared.
   slim(p){
     const same=r=>{const id=r?.['@id'];if(!id)return undefined;let o=this.shared.get(id);if(!o)this.shared.set(id,o={'@id':id});return o;};
-    return {'@id':p['@id'],name:p.name,category:p.category,tags:p.tags,dqSystem:same(p.dqSystem),dqEntry:p.dqEntry,exchangeDqSystem:same(p.exchangeDqSystem),socialAspects:p.socialAspects?.length?p.socialAspects:undefined,location:p.location&&{'@id':p.location['@id'],name:p.location.name},parameters:p.parameters,defaultAllocationMethod:p.defaultAllocationMethod,allocationFactors:p.allocationFactors,
+    return {'@id':p['@id'],name:p.name,processType:p.processType,category:p.category,tags:p.tags,dqSystem:same(p.dqSystem),dqEntry:p.dqEntry,exchangeDqSystem:same(p.exchangeDqSystem),socialAspects:p.socialAspects?.length?p.socialAspects:undefined,location:p.location&&{'@id':p.location['@id'],name:p.location.name},parameters:p.parameters,defaultAllocationMethod:p.defaultAllocationMethod,allocationFactors:p.allocationFactors,
       exchanges:p.exchanges?.map(e=>({flow:same(e.flow),amount:e.amount,amountFormula:e.amountFormula,internalId:e.internalId,isInput:!!e.isInput,isAvoidedProduct:!!e.isAvoidedProduct,isQuantitativeReference:!!e.isQuantitativeReference,
         defaultProvider:same(e.defaultProvider),flowProperty:same(e.flowProperty),unit:same(e.unit),location:same(e.location),uncertainty:e.uncertainty,dqEntry:e.dqEntry||undefined,...((e.costValue||e.costFormula)&&{costValue:e.costValue,costFormula:e.costFormula,currency:same(e.currency)})}))};
   }
@@ -180,14 +180,14 @@ export class Engine{
     const nodes=[],written=[],index=new Map(),columns=[],bio=[],costs=[],evaluated=new Map(),scopes=new Map();
     const supplies=(p,flow)=>p.exchanges?.some(e=>e.flow?.['@id']===flow&&isSupply({e,flow:this.object('Flow',flow)||{}}));
     const node=(id,flow)=>{
-      const key=id+'|'+flow;
-      if(!index.has(key)){
+      let of=index.get(id);if(!of)index.set(id,of=new Map());
+      if(!of.has(flow)){
         const type=this.object('Process',id)?'Process':this.object('ProductSystem',id)?'ProductSystem':this.object('Result',id)?'Result':null,p=type&&this.object(type,id);
         if(!p||type==='Process'&&!supplies(p,flow))return -1;
         const place=type==='Process'?p.location:null;
-        index.set(key,nodes.length);nodes.push({process:id,type,flow,name:p.name,location:this.object('Location',place?.['@id'])?.code||place?.name||''});
+        of.set(flow,nodes.length);nodes.push({process:id,type,flow,name:p.name,location:this.object('Location',place?.['@id'])?.code||place?.name||''});
       }
-      return index.get(key);
+      return of.get(flow);
     };
     const local=pid=>{
       if(!scopes.has(pid)){const list=this.object('Process',pid).parameters||[];scopes.set(pid,scope(list,globals,this.values(list,pid,redefs,random)));}
@@ -208,9 +208,8 @@ export class Engine{
       return list;
     };
     const choose=(p,x)=>{
-      const flow=x.flow['@id'],key=p['@id']+'|'+x.e.internalId;
-      if(cuts.has(key))return undefined;
-      if(single.has(key))return single.get(key);
+      const flow=x.flow['@id'];
+      if(cuts.size||single.size){const key=p['@id']+'|'+x.e.internalId;if(cuts.has(key))return undefined;if(single.has(key))return single.get(key);}
       if(links)return links.get(p['@id']+'|'+x.e.internalId)||links.get(p['@id']+'|'+flow);
       const s=this.supplier(p,flow,x.e.defaultProvider?.['@id']);
       if(s.options>1)warnings.add('ambiguous-provider','"'+x.flow.name+'" has '+s.options+' possible providers. "'+s.name+'" was used because none is set',{id:p['@id'],name:p.name});
@@ -220,8 +219,8 @@ export class Engine{
     for(let j=0;j<nodes.length;j++){
       const {process:pid,type,flow:product}=nodes[j],col=new Map(),env=new Map();costs.push(0);
       const put=(flow,loc,input,value)=>{
-        const key=flow+'|'+loc,at=env.get(key)||{flow,loc,value:0,input};
-        at.value+=value;env.set(key,at);
+        const k=this.numbered(flow,loc),at=env.get(k);
+        if(at)at.value+=value;else env.set(k,{flow,loc,value,input,k});
       };
       if(type!=='Process'){
         nodes[j].stored=type==='Result'?this.stored(pid,product,args.method,put,warnings):this.inner(pid,args,redefs,random,nest,put,nodes[j],warnings);
@@ -470,9 +469,23 @@ export class Engine{
     if(mixed.length)b.warnings.add('both-sides','Used as input and as output: "'+mixed.slice(0,3).join('", "')+'"'+(mixed.length>3?' and '+(mixed.length-3)+' more':'')+'. openLCA may show the opposite sign for them');
     return found;
   }
+  // All flows of all processes in three plain arrays. A background database has a million of them, and every category adds them up.
+  flat(b){
+    if(b.flat)return b.flat;
+    let n=0;for(const l of b.bio)n+=l.length;
+    const start=new Int32Array(b.bio.length+1),key=new Int32Array(n),value=new Float64Array(n),list=[],known=new Int32Array(this.count).fill(-1);let at=0;
+    b.bio.forEach((l,j)=>{for(const x of l){if(known[x.k]<0){known[x.k]=list.length;list.push({flow:x.flow,loc:x.loc,value:1});}key[at]=known[x.k];value[at++]=x.value;}start[j+1]=at;});
+    return b.flat={start,key,value,list};
+  }
+  // A number for each flow at a place.
+  numbered(flow,loc){
+    let at=this.known.get(loc);if(!at)this.known.set(loc,at=new Map());
+    let k=at.get(flow);if(k===undefined)at.set(flow,k=this.count++);return k;
+  }
   intensity(category,b,direction){
     const g=new Float64Array(b.bio.length);
-    b.bio.forEach((list,j)=>{for(const x of list)g[j]+=this.impactOf(category,x,direction);g[j]+=b.nodes[j].stored?.get(category.id)||0;});
+    const {start,key,value,list}=this.flat(b),f=Float64Array.from(list,x=>this.impactOf(category,x,direction));
+    for(let j=0;j<g.length;j++){let sum=b.nodes[j].stored?.get(category.id)||0;for(let i=start[j];i<start[j+1];i++)sum+=value[i]*f[key[i]];g[j]=sum;}
     return g;
   }
   impactOf(category,x,direction){
