@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
 import {Matrix} from './solver.mjs';
@@ -6,6 +6,10 @@ import {Matrix} from './solver.mjs';
 export const allocations=['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL'];
 const allocationKey={PHYSICAL:'PHYSICAL_ALLOCATION',ECONOMIC:'ECONOMIC_ALLOCATION',CAUSAL:'CAUSAL_ALLOCATION'};
 
+// Something the model asks for is missing or replaced, so every result with one of these is incomplete.
+// An input for which no supplier was ever chosen is a cut-off. A warning reports it, but the result counts as complete.
+const holes=new Set(['missing-flow','provider-gone','formula','zero-output','method-mismatch']);
+export const statuses=['valid','partial','unavailable','failed'];
 class Warnings{
   constructor(){this.map=new Map();}
   add(code,text,where){
@@ -186,10 +190,7 @@ export class Engine{
       const flow=x.flow['@id'];
       if(links)return links.get(p['@id']+'|'+x.e.internalId)||links.get(p['@id']+'|'+flow);
       const wanted=x.e.defaultProvider?.['@id'];
-      if(wanted){
-        if(node(wanted,flow)>=0)return wanted;
-        warnings.add('missing-provider','The chosen provider of "'+x.flow.name+'" is not in the database or does not supply it',{id:p['@id'],name:p.name});
-      }
+      if(wanted)return wanted;
       const key='#p'+flow;
       if(!this.cache.has(key))this.cache.set(key,this.store.providers(flow));
       const options=this.cache.get(key);
@@ -214,7 +215,7 @@ export class Engine{
       }
       const p=this.object('Process',pid),list=amounts(pid),where={id:pid,name:p.name};
       const made=list.filter(isSupply),own=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
-      if(!own){
+      if(!own&&!(args.limit&&j)){
         if(!j)throw invalid('"'+p.name+'" does not produce "'+(this.object('Flow',product)?.name||product)+'"');
         // As in openLCA, such a provider supplies nothing and carries nothing.
         warnings.add('zero-output','The output of "'+(this.object('Flow',product)?.name||product)+'" is 0, so this supplier counts as empty',where);
@@ -228,16 +229,19 @@ export class Engine{
           if(allocation==='NONE'&&flow!==product)put(flow,loc,!!x.e.isInput,sign*x.amount/own);
           continue;
         }
-        const part=x.amount*share(x)/own;
-        if(!part)continue;
+        // An amount can be 0 only for the present parameters, so its link is listed all the same.
+        const part=x.amount*share(x)/(own||1);
+        if(!part&&!args.limit)continue;
         if(x.flow.flowType==='ELEMENTARY_FLOW'){put(flow,loc,!!x.e.isInput,sign*part);continue;}
         const provider=choose(p,x),i=provider?node(provider,flow):-1,credit=x.e.isAvoidedProduct?-1:1;
         if(i<0){
-          warnings.add('unlinked','No provider for "'+x.flow.name+'". Its upstream burden is missing',where);
+          // A supplier someone chose is never replaced by another one.
+          if(provider)warnings.add('provider-gone','The chosen supplier of "'+x.flow.name+'" is not in the database or does not supply it. No other one is used, so its upstream burden is missing',where);
+          else warnings.add('unlinked','No provider for "'+x.flow.name+'". Its upstream burden is missing',where);
           put(flow,loc,!!x.e.isInput,credit*sign*part);continue;
         }
         col.set(i,(col.get(i)||0)+credit*part);
-        if(args.limit&&written.push({process:pid,exchange:x.e.internalId,flow,provider,type:nodes[i].type})>args.limit)throw invalid('This product system has too many links');
+        if(args.limit&&written.push({process:pid,exchange:x.e.internalId,flow,provider,type:nodes[i].type})>args.limit)throw invalid('This product system has more links than fit into a file');
       }
       columns.push(col);bio.push([...env.values()]);
     }
@@ -255,7 +259,7 @@ export class Engine{
     if(!nest.done.has(key)){
       const b=this.network({target:{type:'ProductSystem',id},allocation:args.allocation,regionalized:args.regionalized,method:args.method},redefs,random,{...nest,path:[...nest.path,args.target.id,id]});
       const d=new Float64Array(b.nodes.length);d[0]=1;
-      const {x}=new Matrix(b.nodes.length,b.columns).solve(d),flows=new Map(),stored=new Map();
+      const {x}=new Matrix(b.nodes.length,b.columns).solve(d),flows=new Map(),stored=new Map();stored.gaps=b.nodes.flatMap((n,j)=>x[j]&&n.stored?.gaps||[]);
       b.bio.forEach((list,j)=>{for(const f of list){const key=f.flow+'|'+f.loc,o=flows.get(key)||{...f,value:0};o.value+=f.value*x[j];flows.set(key,o);}});
       b.nodes.forEach((n,j)=>{for(const [k,v] of n.stored||[])stored.set(k,(stored.get(k)||0)+v*x[j]);});
       nest.done.set(key,{b,flows,stored});
@@ -279,7 +283,10 @@ export class Engine{
     }
     if(!amount){warnings.add('zero-output','The output of "'+(this.object('Flow',product)?.name||product)+'" is 0, so this supplier counts as empty',{id,name:r.name,type:'Result'});return new Map();}
     for(const f of flows)put(f.flow,f.loc,f.input,(f.input?-f.value:f.value)/amount);
-    return new Map(flows.length?[]:impacts.map(i=>[i.indicator['@id'],(i.amount||0)/amount]));
+    const totals=new Map(flows.length?[]:impacts.map(i=>[i.indicator['@id'],(i.amount||0)/amount]));
+    // Without flows, a category the result does not hold cannot be filled from anywhere.
+    if(!flows.length)totals.gaps=[{id,name:r.name,type:'Result',has:new Set(totals.keys())}];
+    return totals;
   }
   defaultAmount(process,flow,system){
     const f=this.object('Flow',flow);
@@ -316,18 +323,21 @@ export class Engine{
   // In a Monte Carlo run a factor with a distribution or a formula stays open and is drawn once for each flow and place.
   factors(methodId,b,random){
     const method=this.store.need('ImpactMethod',methodId);
-    const categories=(method.impactCategories||[]).map(c=>this.object('ImpactCategory',c['@id'])).filter(Boolean);
-    if(!categories.length)throw invalid('Method "'+method.name+'" has no impact categories');
+    const listed=method.impactCategories||[],categories=listed.map(c=>this.object('ImpactCategory',c['@id'])).filter(Boolean);
+    if(!listed.length)throw invalid('Method "'+method.name+'" has no impact categories');
     return {method,categories:categories.map(c=>{
-      const by=new Map(),out={id:c['@id'],name:c.name,unit:c.refUnit||'',direction:c.direction,by,regional:b.regional,placed:new Set(),drawn:new Map(),uncertain:new Set()};
+      const by=new Map(),out={id:c['@id'],name:c.name,unit:c.refUnit||'',direction:c.direction,by,regional:b.regional,placed:new Set(),broken:new Map(),drawn:new Map(),uncertain:new Set()};
       const renew=b=>{out.scope=scope(c.parameters||[],b.globals,this.values(c.parameters,c['@id'],b.redefs,random));out.drawn.clear();};
       renew(b);out.renew=renew;
       for(const f of c.impactFactors||[]){
         const flow=this.object('Flow',f.flow?.['@id']);if(!flow)continue;
         const place=f.location?.['@id'];
         if(place&&!b.regional){out.placed.add(flow['@id']);continue;}
-        const unit=1/this.toReference(flow,f.flowProperty?.['@id'],f.unit?.['@id']),where={id:c['@id'],name:c.name,type:'ImpactCategory'};
-        const plain=()=>f.formula?.trim()?this.formula(out.scope,f.formula,f.value,b.warnings,where):f.value||0;
+        const where={id:c['@id'],name:c.name,type:'ImpactCategory'};
+        let unit;
+        try{unit=1/this.toReference(flow,f.flowProperty?.['@id'],f.unit?.['@id']);if(!f.formula?.trim()&&!Number.isFinite(f.value??0))throw invalid('The factor is not a number');}
+        catch(e){out.broken.set(flow['@id'],e.message);continue;}
+        const plain=()=>f.formula?.trim()?this.formula(out.scope,f.formula,f.value,{add:()=>{out.broken.set(flow['@id'],'');}},where):f.value||0;
         const open=random&&(distributed(f)||f.formula?.trim());
         if(open&&distributed(f))out.uncertain.add(flow['@id']);
         const value=open?()=>(distributed(f)?sample(f.uncertainty,f.value,random):plain())*unit:plain()*unit;
@@ -337,6 +347,34 @@ export class Engine{
       }
       return out;
     })};
+  }
+  // What is missing in one category, with the flows, places and processes concerned. A flow the method does not cover is no gap.
+  gaps(category,b,x){
+    const found=new Map();
+    const note=(code,flow,j,loc,text)=>{
+      const key=code+'|'+flow,n=b.nodes[j],o=found.get(key)||{code,flow:{id:flow,name:this.object('Flow',flow).name},places:[],processes:[],count:0,...(text&&{text})};
+      o.count++;
+      const place=this.object('Location',loc);if(place&&o.places.length<8&&!o.places.includes(place.name))o.places.push(place.name);
+      if(o.processes.length<8&&!o.processes.some(p=>p.id===n.process))o.processes.push({id:n.process,type:n.type,name:n.name});
+      found.set(key,o);
+    };
+    const doubtful=new Set(category.broken.keys());
+    if(b.regional){for(const [id,at] of category.by)if(at.any===undefined)doubtful.add(id);}else for(const id of category.placed)if(!category.by.has(id))doubtful.add(id);
+    if(doubtful.size)b.bio.forEach((list,j)=>{if(x[j])for(const f of list)if(f.value&&doubtful.has(f.flow)){
+      const at=category.by.get(f.flow),broken=category.broken.get(f.flow);
+      if(broken!==undefined)note(broken?'factor-invalid':'factor-formula',f.flow,j,f.loc,broken);
+      else if(b.regional?at&&at.any===undefined&&!at.places.has(f.loc):!at&&category.placed.has(f.flow))note(b.regional?'place-missing':'place-only',f.flow,j,f.loc);
+    }});
+    const list=[...found.values()].sort((a,z)=>z.count-a.count);
+    const stored=new Map(b.nodes.flatMap((n,j)=>x[j]&&n.stored?.gaps||[]).filter(g=>!g.has.has(category.id)).map(g=>[g.id,g]));
+    if(stored.size)list.push({code:'stored-gap',places:[],processes:[...stored.values()].slice(0,8).map(({id,type,name})=>({id,type,name})),count:stored.size});
+    return list;
+  }
+  // All links of a system whose suppliers are chosen automatically, and a fingerprint of them.
+  links(id,limit=Infinity){
+    const {links,nodes,warnings}=this.build({target:{type:'ProductSystem',id},allocation:'NONE',limit});
+    const hash=createHash('sha256');for(const l of links.map(l=>l.process+'|'+l.exchange+'|'+l.provider).sort())hash.update(l+'\n');
+    return {links,nodes,warnings:warnings.list(),digest:hash.digest('hex').slice(0,32)};
   }
   calculate(args){
     const started=performance.now(),b=this.build(args),n=b.nodes.length;
@@ -365,12 +403,25 @@ export class Engine{
     if(elementary.length&&idle.length===elementary.length&&!inventory.some(f=>f.characterized)&&!b.nodes.some(n=>n.stored?.size))b.warnings.add('method-mismatch','This method covers none of the flows in this system. The zeros below are not results');
     const placed=inventory.filter(f=>categories.some(c=>c.placed.has(f.id))).length;
     if(placed)b.warnings.add('regional-off',placed+' flows have factors for single places. They count only in a regionalised calculation');
-    const state={...b,x:forward.x,intensity,upstream,categories,matrix,direction};
+    // openLCA shows the plain total in these cases. The value stays the same here, but its status says that something is missing.
+    const system=args.target.type==='ProductSystem'&&this.object('ProductSystem',args.target.id);
+    if(system?.linksDigest&&system.linking==='auto'){
+      const key='#d'+system['@id'];let seen=this.cache.get(key);
+      if(seen?.revision!==this.store.revision)this.cache.set(key,seen={revision:this.store.revision,digest:this.links(system['@id']).digest});
+      if(seen.digest!==system.linksDigest)b.warnings.add('links-changed','Suppliers or processes in this product system have changed since it was saved. Save it again to accept them',{type:'ProductSystem',id:system['@id'],name:system.name});
+    }
+    const hole=b.warnings.list().some(w=>holes.has(w.code)),rated=new Map(impacts.map(({check,...r},k)=>{
+      const issues=this.gaps(categories[k],b,forward.x),broken=issues.some(i=>i.code==='factor-invalid')||!Number.isFinite(r.amount);
+      return [r.id,{...r,amount:broken?null:r.amount,status:broken?'failed':issues.length||hole?'partial':'valid',issues:issues.slice(0,50),...(issues.length>50&&{more:issues.length-50})}];
+    }));
+    const rows=method.impactCategories.map(c=>rated.get(c['@id'])||{id:c['@id'],name:c.name||c['@id'],unit:c.refUnit||'',amount:null,status:'unavailable',issues:[{code:'category-missing',places:[],processes:[],count:1}]});
+    const status=statuses[Math.max(...rows.map(r=>statuses.indexOf(r.status)))];
+    const state={...b,dead:new Set(rows.filter(r=>r.amount===null).map(r=>r.id)),x:forward.x,intensity,upstream,categories,matrix,direction};
     const id=randomUUID();
     this.results.set(id,state);while(this.results.size>6)this.results.delete(this.results.keys().next().value);
     return {id,target:{...args.target,name:b.name},product:b.reference.name,amount:b.demand,unit:b.unit,
       method:{id:method['@id'],name:method.name,version:method.version||''},allocation:b.allocation,regionalized:b.regional,parameters:args.parameters||{},
-      impacts:impacts.map(({check,...r})=>r),inventory,warnings:b.warnings.list(),
+      status,impacts:rows,inventory,warnings:b.warnings.list(),
       check:{processes:n,links:matrix.size,solver:forward.method,residual:forward.residual,gap,ms:Math.round(performance.now()-started)},
       revision:this.store.revision,at:new Date().toISOString()};
   }
@@ -402,7 +453,7 @@ export class Engine{
     return x.value*((category.direction||direction.get(key))==='INPUT'?-value:value);
   }
   state(id){const s=this.results.get(id);if(!s)throw invalid('This result is no longer in memory. Calculate it again.');return s;}
-  category(s,id){const k=s.categories.findIndex(c=>c.id===id);if(k<0)throw invalid('Unknown impact category');return k;}
+  category(s,id){const k=s.categories.findIndex(c=>c.id===id);if(s.dead.has(id))throw invalid('This impact category has no result');if(k<0)throw invalid('Unknown impact category');return k;}
   contributions({result,category,limit=25}){
     const s=this.state(result),k=this.category(s,category);
     const rows=s.nodes.map((n,j)=>({process:n.process,type:n.type,name:n.name,location:n.location,product:this.object('Flow',n.flow)?.name,scaling:s.x[j],amount:s.intensity[k][j]*s.x[j]}));
@@ -452,23 +503,26 @@ export class Engine{
   }
   // Moves one parameter at a time and leaves the others at their calculated values.
   sensitivity(args){
-    const list=this.parameters(args.target).filter(p=>!args.keys?.length||args.keys.includes(p.key)).slice(0,60),step=args.step??.1;
+    const all=this.parameters(args.target).filter(p=>!args.keys?.length||args.keys.includes(p.key)),list=all.slice(0,60),step=args.step??.1;
     if(!(step>0&&step<1))throw invalid('The step must lie between 0 and 100%');
     const total=parameters=>{const r=this.calculate({...args,parameters});this.results.delete(r.id);return r.impacts.find(i=>i.id===args.category)?.amount;};
     const fixed=args.parameters||{},base=total(fixed);
     if(base===undefined)throw invalid('Unknown impact category');
+    if(base===null)throw invalid('This impact category has no result');
     const rows=list.map(p=>{
       const value=fixed[p.key]??p.value,low=total({...fixed,[p.key]:value*(1-step)}),high=total({...fixed,[p.key]:value*(1+step)});
       return {...p,value,low,high,elasticity:base&&value?(high-low)/base/(2*step):null};
     });
-    return {base,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low))};
+    return {base,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
   }
   uncertainty(args){
     const runs=Math.round(args.runs??500);
     if(!(runs>=10&&runs<=5000))throw invalid('Choose 10 to 5,000 runs');
     let seed=(args.seed??1)>>>0;
     const random=()=>{seed=seed+0x6D2B79F5>>>0;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
-    const first=this.build(args),{categories}=this.factors(args.method,first,random),seen=new Set(),used=new Set();
+    const plain=this.calculate(args),usable=new Set(plain.impacts.filter(i=>i.amount!==null).map(i=>i.id));this.results.delete(plain.id);
+    if(!usable.size)throw invalid('No impact category of this method has a result');
+    const first=this.build(args),categories=this.factors(args.method,first,random).categories.filter(c=>usable.has(c.id)),seen=new Set(),used=new Set();
     const count=list=>(list||[]).filter(distributed).length;
     const walk=b=>b.nodes.reduce((s,n)=>{
       if(seen.has(n.process))return s;seen.add(n.process);
@@ -490,7 +544,7 @@ export class Engine{
     }
     return {runs:done,requested:runs,failed,uncertain,seed:args.seed??1,rows:categories.map((c,k)=>{
       const v=values[k].sort((a,b)=>a-b),m=v.reduce((s,a)=>s+a,0)/v.length,at=q=>v[Math.min(v.length-1,Math.max(0,Math.round(q*(v.length-1))))];
-      return {id:c.id,name:c.name,unit:c.unit,mean:m,sd:Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/Math.max(1,v.length-1)),p5:at(.05),median:at(.5),p95:at(.95)};
+      return {id:c.id,name:c.name,unit:c.unit,status:plain.impacts.find(i=>i.id===c.id).status,mean:m,sd:Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/Math.max(1,v.length-1)),p5:at(.05),median:at(.5),p95:at(.95)};
     })};
   }
 }

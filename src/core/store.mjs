@@ -143,6 +143,8 @@ export class Store{
     if(type==='UnitGroup'&&main(old)!==main(now))for(const p of like('FlowProperty',id))update(like('Flow',p.id));
     if(type==='Location'&&(old.code!==now.code||old.name!==now.name))update(like('Process',id));
   }
+  // Completes an object of a batch that was just written, so both count as one change.
+  amend(batch,o){this.transaction(()=>{this.write(o);this.db.prepare('UPDATE changes SET after=? WHERE batch=? AND type=? AND id=?').run(JSON.stringify(o),batch,o['@type'],o['@id']);this.bump();});}
   history(limit=100){
     return this.db.prepare('SELECT b.id,b.at,b.label,b.actor,b.undone,COUNT(c.id) AS objects FROM batches b LEFT JOIN changes c ON c.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT ?').all(limit);
   }
