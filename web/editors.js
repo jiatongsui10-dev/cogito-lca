@@ -2,6 +2,7 @@ import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,t
 import {open,close,refresh,reloadTabs,dropTabs} from './app.js';
 import {refOf as plain,line,text as textField,check,refField,grid,head,removeButton,numeric,section,uncertaintyFields} from './forms.js';
 import {records,blanks} from './records.js';
+import {modelSection,parameterSets} from './model.js';
 import {processFields} from './process.js';
 
 export async function editor(tab,{create,preset}={}){
@@ -116,21 +117,22 @@ function systemFields(page,o,touch,tab){
     if(!e)throw Error(L('This process has no reference flow','该过程没有参考流'));
     Object.assign(o,{refProcess:plain('Process',p),refExchange:{internalId:e.internalId},targetAmount:e.amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[plain('Process',p)],processLinks:[],linking:'lock'});delete o.linksDigest;
     if(!o.name){o.name=p.name;page.querySelector('.title').value=p.name;}
-    paint();process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();
+    paint();process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();drawChain();
   })),'pickfield');
+  const chain=E('div',{}),drawChain=()=>chain.replaceChildren(modelSection(o,touch,tab));
   const note=E('div','links-note'),paint=()=>{
-    const links=o.processLinks?.length,again=()=>{Object.assign(o,{linking:'lock',processLinks:[],processes:[o.refProcess]});touch();paint();};
+    const links=o.processLinks?.length,again=()=>{Object.assign(o,{linking:'lock',processLinks:[],processes:[o.refProcess]});tab.model=null;touch();paint();drawChain();};
     const mode=o.linking==='given'?'given':o.linking==='lock'||o.linksDigest?'lock':'auto';
     const explain={lock:['When you save, the suppliers are chosen once and kept. Later changes elsewhere in the database do not alter the supply chain unnoticed.','保存时选定供应过程并固定下来。之后数据库中的其他改动不会悄悄改变供应链。'],
       auto:['Suppliers are chosen anew at every calculation, from the provider set in each process.','每次计算时都按各过程指定的供应过程重新选择。'],given:['This system has no links. Only the reference process itself is calculated, as in openLCA.','该系统没有链接，只计算参考过程本身，与 openLCA 相同。']};
     note.replaceChildren(...links||o.processes?.length>1?[E('p','note',L((links||0)+' fixed links between '+o.processes.length+' processes. Only these links are used.',(links||0)+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。')),button(L('Choose suppliers again','重新选择供应过程'),again,'small')]:
-      [field(L('Suppliers','供应过程'),select([['lock',L('Fixed when saved','保存时固定')],['auto',L('Chosen at every calculation','每次计算时选择')],['given',L('No suppliers','不链接')]],mode,e=>{o.linking=e.target.value;delete o.linksDigest;touch();paint();})),E('p','note',two(explain[mode]))]);
+      [field(L('Suppliers','供应过程'),select([['lock',L('Fixed when saved','保存时固定')],['auto',L('Chosen at every calculation','每次计算时选择')],['given',L('No suppliers','不链接')]],mode,e=>{o.linking=e.target.value;delete o.linksDigest;touch();paint();drawChain();})),E('p','note',two(explain[mode]))]);
     const c=tab.choices;if(!c)return;
     if(c.error)note.append(E('p','finding warning',L('The suppliers could not be fixed: ','无法固定供应过程：')+say(c.error)));
     else if(!c.stored)note.append(E('p','finding note',L('This supply chain has '+c.links.toLocaleString()+' links, too many to store in the system. A calculation will tell you if it has changed since now.','该供应链有 '+c.links.toLocaleString()+' 条链接，过多而无法存入系统。若之后发生变化，计算时会提示。')));
     note.append(...c.warnings.slice(0,30).map(w=>E('div','finding warning',say(w.text)+(w.count>1?' ('+w.count+'×)':''))),...(c.warnings.length>30?[E('p','note',L('and '+(c.warnings.length-30)+' more','另有 '+(c.warnings.length-30)+' 条'))]:[]));
-  };paint();
-  page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),note);
+  };paint();drawChain();
+  page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),note,chain,parameterSets(o,touch,tab));
 }
 function parameterFields(page,o,touch){
   const value=numeric(o,'value',touch,{disabled:o.isInputParameter===false}),unsure=uncertaintyFields(o,o.value);
