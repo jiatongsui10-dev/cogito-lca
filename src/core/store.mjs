@@ -56,7 +56,7 @@ export class Store{
   }
   get revision(){return +(this.meta('revision')||0);}
   bump(){this.meta('revision',this.revision+1);}
-  get(type,id){const row=this.q.get.get(type,id);return row?JSON.parse(row.json):null;}
+  get(type,id){const row=typeof id==='string'&&this.q.get.get(type,id);return row?JSON.parse(row.json):null;}
   need(type,id){
     const o=typeof id==='string'&&this.get(type,id);
     if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');

@@ -19,6 +19,9 @@ import {nodes,inputs,suppliers,complete,inspect} from './core/model.mjs';
 import {run,record,compare,sheets,systemFacts} from './core/projects.mjs';
 import {workbook} from './files/workbook.mjs';
 import {overview} from './files/study.mjs';
+import {fetchReference} from './files/reference.mjs';
+import {replaceFlows,replaceSupplier,supplied,parameters,renameParameter,readMapping,writeMapping,proposeMapping,removeUnused,find} from './core/bulk.mjs';
+import {sourceFolders,planMigration,migrate,compareVersions} from './core/migrate.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -31,7 +34,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project'];
@@ -67,13 +70,21 @@ export async function startServer({dir,port=0}){
   }
   const db=()=>{if(!store)throw invalid('Open or create a database first');return store;};
   const assistant=new Assistant({dir,port:()=>address,context:()=>{db();return {database:name};}});
-  function create({name:n,content='empty'}){
+  async function create({name:n,content='empty'}){
     n=valid(n);
     if(names().some(x=>x.toLowerCase()===n.toLowerCase()))throw invalid('A database with this name already exists');
+    const list=content==='flows'?await fetchReference():null;if(fs.existsSync(file(n)))throw invalid('A database with this name already exists');
     const s=new Store(file(n));
-    try{(content==='demo'?demo:seed)(s);s.close();}catch(e){s.close();fs.rmSync(file(n),{force:true});throw e;}
+    try{if(list)importObjects(s,list);else (content==='demo'?demo:seed)(s);s.close();}catch(e){s.close();fs.rmSync(file(n),{force:true});throw e;}
     open(n);
   }
+  const known=n=>{n=valid(n);if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');return n;};
+  const vacant=(n,except)=>{n=valid(n);if(names().some(x=>x.toLowerCase()===n.toLowerCase()&&x!==except))throw invalid('A database with this name already exists');return n;};
+  const label=(n,folder)=>{const all={...settings.folders};if(folder)all[n]=folder;else delete all[n];saveSettings({folders:all});};
+  // Closes the open database, so that its file can be renamed or deleted.
+  function letGo(){if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');assistant.stopAll();runs.close();store?.close();store=engine=null;name='';}
+  // Another database is read next to the open one, without changing it.
+  const beside=(n,run)=>{n=known(n);if(n===name)throw invalid('Choose another database than the open one');const s=new Store(file(n));try{return run(s);}finally{s.close();}};
   const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',
     language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error},job:jobs.current});
   const api={
@@ -84,7 +95,20 @@ export async function startServer({dir,port=0}){
       if(a.model&&typeof a.model==='object')next.model=Object.fromEntries(Object.entries(a.model).filter(([k,v])=>['claude','codex'].includes(k)&&typeof v==='string'&&v.length<100));
       saveSettings(next);return state();
     },
-    'db.create':a=>{create(a);return state();},
+    async 'db.create'(a){await create(a);return state();},
+    'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name};}),
+    'db.copy'(a){const from=known(a.name),to=vacant(a.to);const s=from===name?store:new Store(file(from));try{s.db.prepare('VACUUM INTO ?').run(file(to));}catch(e){fs.rmSync(file(to),{force:true});throw e;}finally{if(s!==store)s.close();}label(to,settings.folders?.[from]);return state();},
+    'db.rename'(a){
+      const from=known(a.name),to=vacant(a.to,from),current=from===name;if(current)letGo();
+      try{for(const e of ['','-wal','-shm'])if(fs.existsSync(file(from)+e))fs.renameSync(file(from)+e,file(to)+e);}catch(e){if(current)open(from);throw invalid('The database file is in use: '+e.message);}
+      label(to,settings.folders?.[from]);label(from,'');if(current)open(to);return state();
+    },
+    'db.remove'(a){
+      const n=known(a.name);if(n===name){letGo();saveSettings({database:''});}
+      for(const e of ['-wal','-shm',''])fs.rmSync(file(n)+e,{force:true,maxRetries:3});label(n,'');return state();
+    },
+    'db.compact'(a){const n=known(a.name),before=fs.statSync(file(n)).size,s=n===name?store:new Store(file(n));try{s.db.exec('VACUUM');s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}finally{if(s!==store)s.close();}return {before,after:fs.statSync(file(n)).size};},
+    'db.folder'(a){label(known(a.name),String(a.folder||'').trim().slice(0,80));return state();},
     'db.open':a=>{open(valid(a.name));return state();},
     'db.allowAi':a=>{db().meta('ai',a.allow?'1':'0');if(!a.allow)assistant.stopAll();return state();},
     list:a=>db().list(a.type,{query:a.query||'',limit:Math.min(a.limit||5000,100000),offset:a.offset||0}),
@@ -120,6 +144,25 @@ export async function startServer({dir,port=0}){
     },
     folders:a=>db().db.prepare("SELECT DISTINCT category FROM objects WHERE type=? AND category<>'' ORDER BY category LIMIT 5000").all(a.type).map(r=>r.category),
     quantities:()=>db().all('FlowProperty').map(p=>({id:p['@id'],name:p.name,units:(store.get('UnitGroup',p.unitGroup?.['@id'])?.units||[]).map(u=>({id:u['@id'],name:u.name,synonyms:u.synonyms||[],reference:!!u.isRefUnit}))})),
+    find:a=>find(db(),a.query),
+    'bulk.flows':a=>{const r=replaceFlows(db(),a);if(a.write)engine.fresh(true);return r;},
+    'bulk.supplied':a=>supplied(db(),a.id),
+    'bulk.supplier':a=>{const r=replaceSupplier(db(),a);if(a.write)engine.fresh(true);return r;},
+    'bulk.rename':a=>{const r=renameParameter(db(),a);if(a.write)engine.fresh(true);return r;},
+    'bulk.unused':a=>removeUnused(db(),a.ids||[]),
+    'parameters.all':()=>{const list=[];for(const p of parameters(db())){list.push(p);if(list.length>=50000)break;}return list;},
+    'table'(a){
+      const rows=db().list(a.type,{limit:200000});if(a.type!=='Flow')return rows;
+      const more=new Map();for(const r of store.each('Flow')){const f=JSON.parse(r.json);if(f.cas||f.formula)more.set(f['@id'],{cas:f.cas,formula:f.formula});}return rows.map(r=>({...r,...more.get(r.id)}));
+    },
+    async 'table.excel'(a){return {data:(await workbook([{name:String(a.name||'Table'),rows:a.rows}])).toString('base64')};},
+    'mapping.read':a=>readMapping(db(),a.rows),
+    'mapping.write':a=>({text:writeMapping(db(),a.list)}),
+    'mapping.propose':a=>proposeMapping(db(),a),
+    'migrate.source':a=>{db();return beside(a.name,sourceFolders);},
+    'migrate.plan':a=>{db();return beside(a.name,s=>planMigration(s,store,a));},
+    'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);engine.fresh(true);return r;});},
+    'migrate.compare':a=>{db();engine.fresh();return beside(a.name,s=>compareVersions(s,store,engine,a));},
     usage:a=>db().usedBy(a.type,a.id,200),
     copy(a){
       if(!editable.includes(a.type))throw invalid('This object cannot be copied here');
@@ -187,7 +230,7 @@ export async function startServer({dir,port=0}){
     },
     'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
-    'runs.start':a=>{db();if(!['uncertainty','range'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
+    'runs.start':a=>{db();if(!['uncertainty','range','validate'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
