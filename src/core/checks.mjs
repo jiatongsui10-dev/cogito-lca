@@ -26,7 +26,7 @@ export function checkParameters(list=[]){
   unique(list,p=>p.name.toLowerCase(),'Parameter');
 }
 const groupOf=(store,property)=>store.get('UnitGroup',store.get('FlowProperty',property)?.unitGroup?.['@id']);
-const flowsWith=(store,property)=>store.db.prepare("SELECT json FROM objects WHERE type='Flow' AND json LIKE ?").all('%"'+property+'"%').map(r=>JSON.parse(r.json)).filter(f=>f.flowProperties?.some(p=>p.flowProperty?.['@id']===property));
+const flowsWith=(store,property)=>[...store.holding(property,'Flow')].map(r=>JSON.parse(r.json)).filter(f=>f.flowProperties?.some(p=>p.flowProperty?.['@id']===property));
 const propertiesOf=(store,group)=>store.all('FlowProperty').filter(p=>p.unitGroup?.['@id']===group);
 
 // A score list such as (1;3;n.a.) must fit its data quality system.

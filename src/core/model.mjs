@@ -115,14 +115,15 @@ export function inspect(engine,id){
   const findings=[],add=(code,process,flow,exchange,note)=>findings.push({code,process:describe(engine,process),...(flow&&{flow:{id:flow,name:engine.object('Flow',flow)?.name||flow}}),...(exchange!==undefined&&{exchange}),...(note&&{note})});
   const byKey=new Map(),into=new Map(),out=new Map(),put=(m,a,b)=>{if(!m.has(a))m.set(a,new Set());m.get(a).add(b);};
   let single=0,several=0,preset=0;
+  const once=f=>{const m=new Map();return k=>{if(!m.has(k))m.set(k,f(k));return m.get(k);};},made=once(id=>new Set(outputs(engine,id))),choice=once(flow=>store.providers(flow).length);
   for(const l of links){
     const key=l.process+'|'+l.exchange,p=engine.object('Process',l.process),e=p?.exchanges?.find(e=>e.internalId===l.exchange);
     if(byKey.has(key)){add('double',l.process,l.flow,l.exchange);continue;}byKey.set(key,l);
     if(!e||e.flow?.['@id']!==l.flow){add('no-input',l.process,l.flow,l.exchange);continue;}
-    if(!outputs(engine,l.provider).includes(l.flow)){add('gone',l.process,l.flow,l.exchange,describe(engine,l.provider).name);continue;}
+    if(!made(l.provider).has(l.flow)){add('gone',l.process,l.flow,l.exchange,describe(engine,l.provider).name);continue;}
     put(into,l.process,l.provider);put(out,l.provider,l.process);
     if(e.defaultProvider?.['@id']===l.provider)preset++;
-    if(engine.store.providers(l.flow).length>1)several++;else single++;
+    if(choice(l.flow)>1)several++;else single++;
   }
   const seen=new Set([root]),queue=[root];for(let i=0;i<queue.length;i++)for(const id of into.get(queue[i])||[])if(!seen.has(id)){seen.add(id);queue.push(id);}
   const reasons=new Map((s.cutoffs||[]).map(c=>[keyOf(c),c.reason]));let open=0;
