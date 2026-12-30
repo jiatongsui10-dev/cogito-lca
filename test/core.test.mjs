@@ -129,6 +129,16 @@ test('sensitivity and Monte Carlo agree with direct recalculation and repeat wit
   assert.deepEqual(u,v);assert.equal(u.failed,0);assert.ok(u.rows[0].p5<r.base&&r.base<u.rows[0].p95);
 });
 
+// Real databases mix units: one power plant next to a milligram. The solution must not depend on them.
+test('large networks with very different units are solved in both directions',()=>{
+  let seed=5;const rnd=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648,n=2500,size=Float64Array.from({length:n},()=>10**(rnd()*22-11));size[0]=1;
+  const plain=Array.from({length:n},(_,j)=>{const c=new Map();for(let k=0;k<11;k++){const i=Math.floor(rnd()*n);if(i!==j)c.set(i,rnd()*.075);}return c;}),scaled=plain.map((c,j)=>new Map([...c].map(([i,v])=>[i,v*size[i]/size[j]])));
+  const a=new Matrix(n,plain),b=new Matrix(n,scaled),d=new Float64Array(n),g=Float64Array.from({length:n},(_,i)=>size[i]>1e6?rnd():0),h=g.map((v,i)=>v/size[i]);d[0]=1;
+  const x=a.solve(d).x,y=b.solve(d),u=a.solve(g,true).x,w=b.solve(h,true);
+  for(let i=0;i<n;i++){near(y.x[i]/size[i],x[i],1e-8);assert.ok(Math.abs(w.x[i]*size[i]-u[i])<=1e-8*u[i]);}
+  // A loop that makes no more than it uses still has no solution.
+  const loop=scaled.map(c=>new Map(c));loop[1]=new Map([[2,1]]);loop[2]=new Map([[1,1]]);loop[0].set(1,1);assert.throws(()=>new Matrix(n,loop).solve(d),/no stable solution/);
+});
 test('iterative and direct solvers agree on a large random network',()=>{
   let q=7;const rnd=()=>(q=q*16807%2147483647)/2147483647;
   const make=n=>new Matrix(n,Array.from({length:n},()=>{const m=new Map();for(let k=0;k<8;k++)m.set(Math.floor(rnd()*n),rnd()*.2-.03);return m;}));
