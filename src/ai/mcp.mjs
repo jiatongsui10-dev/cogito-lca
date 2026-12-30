@@ -5,7 +5,7 @@ import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotoco
 import {tools} from './tools.mjs';
 
 const {COGITO_LCA_PORT:port,COGITO_LCA_RUN:token}=process.env;
-const server=new Server({name:'cogito-lca',version:'0.8.0'},{capabilities:{tools:{}}});
+const server=new Server({name:'cogito-lca',version:'0.8.1'},{capabilities:{tools:{}}});
 server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:tools.map(t=>({...t,annotations:{readOnlyHint:t.name!=='lca_propose',destructiveHint:false,openWorldHint:false}}))}));
 server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:args}})=>{
   try{
