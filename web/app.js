@@ -4,6 +4,7 @@ import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
 import {databasePage,findPage} from './database.js';
+import {toolsPage} from './tools.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
 export const app={state:null,tabs:[],active:null,expanded:new Set(),kind:'ProductSystem',query:''};
@@ -55,10 +56,10 @@ async function relabelTabs(){
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
-  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,
+  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,tools:toolsPage,
   history:async tab=>{
     const rows=await call('history');
-    const who={person:L('You','你'),assistant:L('Assistant, confirmed by you','助手（经你确认）'),import:L('Import','导入')};
+    const who={person:L('You','你'),assistant:L('Assistant, confirmed by you','助手（经你确认）'),import:L('Import','导入'),script:L('Script','脚本')};
     tab.node.replaceChildren(E('h1',{},L('Change history','修改记录')),E('p','lead',L('Each confirmed change can be undone, newest first.','每次确认的修改都可撤销，请从最新的开始。')),
       rows.length?E('table',{},E('thead',{},E('tr',{},[L('Time','时间'),L('Change','修改'),L('By','来源'),L('Objects','对象数'),''].map(t=>E('th',{},t)))),E('tbody',{},rows.map(r=>E('tr',{class:r.undone?'faded':''},
         E('td',{},new Date(r.at).toLocaleString()),E('td',{},r.label),E('td',{},who[r.actor]||r.actor),E('td','num',r.objects||''),
@@ -82,6 +83,7 @@ function paintHeader(){
     s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',()=>L('Scenarios','情景'))),
     s.database&&tool('search',L('Search','搜索'),find),
     tool('database',L('Database','数据库'),()=>open('database','',()=>L('Database','数据库'))),
+    (b=>{if(s.connection?.waiting)b.append(E('span','badge',s.connection.waiting));return b;})(tool('tools',L('Tools','工具'),()=>open('tools','',()=>L('Tools','工具')))),
     s.database&&tool('history',L('History','记录'),()=>open('history','',()=>L('History','记录'))),
     s.database&&tool('transfer',L('Import / export','导入 / 导出'),transfer),
     tool('settings',L('Settings','设置'),settings),
@@ -237,4 +239,11 @@ assistant=assistantPanel(side);
 try{
   app.state=await call('state');if(app.state.language)ui.language=app.state.language;applyTheme();
   await refresh();home();assistant.engines();acceptDrops();if(app.state.job)resume(app.state.job);
+  // A script or an AI program can change something while this window is open.
+  setInterval(async()=>{
+    if(!app.state.connection||document.hidden||document.querySelector('dialog[open]'))return;
+    const now=await call('state').catch(()=>null);if(!now||now.database!==app.state.database)return;
+    if(now.revision!==app.state.revision){await refresh();for(const t of app.tabs)if(!t.dirty&&!['calculation','tools'].includes(t.kind))t.load();}
+    else if(now.connection?.waiting!==app.state.connection?.waiting||!now.connection)await refresh();
+  },4000);
 }catch(e){root.replaceChildren(E('p','empty',e.message));}

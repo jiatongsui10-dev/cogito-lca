@@ -27,6 +27,10 @@ import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
 import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
+import {Connections} from './bridge/connections.mjs';
+import {Log} from './core/log.mjs';
+import {Consoles} from './core/console.mjs';
+import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
 import {readSheet} from './files/sheet.mjs';
 import {lookUp} from './bridge/pubchem.mjs';
@@ -59,7 +63,7 @@ export async function startServer({dir,port=0}){
     if(copying)throw invalid('Wait until copying from openLCA has finished');
     if(jobs.writing)throw invalid('Wait until the import has finished');
     assistant.stopAll();
-    const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
+    connections.reset();const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
   }
   const jobs=new Jobs(dir),runs=new Runs();
   // The name of a file becomes the name of its database.
@@ -70,6 +74,11 @@ export async function startServer({dir,port=0}){
   }
   const db=()=>{if(!store)throw invalid('Open or create a database first');return store;};
   const assistant=new Assistant({dir,port:()=>address,context:()=>{db();return {database:name};}});
+  const log=new Log(),consoles=new Consoles();
+  const connections=new Connections({software:'Cogito LCA '+software,aiAllowed:()=>store?.meta('ai')==='1',note:(from,text,ms,error)=>log.add(error?'warning':'info',from,text+(error?': '+error:''),ms),remember:connections=>saveSettings({connections}),
+    context:()=>{db();if(jobs.writing)throw invalid('Wait until the import has finished');return {store,engine,name};},changed(){engine.fresh();}});
+  assistant.outside=()=>connections.run;
+  const scripts=new Scripts(dir,(...x)=>log.add(...x));
   async function create({name:n,content='empty'}){
     n=valid(n);
     if(names().some(x=>x.toLowerCase()===n.toLowerCase()))throw invalid('A database with this name already exists');
@@ -82,10 +91,10 @@ export async function startServer({dir,port=0}){
   const vacant=(n,except)=>{n=valid(n);if(names().some(x=>x.toLowerCase()===n.toLowerCase()&&x!==except))throw invalid('A database with this name already exists');return n;};
   const label=(n,folder)=>{const all={...settings.folders};if(folder)all[n]=folder;else delete all[n];saveSettings({folders:all});};
   // Closes the open database, so that its file can be renamed or deleted.
-  function letGo(){if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');assistant.stopAll();runs.close();store?.close();store=engine=null;name='';}
+  function letGo(){connections.reset();if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');assistant.stopAll();runs.close();store?.close();store=engine=null;name='';}
   // Another database is read next to the open one, without changing it.
   const beside=(n,run)=>{n=known(n);if(n===name)throw invalid('Choose another database than the open one');const s=new Store(file(n));try{return run(s);}finally{s.close();}};
-  const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',
+  const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',connection:connections.server?{...connections.options,waiting:(connections.run?.proposals||[]).filter(p=>p.state==='open').length}:null,
     language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error},job:jobs.current});
   const api={
     state,
@@ -278,6 +287,20 @@ export async function startServer({dir,port=0}){
         // These are sent along with the request. openLCA does not confirm them.
         {key:'amount',ours:a.amount,sent:true},{key:'allocation',ours:a.allocation||'DEFAULT',sent:true},{key:'regionalized',ours:!!a.regionalized,sent:true},{key:'parameters',ours:setup.parameters.length,sent:true},row('database',name||null,null)]};
     },
+    'connections.view':()=>({...connections.view(),bridge:{command:process.execPath,script:fileURLToPath(new URL('./ai/mcp.mjs',import.meta.url)),electron:!!process.versions.electron}}),
+    'connections.start':a=>connections.start(a),
+    'connections.stop':()=>connections.stop(),
+    'log':a=>log.list(a.after||0),
+    'log.clear'(){log.clear();return {};},
+    'console.sql':a=>{db();return consoles.sql(store.file,a.text);},
+    'console.stop'(){consoles.stop();return {};},
+    'console.formula':a=>consoles.formula(globalScope(db()),a.text),
+    'scripts.list':()=>scripts.list(),
+    'scripts.save':a=>scripts.save(a.name,a.text,a.old),
+    'scripts.remove':a=>scripts.remove(a.name),
+    'scripts.run':a=>scripts.run(a.name,{port:connections.server?connections.options.port:0,python:settings.pythonPath}),
+    'scripts.view':a=>scripts.view(a.id),
+    'scripts.stop':a=>scripts.stop(a.id),
     'ai.engines':a=>assistant.detect(settings,a.refresh===true),
     'ai.start'(a){
       if(db().meta('ai')!=='1')throw invalid('Allow the assistant to read this database first');
@@ -357,12 +380,13 @@ export async function startServer({dir,port=0}){
         'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
       res.end(data);
     }catch(e){
-      if(!e.statusCode)console.error(e);
+      if(!e.statusCode){console.error(e);log.add('error','program',String(e.stack||e.message));}
       if(!res.headersSent)send(e.statusCode||500,{error:e.statusCode?e.message:'Unexpected error: '+e.message});else res.end();
     }
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
   address=server.address().port;
-  try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);}
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+  try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);log.add('error','program','Database: '+e.message);}
+  if(settings.connections?.open)await connections.start(settings.connections).catch(e=>log.add('warning','program',e.message));
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();connections.stop(false);scripts.close();consoles.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
 }

@@ -76,6 +76,11 @@ const zh=[
   [/^This file is not a flow mapping\..*$/,'该文件不是流映射文件。前三列应为旧流、新流和系数'],[/^This folder has no elementary flows$/,'该文件夹没有基本流'],[/^Choose the folders with your own processes$/,'请选择你自己的过程所在文件夹'],
   [/^These folders hold (\d+) processes\..*$/,'所选文件夹包含 $1 个过程。请只选择自己的过程，不要选择背景数据库'],[/^"(.+)" is measured in (.+) in this database, not in (.+)$/,'「$1」在当前数据库中以 $2 计量，而非 $3'],[/^This database has no method "(.+)"$/,'当前数据库没有评价方法「$1」'],
   [/^The database file is in use: (.+)$/,'数据库文件正被占用：$1'],[/^Database "(.+)" does not exist$/,'数据库「$1」不存在'],[/^Choose another database than the open one$/,'请选择当前打开的数据库以外的数据库'],
+  [/^Choose who may connect$/,'请选择允许谁连接'],[/^Choose a port from 1024 to 65535$/,'请选择 1024 至 65535 之间的端口'],[/^Port (\d+) is already in use.*$/,'端口 $1 已被占用，可能由 openLCA 使用，请选择其他端口'],
+  [/^Write a query first$/,'请先填写查询'],[/^This query is too long$/,'查询过长'],[/^Only queries that read are possible here.*$/,'此处只能执行读取查询：SELECT 或 WITH'],[/^Wait until the current query has finished, or stop it$/,'请等待当前查询完成，或先停止它'],
+  [/^The query took longer than 5 minutes and was stopped$/,'查询超过 5 分钟，已停止'],[/^The query failed: (.*)$/,'查询失败：$1'],[/^SQL: (.*)$/,'SQL：$1'],[/^Stopped$/,'已停止'],
+  [/^A script with this name already exists$/,'已有同名脚本'],[/^This script is too long$/,'脚本过长'],[/^Python 3 was not found on this computer\..*$/,'本机未找到 Python 3，请从 python.org 安装'],[/^Switch on the connection for scripts first$/,'请先开启脚本连接'],
+  [/^Save the script first$/,'请先保存脚本'],[/^Wait until the current script has finished, or stop it$/,'请等待当前脚本完成，或先停止它'],
   [/^The list of flows cannot be fetched from GitHub: (.+)$/,'无法从 GitHub 获取流清单：$1'],[/^The list of flows is not complete\..*$/,'流清单不完整，请稍后再试']
 ];
 export function say(message){
@@ -131,6 +136,7 @@ const shapes={
   Currency:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM10 5.8H7.3a1.3 1.3 0 0 0 0 2.4h1.4a1.3 1.3 0 0 1 0 2.4H6M8 4.5v7',
   DQSystem:'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
   SocialIndicator:'M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 8a1.7 1.7 0 1 0 0-3.4A1.7 1.7 0 0 0 11 8zM1.8 13a3.7 3.7 0 0 1 7.4 0M10.5 10a3.2 3.2 0 0 1 3.7 3',
+  tools:'M2.5 3.5h11v9h-11zM5 6.5l2 1.75L5 10M8.5 10.5H11',
   database:'M13 4c0 1.1-2.2 2-5 2S3 5.1 3 4s2.2-2 5-2 5 .9 5 2zM3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2',
   search:'M11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10 10l3.5 3.5',
   plus:'M8 3.5v9M3.5 8h9',

@@ -18,6 +18,9 @@ export const tools=[
     inputSchema:obj({result_id:str,category_id:{type:'string',description:'As in lca_contributions'},by:{enum:['location','category','tag','group']}},['result_id','category_id','by'])},
   {name:'lca_contributions',description:'Largest processes and elementary flows behind one impact category of a calculated result. category_id can also be "cost:net" or "flow:<flow id>" for a flow of the inventory.',
     inputSchema:obj({result_id:str,category_id:str,limit:{type:'integer',minimum:1,maximum:40}},['result_id','category_id'])},
+  {name:'lca_upstream',description:'One step of the supply chain behind an impact category or cost of a calculated result: the product at the path and what it needs, largest first. path holds the node numbers returned before, and starts as [0].',
+    inputSchema:obj({result_id:str,category_id:{type:'string',description:'As in lca_contributions'},path:{type:'array',items:{type:'integer',minimum:0},maxItems:60},limit:{type:'integer',minimum:1,maximum:60}},['result_id','category_id'])},
+  {name:'lca_usage',description:'Everything that uses one object, for example the processes with a flow. Read it before proposing to change or replace something.',inputSchema:obj({type:{enum:kinds},id:str},['type','id'])},
   {name:'lca_propose',description:'Draft changes for the user to review. Nothing is saved until the user confirms in the app. Put related steps in one call and refer to new objects as "$key".',
     inputSchema:obj({title:str,reason:str,operations:{type:'array',minItems:1,maxItems:100,items:{type:'object',required:['op'],properties:{
       op:{enum:['create_flow','create_process','add_exchange','update_exchange','remove_exchange','set_parameter','create_system','set_factor']},
@@ -73,8 +76,13 @@ export function callTool({store,engine,run},name,a={}){
     return {category:c.category,total:round(c.total),processes:c.processes.map(p=>({id:p.process,name:p.name,location:p.location,amount:round(p.amount),percent:share(p.amount)})),
       flows:c.flows.map(f=>({id:f.id,name:f.name,amount:round(f.amount),percent:share(f.amount)})),rest:round(c.rest)};
   }
+  if(name==='lca_upstream'){
+    const t=engine.tree({result:a.result_id,category:a.category_id,path:a.path||[0]}),row=x=>({node:x.node,name:x.name,location:x.location,product:x.product,need:round(x.need),unit:x.unit,amount:round(x.amount),direct:round(x.direct),percent:t.total?+(x.amount/t.total*100).toFixed(1):null}),limit=Math.min(60,Math.max(1,a.limit||15));
+    return {unit:t.unit,total:round(t.total),self:row(t.self),inputs:t.children.slice(0,limit).map(row),more:Math.max(0,t.children.length-limit)};
+  }
+  if(name==='lca_usage'){if(!kinds.includes(a.type))throw invalid('Unknown type');store.need(a.type,a.id);const u=store.usedBy(a.type,a.id,201);return {used_by:u.slice(0,200),more:u.length>200};}
   if(name==='lca_propose'){
-    if(run.proposals.length>=10)throw invalid('Too many proposals in one turn');
+    if(run.proposals.filter(p=>p.state==='open').length>=10)throw invalid('Too many open proposals. The user has to answer some of them first');
     const p=plan(store,a.operations),id=run.id+'-'+(run.proposals.length+1);
     run.proposals.push({id,title:String(a.title||'Changes').slice(0,200),reason:String(a.reason||'').slice(0,2000),steps:p.steps,plan:p,state:'open'});
     run.notify?.();

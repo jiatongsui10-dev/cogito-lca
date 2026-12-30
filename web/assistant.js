@@ -2,7 +2,7 @@ import {L,E,call,button,select,toast,attempt,say,icon,mark} from './ui.js';
 import {enter} from './motion.js';
 import {app,open,current,refresh,reloadTabs} from './app.js';
 
-const toolNames={lca_overview:['Read the database overview','读取数据库概况'],lca_search:['Search','搜索'],lca_get:['Read an object','读取对象'],lca_check:['Check a process','检查过程'],lca_breakdown:['Break down a result','分解结果'],lca_calculate:['Calculate','计算'],lca_contributions:['Analyse contributions','分析贡献'],lca_propose:['Draft a proposal','起草提案']};
+const toolNames={lca_overview:['Read the database overview','读取数据库概况'],lca_search:['Search','搜索'],lca_get:['Read an object','读取对象'],lca_check:['Check a process','检查过程'],lca_breakdown:['Break down a result','分解结果'],lca_calculate:['Calculate','计算'],lca_contributions:['Analyse contributions','分析贡献'],lca_upstream:['Follow the supply chain','追溯供应链'],lca_usage:['Look up where it is used','查找使用位置'],lca_propose:['Draft a proposal','起草提案']};
 const sourceNames={user:['from you','您提供'],database:['from the database','数据库'],document:['from your text','您的文本'],estimate:['estimate, not verified','估计值，未核实']};
 // Only a small, safe part of Markdown. Everything becomes text nodes.
 function markdown(text){
@@ -22,6 +22,23 @@ function markdown(text){
     i++;
   }
   return out;
+}
+// A drafted change with everything it would do. Nothing is saved before the user confirms it.
+export function card(p){
+  const n=p.steps.reduce((s,x)=>s+x.lines.filter(l=>l.source==='estimate').length,0);
+  const state=E('div','card-actions');
+  const box=E('div','proposal',E('strong',{},p.title),p.reason&&E('p',{},p.reason),n?E('p','finding warning',L(n+(n===1?' number is an estimate':' numbers are estimates')+' by the assistant. Check them before you rely on the result.',n+' 个数值为助手估计，使用结果前请核实。')):null,
+    E('div','steps',p.steps.map(s=>E('details',{open:p.steps.length<=4},E('summary',{},E('span',{},s.title),E('small',{},(s.op.startsWith('create')?L('new','新建'):L('change','修改'))+' · '+s.lines.length)),s.warning&&E('p','finding warning',s.warning==='A flow with this name already exists'?L(s.warning,'已有同名的流'):s.warning),
+      s.lines.map(l=>E('div','change',l.before!==undefined&&E('del',{},l.before),l.after&&E('span',{},l.after),E('small',{class:l.source==='estimate'?'estimate':''},[({input:L('input','输入'),output:L('output','输出'),credit:L('credit','抵扣'),reference:L('reference','参考流'),parameter:L('parameter','参数'),factor:L('factor','因子'),type:L('type','类型')})[l.label],l.source&&L(...sourceNames[l.source]),l.note].filter(Boolean).join(' · '))))))),state);
+  const answered=(text,saved)=>{box.dataset.state=p.state;fillState(text,saved);};
+  const fillState=(text,saved)=>state.replaceChildren(E('small',p.state==='accepted'&&saved?'done':{},p.state==='accepted'&&saved&&icon('check'),text),...(saved||[]).filter(s=>['Process','ProductSystem'].includes(s.type)).slice(0,6).map(s=>button(s.name,()=>open(s.type,s.id,s.name),'link')));
+  if(p.undone)answered(L('Undone','已撤销'));
+  else if(p.state==='open')state.append(button(L('Confirm and save','确认并保存'),attempt(async e=>{
+    const r=await call('ai.accept',{id:p.id});p.state='accepted';p.saved=r.saved;answered(L('Saved','已保存'),r.saved);
+    toast(L('Saved','已保存'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});p.undone=true;answered(L('Undone','已撤销'));await refresh();reloadTabs();})});await refresh();reloadTabs();}),'primary'),
+    button(L('Dismiss','放弃'),attempt(async()=>{await call('ai.dismiss',{id:p.id});p.state='dismissed';answered(L('Dismissed','已放弃'));})));
+  else answered(p.state==='accepted'?L('Saved','已保存'):L('Dismissed','已放弃'),p.saved);
+  return box;
 }
 export function assistantPanel(root){
   let engines=[],drawn=[],session='',sessionEngine='',running=null,draft='';
@@ -47,22 +64,6 @@ export function assistantPanel(root){
     panel.engine=engine;
   }
   function reset(){session='';sessionEngine='';drawn=[];log.replaceChildren();paint();}
-  function card(p){
-    const n=p.steps.reduce((s,x)=>s+x.lines.filter(l=>l.source==='estimate').length,0);
-    const state=E('div','card-actions');
-    const box=E('div','proposal',E('strong',{},p.title),p.reason&&E('p',{},p.reason),n?E('p','finding warning',L(n+(n===1?' number is an estimate':' numbers are estimates')+' by the assistant. Check them before you rely on the result.',n+' 个数值为助手估计，使用结果前请核实。')):null,
-      E('div','steps',p.steps.map(s=>E('details',{open:p.steps.length<=4},E('summary',{},E('span',{},s.title),E('small',{},(s.op.startsWith('create')?L('new','新建'):L('change','修改'))+' · '+s.lines.length)),s.warning&&E('p','finding warning',s.warning==='A flow with this name already exists'?L(s.warning,'已有同名的流'):s.warning),
-        s.lines.map(l=>E('div','change',l.before!==undefined&&E('del',{},l.before),l.after&&E('span',{},l.after),E('small',{class:l.source==='estimate'?'estimate':''},[({input:L('input','输入'),output:L('output','输出'),credit:L('credit','抵扣'),reference:L('reference','参考流'),parameter:L('parameter','参数'),factor:L('factor','因子'),type:L('type','类型')})[l.label],l.source&&L(...sourceNames[l.source]),l.note].filter(Boolean).join(' · '))))))),state);
-    const answered=(text,saved)=>{box.dataset.state=p.state;fillState(text,saved);};
-    const fillState=(text,saved)=>state.replaceChildren(E('small',p.state==='accepted'&&saved?'done':{},p.state==='accepted'&&saved&&icon('check'),text),...(saved||[]).filter(s=>['Process','ProductSystem'].includes(s.type)).slice(0,6).map(s=>button(s.name,()=>open(s.type,s.id,s.name),'link')));
-    if(p.undone)answered(L('Undone','已撤销'));
-    else if(p.state==='open')state.append(button(L('Confirm and save','确认并保存'),attempt(async e=>{
-      const r=await call('ai.accept',{id:p.id});p.state='accepted';p.saved=r.saved;answered(L('Saved','已保存'),r.saved);
-      toast(L('Saved','已保存'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});p.undone=true;answered(L('Undone','已撤销'));await refresh();reloadTabs();})});await refresh();reloadTabs();}),'primary'),
-      button(L('Dismiss','放弃'),attempt(async()=>{await call('ai.dismiss',{id:p.id});p.state='dismissed';answered(L('Dismissed','已放弃'));})));
-    else answered(p.state==='accepted'?L('Saved','已保存'):L('Dismissed','已放弃'),p.saved);
-    return box;
-  }
   const send=attempt(async()=>{
     const prompt=input.value.trim();if(!prompt||running||!app.state.aiAllowed||!panel.engine)return;
     log.querySelector('.starters')?.remove();

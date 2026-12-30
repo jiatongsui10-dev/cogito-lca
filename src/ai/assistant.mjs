@@ -129,7 +129,7 @@ export class Assistant{
   stopAll(){for(const id of this.runs.keys())this.stop(id);}
   byToken(token){return this.tokens.get(token);}
   proposal(id){
-    for(const r of this.runs.values()){const p=r.proposals.find(p=>p.id===id);if(p)return {run:r,proposal:p};}
+    for(const r of [...this.runs.values(),this.outside?.()].filter(Boolean)){const p=r.proposals.find(p=>p.id===id);if(p)return {run:r,proposal:p};}
     throw invalid('This proposal is no longer available');
   }
 }

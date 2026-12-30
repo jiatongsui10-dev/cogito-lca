@@ -223,7 +223,7 @@ export class Engine{
         if(at)at.value+=value;else env.set(k,{flow,loc,value,input,k});
       };
       if(type!=='Process'){
-        nodes[j].stored=type==='Result'?this.stored(pid,product,args.method,put,warnings):this.inner(pid,args,redefs,random,nest,put,nodes[j],warnings);
+        nodes[j].stored=type==='Result'?this.stored(pid,product,args.method,put,warnings,nodes[j]):this.inner(pid,args,redefs,random,nest,put,nodes[j],warnings);
         costs[j]=nodes[j].inner?.cost||0;columns.push(col);bio.push([...env.values()]);continue;
       }
       const p=this.object('Process',pid),list=amounts(pid),where={id:pid,name:p.name};
@@ -291,10 +291,10 @@ export class Engine{
     const {b,flows,stored}=nest.done.get(key);
     for(const f of flows.values())put(f.flow,f.loc,f.input,f.value);
     for(const w of b.warnings.map.values())for(const where of w.where.length?w.where:[undefined])warnings.add(w.code,w.text,where);
-    at.inner=b;return stored;
+    at.inner=b;at.made=b.demand;return stored;
   }
   // A stored result used as a supplier. If it was calculated with the chosen method, its stored impacts count, not its flows.
-  stored(id,product,method,put,warnings){
+  stored(id,product,method,put,warnings,at){
     const r=this.object('Result',id),same=!!method&&r.impactMethod?.['@id']===method;
     const wanted=new Set((method&&this.object('ImpactMethod',method)?.impactCategories||[]).map(c=>c['@id']));
     const impacts=(r.impactResults||[]).filter(i=>wanted.has(i.indicator?.['@id']));
@@ -306,7 +306,7 @@ export class Engine{
       else if(flow.flowType==='ELEMENTARY_FLOW'&&!(same&&impacts.length))flows.push({flow:flow['@id'],loc:f.location?.['@id']||'',input:!!f.isInput,value});
     }
     if(!amount){warnings.add('zero-output','The output of "'+(this.object('Flow',product)?.name||product)+'" is 0, so this supplier counts as empty',{id,name:r.name,type:'Result'});return new Map();}
-    for(const f of flows)put(f.flow,f.loc,f.input,(f.input?-f.value:f.value)/amount);
+    at.made=amount;for(const f of flows)put(f.flow,f.loc,f.input,(f.input?-f.value:f.value)/amount);
     const totals=new Map(flows.length?[]:impacts.map(i=>[i.indicator['@id'],(i.amount||0)/amount]));
     // Without flows, a category the result does not hold cannot be filled from anywhere.
     if(!flows.length)totals.gaps=[{id,name:r.name,type:'Result',has:new Set(totals.keys())}];

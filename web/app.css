@@ -534,3 +534,16 @@ input.short{width:90px}
 .find input{font-size:15px;padding:9px 13px;max-width:640px}
 .found{margin-top:18px}
 .databases,.page>div>.row{margin-bottom:12px}
+.code,.copyable pre,.output{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;tab-size:4}
+.code{white-space:pre;overflow:auto;padding:10px 12px;border-radius:9px;margin-bottom:10px}
+.tools .row{margin-bottom:12px}.tools .row>input,.tools .row>select{width:auto;max-width:260px}.tools details{margin:14px 0}
+.tools .row.end{align-items:flex-end}.tools .row.end input{width:110px}
+.output{background:var(--surface);border-radius:9px;padding:10px 12px;max-height:380px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+.copyable{display:flex;gap:8px;align-items:flex-start;margin:4px 0 12px;max-width:820px}.copyable pre{flex:1;min-width:0;margin:0;background:var(--surface);border-radius:8px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;gap:8px;font-weight:600;margin-bottom:12px}.status .dot{width:9px;height:9px;border-radius:50%;background:var(--ink3)}.status.on .dot{background:var(--ok,#16a34a)}
+.choices{display:grid;gap:10px;max-width:720px;margin-bottom:14px}.choice{align-items:flex-start}.choice span{display:grid;gap:2px}.choice small{color:var(--ink2)}
+.formulas{display:grid;grid-template-columns:3fr 2fr;gap:14px}.answers{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;padding:11px 0;overflow:auto;white-space:pre}.answers div{min-height:1.55em}.answers .wrong{color:var(--err)}
+.log-rows .message{overflow-wrap:anywhere;white-space:pre-wrap;min-width:320px}.log-rows .warning .message{color:var(--warn)}.log-rows .error .message{color:var(--err)}
+.sql-rows td{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{margin-left:6px;min-width:17px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--canvas);font-size:11px;line-height:17px;text-align:center}
+.tools .row.end .field{margin:0}.choice input{flex:none}
