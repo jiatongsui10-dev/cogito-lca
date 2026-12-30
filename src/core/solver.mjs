@@ -1,8 +1,10 @@
 import {invalid} from './errors.mjs';
 
 // Solves x = d + Z·x, where column j of Z holds what one unit of product j needs from every other product.
-// Small systems use LU with pivoting. Large ones use Gauss–Seidel, then BiCGSTAB. A result is only returned if its residual is small.
-const DENSE=700,TOLERANCE=1e-10;
+// Small systems use LU with pivoting. Large ones use Gauss–Seidel, then BiCGSTAB. A result is only returned if its error is small.
+// The error is measured in two ways: against the largest demand, and, row by row, against the terms that add up in that row.
+// The second one does not depend on units. Where a power plant stands next to a milligram, rounding alone can exceed the first.
+const DENSE=700,TOLERANCE=1e-10,ROUNDING=1e-13,ACCEPTED=1e-11;
 
 export class Matrix{
   constructor(n,entries){ // entries: Map<column, Map<row, value>> as an array of Maps
@@ -52,10 +54,20 @@ export class Matrix{
       if(!x){x=this.krylov(d,transpose,norm);method='BiCGSTAB';}
     }
     const residual=this.residual(x,d,transpose)/norm;
-    if(!(residual<1e-7))throw singular();
+    if(!(residual<1e-7)&&!(this.spread(x,d,transpose)<ACCEPTED))throw singular();
     return {x,residual,method};
   }
   residual(x,d,transpose){const r=this.apply(x,transpose);let m=0;for(let i=0;i<this.n;i++){const v=Math.abs(r[i]-d[i]);if(!(v<=m))m=v;}return m;}
+  // The largest error of a row, relative to the sizes of what is added up in it.
+  spread(x,d,transpose){
+    const {start,index,value}=transpose?this.col:this.row;let m=0;
+    for(let i=0;i<this.n;i++){
+      let s=x[i]-d[i],size=Math.abs(x[i])+Math.abs(d[i]);
+      for(let k=start[i];k<start[i+1];k++){const v=value[k]*x[index[k]];s-=v;size+=Math.abs(v);}
+      if(s!==0){const e=Math.abs(s)/size;if(!(e<=m))m=e;}
+    }
+    return m;
+  }
   direct(d,transpose){
     const {a,p}=this.factor(),n=this.n,y=new Float64Array(n);
     if(!transpose){
@@ -81,9 +93,9 @@ export class Matrix{
       }
       if(turn%5===4){
         const r=this.residual(x,d,transpose)/norm;
-        if(r<TOLERANCE)return x;
+        if(r<TOLERANCE||this.spread(x,d,transpose)<ROUNDING)return x;
         if(!(r<1e12))return null;
-        if(r>last*.95){if(++stale>8)return null;}else stale=0;
+        if(r>last*.95){if(++stale>8)return this.spread(x,d,transpose)<ACCEPTED?x:null;}else stale=0;
         last=r;
       }
     }
