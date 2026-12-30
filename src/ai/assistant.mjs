@@ -11,7 +11,7 @@ import {tools} from './tools.mjs';
 const entry=fileURLToPath(new URL('./mcp.mjs',import.meta.url));
 export const engines={claude:'Claude Code',codex:'Codex'};
 const rules=`You are the assistant inside Cogito LCA, a life cycle assessment program. Work on the open database with the lca_ tools only.
-- Every impact number you state must come from lca_calculate or lca_contributions in this conversation. Never calculate or recall impact results yourself.
+- Every impact number you state must come from lca_calculate, lca_contributions or lca_breakdown in this conversation. Never calculate or recall impact results yourself.
 - To change the model, call lca_propose. The user reviews and confirms each proposal. Never say that something was saved.
 - Search before you create. Reuse existing flows, and use the elementary flows that the impact methods characterize, or the emissions will count as zero.
 - Give every number a source. Use "user" only for numbers the user gave, "document" for text they pasted, "database" for values read with a tool, and "estimate" for anything from your own knowledge. Say what each estimate is based on in its description. If a central number is unknown, ask for it.

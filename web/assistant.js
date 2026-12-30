@@ -2,7 +2,7 @@ import {L,E,call,button,select,toast,attempt,say,icon,mark} from './ui.js';
 import {enter} from './motion.js';
 import {app,open,current,refresh,reloadTabs} from './app.js';
 
-const toolNames={lca_overview:['Read the database overview','读取数据库概况'],lca_search:['Search','搜索'],lca_get:['Read an object','读取对象'],lca_check:['Check a process','检查过程'],lca_calculate:['Calculate','计算'],lca_contributions:['Analyse contributions','分析贡献'],lca_propose:['Draft a proposal','起草提案']};
+const toolNames={lca_overview:['Read the database overview','读取数据库概况'],lca_search:['Search','搜索'],lca_get:['Read an object','读取对象'],lca_check:['Check a process','检查过程'],lca_breakdown:['Break down a result','分解结果'],lca_calculate:['Calculate','计算'],lca_contributions:['Analyse contributions','分析贡献'],lca_propose:['Draft a proposal','起草提案']};
 const sourceNames={user:['from you','您提供'],database:['from the database','数据库'],document:['from your text','您的文本'],estimate:['estimate, not verified','估计值，未核实']};
 // Only a small, safe part of Markdown. Everything becomes text nodes.
 function markdown(text){

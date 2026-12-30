@@ -6,6 +6,10 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^Choose 10 to 100,000 runs$/,'模拟次数须为 10 至 100,000'],[/^Choose 2 to 1,000 steps$/,'步数须为 2 至 1,000'],[/^Choose a parameter and its first and last value$/,'请选择参数并填写起始值和结束值'],
+  [/^Wait until the current simulation has finished, or stop it$/,'请等待当前模拟完成，或先停止它'],[/^This simulation is no longer in memory\. Run it again\.$/,'该模拟已不在内存中，请重新运行'],[/^No exchange, parameter or impact factor in this system has an uncertainty distribution$/,'该系统中没有任何交换、参数或影响因子设有不确定性分布'],
+  [/^No impact category of this method has a result$/,'该方法没有任何类别得出结果'],[/^Choose an impact method$/,'请选择评价方法'],[/^A calculation without a method and costs has nothing to compare$/,'没有评价方法和成本的计算无可比较的内容'],
+  [/^This product system has no parameter set "(.+)"$/,'该产品系统没有参数集「$1」'],[/^This normalisation and weighting set is not in the method$/,'该评价方法不含此标准化与加权方案'],[/^This table has too many rows for Excel$/,'表格行数超出 Excel 上限'],[/^Unexpected error: (.+)$/,'意外错误：$1'],
   [/^A name is required$/,'请填写名称'],[/^The amount must be a positive number$|^The amount must be positive$/,'需求量必须为正数'],
   [/^"(.+)" has no quantitative reference$/,'「$1」没有定量参考流'],[/^No quantitative reference$/,'没有定量参考流'],
   [/^Nothing supplies "(.+)"$/,'「$1」没有供应过程'],[/^"(.+)" has (\d+) possible providers and none is chosen$/,'「$1」有 $2 个可选供应过程，尚未指定'],

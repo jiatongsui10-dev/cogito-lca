@@ -2,7 +2,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
 import {Matrix} from './solver.mjs';
-import {normalised,subject} from './analysis.mjs';
+import {normalised,subject,loop} from './analysis.mjs';
 
 export const allocations=['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL'];
 const allocationKey={PHYSICAL:'PHYSICAL_ALLOCATION',ECONOMIC:'ECONOMIC_ALLOCATION',CAUSAL:'CAUSAL_ALLOCATION'};
@@ -565,7 +565,7 @@ export class Engine{
     if(!(runs>=10&&runs<=100000))throw invalid('Choose 10 to 100,000 runs');
     let seed=(args.seed??1)>>>0;
     const random=()=>{seed=seed+0x6D2B79F5>>>0;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
-    const plain=this.calculate(args),usable=new Set(plain.impacts.filter(i=>i.amount!==null).map(i=>i.id));this.results.delete(plain.id);
+    const plain=this.calculate(args),still=this.results.get(plain.id),usable=new Set(plain.impacts.filter(i=>i.amount!==null).map(i=>i.id));this.results.delete(plain.id);
     if(!usable.size&&!plain.costs)throw invalid(plain.method?'No impact category of this method has a result':'Choose an impact method');
     const first=this.build(args),categories=this.factors(args.method,first,random).categories.filter(c=>usable.has(c.id)),seen=new Set(),used=new Set();
     const count=list=>(list||[]).filter(distributed).length;
@@ -582,7 +582,7 @@ export class Engine{
     // One row for each category, one for costs, and two for each pinned process: its direct value and the one with its supply chain.
     const of=id=>plain.impacts.find(i=>i.id===id),rows=categories.map((c,k)=>({id:c.id,name:c.name,unit:c.unit,status:of(c.id).status,base:of(c.id).amount,k}));
     if(plain.costs)rows.push({id:'cost:net',name:'Life cycle costs',unit:plain.costs.currency,base:plain.costs.net,status:'valid'});
-    for(const j of pins)for(const [k,c] of categories.entries())for(const part of ['direct','upstream'])rows.push({id:c.id+'|'+first.nodes[j].process+'|'+part,name:c.name,unit:c.unit,process:first.nodes[j].name,part,status:'valid',pin:j,k});
+    for(const j of pins)for(const [k,c] of categories.entries())for(const part of ['direct','upstream'])rows.push({id:c.id+'|'+first.nodes[j].process+'|'+part,name:c.name,unit:c.unit,process:first.nodes[j].name,part,status:'valid',base:(part==='direct'?still.intensity:still.upstream)[still.categories.findIndex(x=>x.id===c.id)][j]*still.x[j]*(part==='direct'?1:loop(still,j)),pin:j,k});
     const values=rows.map(()=>[]),end=Date.now()+limit;let failed=0,done=0;
     const direction=this.directions(first);
     for(;done<runs&&Date.now()<end;done++){
@@ -594,6 +594,8 @@ export class Engine{
           if(r.pin!==undefined)run.push(r.part==='direct'?g[r.k][r.pin]*x[r.pin]:up[r.k][r.pin]*x[r.pin]*loops.get(r.pin));
           else{const v=r.k===undefined?b.costs:g[r.k];let s=0;for(let j=0;j<x.length;j++)s+=v[j]*x[j];run.push(s);}
         }
+        // Rounding noise next to a zero is not a distribution.
+        rows.forEach((r,i)=>{if(r.pin!==undefined&&Math.abs(run[i])<1e-13*Math.abs(run[r.k]))run[i]=0;});
         if(run.every(Number.isFinite))run.forEach((v,i)=>values[i].push(v));else failed++;
       }catch{failed++;}
       if(progress(done+1,runs)===false){done++;break;}

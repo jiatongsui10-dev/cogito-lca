@@ -314,7 +314,7 @@ table.review .btn.pickfield{max-width:270px}
 .network{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:6px}
 .network svg{display:block;margin:auto}
 .edge{fill:none;stroke:var(--accent);opacity:.42;transition:opacity .15s}
-.edge.negative{stroke:var(--credit);stroke-dasharray:7 5}
+.edge.negative{stroke:var(--credit);stroke-dasharray:14 3}
 .node{cursor:pointer;transition:opacity .15s}
 .node rect{fill:var(--raised);stroke:var(--edge);stroke-width:1;transition:stroke .15s}
 .node:hover rect,.node:focus rect,.node.root rect{stroke:var(--accent);stroke-width:1.5}
@@ -456,3 +456,6 @@ dialog .row .field,dialog .row label{margin-bottom:0}
 .risk.high_risk{background:#d56a2c}
 .risk.very_high_risk{background:#b3303f}
 .risk.no_data,.risk.not_applicable,.risk.no_opportunity{background:var(--edge)}
+.mc.impacts td:first-child{min-width:210px}
+.mc.impacts td:last-child,.mc.impacts th:last-child{width:auto}
+.mc.impacts td:last-child{white-space:nowrap}
