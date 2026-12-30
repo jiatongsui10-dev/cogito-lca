@@ -45,8 +45,9 @@ const distributed=x=>/^(LOG_NORMAL|NORMAL|UNIFORM|TRIANGLE)_DISTRIBUTION$/.test(
 const isSupply=x=>!x.e.isAvoidedProduct&&(x.flow.flowType==='PRODUCT_FLOW'&&!x.e.isInput||x.flow.flowType==='WASTE_FLOW'&&!!x.e.isInput);
 // Values that replace stored parameters. The key holds the process or impact category they belong to, if any.
 const redefKey=(context,name)=>(context||'')+'::'+String(name).trim().toLowerCase();
-function baseline(system){
-  const set=system?.parameterSets?.find(s=>s.isBaseline)||system?.parameterSets?.[0],map=new Map();
+function baseline(system,chosen){
+  const sets=system?.parameterSets,set=chosen?sets?.find(s=>s.name===chosen):sets?.find(s=>s.isBaseline)||sets?.[0],map=new Map();
+  if(chosen&&!set)throw invalid('This product system has no parameter set "'+chosen+'"');
   for(const p of set?.parameters||[])if(Number.isFinite(p.value))map.set(redefKey(p.context?.['@id'],p.name),{context:p.context?.['@id']||'',name:p.name,value:p.value,uncertainty:p.uncertainty,fixed:!!p.isProtected});
   return map;
 }
@@ -118,6 +119,14 @@ export class Engine{
     const process=this.store.need('Process',id);
     return {process,flow:process.exchanges?.find(e=>e.isQuantitativeReference)?.flow?.['@id'],name:process.name};
   }
+  // The supplier of an input without a fixed link: the one set in the process, then one at the same place, then the first by name.
+  supplier(process,flow,wanted){
+    if(wanted)return {id:wanted,options:1};
+    const key='#p'+flow;
+    if(!this.cache.has(key))this.cache.set(key,this.store.providers(flow));
+    const list=this.cache.get(key),here=list.length>1&&this.object('Location',process.location?.['@id'])?.code,pick=here&&list.find(o=>o.location===here)||list[0];
+    return {id:pick?.id,name:pick?.name,options:list.length};
+  }
   // The parameter values of one scope: replaced ones first, then, in a Monte Carlo run, a draw for each one with a distribution.
   values(list,context,redefs,random){
     const own={};
@@ -132,7 +141,7 @@ export class Engine{
   }
   // The settings of a calculation in the words of openLCA, to run the same one there.
   setup({target,allocation='DEFAULT',regionalized,parameters}){
-    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.store.need('ProductSystem',target.id):null),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
+    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.store.need('ProductSystem',target.id):null,target.set),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
     return {allocation:allocationKey[allocation]||(allocation==='NONE'?'NO_ALLOCATION':'USE_DEFAULT_ALLOCATION'),withRegionalization:!!regionalized,
       parameters:[...redefs.values()].map(p=>({name:p.name,value:p.value,...(p.context&&{context:{'@type':type(p.context),'@id':p.context}})}))};
   }
@@ -147,7 +156,7 @@ export class Engine{
     if(!allocations.includes(allocation))throw invalid('Unknown allocation method');
     const warnings=new Warnings();
     // Parameter values saved in a product system apply before the ones given for this calculation.
-    const redefs=joined(outer,baseline(system),!nest.path.length);
+    const redefs=joined(outer,baseline(system,!nest.path.length&&args.target.set),!nest.path.length);
     this.globals();
     const globals=this.globals(this.values(this.cache.get('#globals'),'',redefs,random));
     // A system without links follows the providers set in the processes, unless it came from a file: openLCA then leaves the inputs open.
@@ -156,6 +165,8 @@ export class Engine{
       const key=l.process?.['@id']+'|'+(l.exchange?.internalId!==undefined?l.exchange.internalId:l.flow?.['@id']);
       if(!links.has(key))links.set(key,l.provider?.['@id']);
     }
+    // Without fixed links, single suppliers can still be set for a system. An input left out on purpose has a reason and is reported apart.
+    const at=x=>x.process?.['@id']+'|'+x.exchange?.internalId,single=new Map(links?[]:(system?.overrides||[]).map(x=>[at(x),x.provider?.['@id']])),cuts=new Map((system?.cutoffs||[]).map(x=>[at(x),x.reason||'']));
     const nodes=[],written=[],index=new Map(),columns=[],bio=[],evaluated=new Map(),scopes=new Map();
     const supplies=(p,flow)=>p.exchanges?.some(e=>e.flow?.['@id']===flow&&isSupply({e,flow:this.object('Flow',flow)||{}}));
     const node=(id,flow)=>{
@@ -187,20 +198,13 @@ export class Engine{
       return list;
     };
     const choose=(p,x)=>{
-      const flow=x.flow['@id'];
+      const flow=x.flow['@id'],key=p['@id']+'|'+x.e.internalId;
+      if(cuts.has(key))return undefined;
+      if(single.has(key))return single.get(key);
       if(links)return links.get(p['@id']+'|'+x.e.internalId)||links.get(p['@id']+'|'+flow);
-      const wanted=x.e.defaultProvider?.['@id'];
-      if(wanted)return wanted;
-      const key='#p'+flow;
-      if(!this.cache.has(key))this.cache.set(key,this.store.providers(flow));
-      const options=this.cache.get(key);
-      if(options.length>1){
-        const here=this.object('Location',p.location?.['@id'])?.code;
-        const pick=(here&&options.find(o=>o.location===here))||options[0];
-        warnings.add('ambiguous-provider','"'+x.flow.name+'" has '+options.length+' possible providers. "'+pick.name+'" was used because none is set',{id:p['@id'],name:p.name});
-        return pick.id;
-      }
-      return options[0]?.id;
+      const s=this.supplier(p,flow,x.e.defaultProvider?.['@id']);
+      if(s.options>1)warnings.add('ambiguous-provider','"'+x.flow.name+'" has '+s.options+' possible providers. "'+s.name+'" was used because none is set',{id:p['@id'],name:p.name});
+      return s.id;
     };
     if(node(root['@id'],rootFlow)<0)throw invalid('"'+root.name+'" does not produce "'+(this.object('Flow',rootFlow)?.name||rootFlow)+'"');
     for(let j=0;j<nodes.length;j++){
@@ -237,6 +241,7 @@ export class Engine{
         if(i<0){
           // A supplier someone chose is never replaced by another one.
           if(provider)warnings.add('provider-gone','The chosen supplier of "'+x.flow.name+'" is not in the database or does not supply it. No other one is used, so its upstream burden is missing',where);
+          else if(cuts.has(pid+'|'+x.e.internalId))warnings.add('cut-off','"'+x.flow.name+'" is left out on purpose: '+cuts.get(pid+'|'+x.e.internalId),where);
           else warnings.add('unlinked','No provider for "'+x.flow.name+'". Its upstream burden is missing',where);
           put(flow,loc,!!x.e.isInput,credit*sign*part);continue;
         }
@@ -416,10 +421,10 @@ export class Engine{
     }));
     const rows=method.impactCategories.map(c=>rated.get(c['@id'])||{id:c['@id'],name:c.name||c['@id'],unit:c.refUnit||'',amount:null,status:'unavailable',issues:[{code:'category-missing',places:[],processes:[],count:1}]});
     const status=statuses[Math.max(...rows.map(r=>statuses.indexOf(r.status)))];
-    const state={...b,dead:new Set(rows.filter(r=>r.amount===null).map(r=>r.id)),x:forward.x,intensity,upstream,categories,matrix,direction};
+    const state={...b,groups:system?.analysisGroups,dead:new Set(rows.filter(r=>r.amount===null).map(r=>r.id)),x:forward.x,intensity,upstream,categories,matrix,direction};
     const id=randomUUID();
     this.results.set(id,state);while(this.results.size>6)this.results.delete(this.results.keys().next().value);
-    return {id,target:{...args.target,name:b.name},product:b.reference.name,amount:b.demand,unit:b.unit,
+    return {id,target:{...args.target,name:b.name+(args.target.set?' · '+args.target.set:'')},product:b.reference.name,amount:b.demand,unit:b.unit,
       method:{id:method['@id'],name:method.name,version:method.version||''},allocation:b.allocation,regionalized:b.regional,parameters:args.parameters||{},
       status,impacts:rows,inventory,warnings:b.warnings.list(),
       check:{processes:n,links:matrix.size,solver:forward.method,residual:forward.residual,gap,ms:Math.round(performance.now()-started)},
@@ -465,6 +470,21 @@ export class Engine{
     return {category:{id:category,name:s.categories[k].name,unit:s.categories[k].unit},total,processes:shown,
       rest:total-shown.reduce((a,r)=>a+r.amount,0),hidden:Math.max(0,rows.length-limit),
       flows:[...stored,...[...flows].map(([id,amount])=>({id,type:'Flow',name:this.object('Flow',id).name,category:this.object('Flow',id).category||'',amount}))].sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,limit)};
+  }
+  // Shares of the analysis groups of a system. A process belongs to the group it is in, everything else to the group of the process it supplies.
+  // So a group holds the total of its members, minus the totals of the members of other groups directly below them, as in openLCA.
+  groups({result,category}){
+    const s=this.state(result),k=this.category(s,category),n=s.nodes.length,list=(s.groups||[]).filter(g=>g.name?.trim()&&g.processes?.length),of=new Map();
+    for(const g of list)for(const p of g.processes)of.set(p['@id'],g.name);
+    const root=s.nodes[0].process,names=new Set(list.map(g=>g.name));
+    let top=of.get(root)||['Top','Base','Root'].find(x=>!names.has(x))||'_Top_';while(!of.get(root)&&names.has(top))top='_'+top+'_';
+    const member=s.nodes.map(x=>x.process===root?top:of.get(x.process)),free=new Matrix(n,s.columns.map((col,j)=>new Map([...col].filter(([i])=>i===j||!member[i]))));
+    const rows=[...new Set([top,...member.filter(Boolean)])].map(name=>{
+      const need=new Float64Array(n);member.forEach((g,i)=>{if(g===name)need[i]=(1-(s.columns[i].get(i)||0))*s.x[i];});
+      const w=s.matrix.apply(free.solve(need).x);
+      return {name,color:list.find(g=>g.name===name)?.color,amount:w.reduce((a,v,i)=>member[i]?a+v*s.upstream[k][i]:a,0)};
+    });
+    return {total:s.upstream[k][0]*s.demand,unit:s.categories[k].unit,rows};
   }
   // One step of the upstream tree. path holds node numbers from the product down.
   tree({result,category,path=[0]}){

@@ -16,7 +16,7 @@ export function settle(store,engine,batch,objects,limit=200000){
     o.linking='auto';o.processLinks=[];delete o.linksDigest;store.amend(batch,o);
     try{
       const found=engine.links(o['@id']),stored=found.links.length<=limit;
-      Object.assign(o,stored?{linking:'given',...written(found)}:{linksDigest:found.digest});store.amend(batch,o);
+      Object.assign(o,stored?{linking:'given',overrides:undefined,...written(found)}:{linksDigest:found.digest});store.amend(batch,o);
       choices.push({id:o['@id'],links:found.links.length,stored,warnings:found.warnings.filter(w=>['ambiguous-provider','unlinked','provider-gone'].includes(w.code)).slice(0,100)});
     }catch(e){if(!e.statusCode)throw e;choices.push({id:o['@id'],links:0,stored:false,error:e.message,warnings:[]});}
   }

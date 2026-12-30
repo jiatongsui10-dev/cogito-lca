@@ -65,6 +65,7 @@ export class Store{
   all(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').all(type).map(r=>JSON.parse(r.json));}
   each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
   flowType(id){const row=this.q.kind.get(id);return row?JSON.parse(row.extra||'{}').flowType:undefined;}
+  processType(id){const row=this.db.prepare("SELECT extra FROM objects WHERE type='Process' AND id=?").get(id);return row?JSON.parse(row.extra||'{}').processType:undefined;}
   providers(flow){return this.q.providers.all(flow).map(r=>({id:r.id,name:r.name,...JSON.parse(r.extra||'{}')}));}
   // The document behind a source, such as a paper. It stays in the database file.
   attach(id,file){

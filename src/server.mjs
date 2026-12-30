@@ -12,6 +12,7 @@ import {globalScope} from './core/checks.mjs';
 import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,allocationFactors,matchFlows} from './core/manage.mjs';
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
+import {nodes,inputs,suppliers,complete,inspect} from './core/model.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -117,6 +118,12 @@ export async function startServer({dir,port=0}){
       if(!editable.includes(a.type))throw invalid('This object cannot be copied here');
       const o=copyOf(db(),a.type,a.id),batch=store.commit('Copy '+store.need(a.type,a.id).name,'person',[{type:a.type,id:o['@id'],object:o}]);keepLinks(store,engine,batch,[o]);return {id:o['@id'],name:o.name,batch};
     },
+    'model.nodes':a=>{db();return nodes(engine,a.ids);},
+    'model.inputs':a=>{db();return inputs(engine,a.ids);},
+    'model.suppliers':a=>{db();engine.fresh();return suppliers(engine,a.flow,a.system);},
+    'model.complete':a=>{db();return complete(engine,a.object,a.options);},
+    'model.inspect':a=>{db();return inspect(engine,a.id);},
+    groups:a=>{db();return engine.groups(a);},
     'folder.move'(a){const w=folderMoves(db(),a.type,a.from,a.to);return {count:w.length,batch:store.commit('Move folder '+a.from+' to '+(a.to||'/'),'person',w)};},
     'currency.reference'(a){const w=currencyMoves(db(),a.id);return {batch:store.commit('Reference currency '+store.need('Currency',a.id).name,'person',w)};},
     'allocation.options':a=>sharedProperties(db(),a.object),
