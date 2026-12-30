@@ -1,11 +1,12 @@
-import {ui,L,E,call,upload,exportAll,button,field,select,toast,attempt,dialog,ask,save,kinds,two,number,say} from './ui.js';
+import {ui,L,E,call,upload,exportAll,button,field,select,toast,attempt,dialog,ask,save,kinds,two,number,icon,mark} from './ui.js';
+import {enter,glide,still} from './motion.js';
 import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
 
 export const app={state:null,tabs:[],active:null,expanded:new Set(),kind:'ProductSystem',query:''};
 const root=document.querySelector('#app');
-let nav,tabbar,stage,side,assistant=null,navSeq=0,timer;
+let nav,tabbar,stage,side,assistant=null,navSeq=0,timer,shownKind=null;
 
 export async function refresh(){app.state=await call('state');paintHeader();assistant?.paint();await paintNav();}
 export function current(){
@@ -21,8 +22,8 @@ export function open(kind,id,title,options={}){
     tab.rename=t=>{tab.title=t;paintTabs();};
     app.tabs.push(tab);
     tab.load=attempt(async()=>{
-      tab.node.replaceChildren(E('p','empty',L('Loading…','加载中…')));
-      try{await (views[kind]||editor)(tab,options);}catch(e){tab.node.replaceChildren(E('p','empty',e.message));}
+      const wait=setTimeout(()=>{if(!tab.node.childNodes.length)tab.node.append(E('p','thinking',L('Loading…','加载中…')));},150);
+      try{await (views[kind]||editor)(tab,options);}catch(e){tab.node.replaceChildren(E('p','empty',e.message));}finally{clearTimeout(wait);}
     });
     tab.load();
   }
@@ -36,7 +37,8 @@ export async function close(tab){
 export function dropTabs(test=()=>true){app.tabs=app.tabs.filter(t=>!test(t));if(!app.tabs.includes(app.active))app.active=app.tabs.at(-1)||null;paintTabs();}
 // Reopens clean tabs after the model changed somewhere else.
 export function reloadTabs(except){for(const t of app.tabs)if(t!==except&&!t.dirty&&!['calculation'].includes(t.kind))t.load();}
-export function askAssistant(text){side.hidden=false;root.classList.remove('no-side');assistant.ask(text);}
+function showSide(show){root.classList.toggle('no-side',!show);side.inert=!show;root.querySelector('header [aria-pressed]')?.setAttribute('aria-pressed',String(show));}
+export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
   calculation,scenarios,sensitivity:sensitivityView,
@@ -59,21 +61,22 @@ function paintHeader(){
     if(app.tabs.some(t=>t.dirty)&&!await ask(L('Unsaved changes','未保存的修改'),L('Switch the database and lose unsaved changes?','切换数据库并放弃未保存的修改？'),L('Switch','切换')))return;
     await attempt(async()=>{app.state=await call('db.open',{name:v});dropTabs();assistant.reset();await refresh();home();})();
   },{'aria-label':L('Database','数据库')});
-  header.replaceChildren(E('strong','brand','Cogito LCA'),s.database?list:E('span'),
+  const tool=(name,text,run,style='',props={})=>button(mark(name,text),run,style,{title:text,...props});
+  header.replaceChildren(E('strong','brand',E('img',{src:'mark.svg',alt:''}),'Cogito LCA'),s.database?list:E('span'),
     E('span','grow'),
-    s.database&&button(L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),
-    s.database&&button(L('Scenarios','情景'),()=>open('scenarios','',L('Scenarios','情景'))),
-    s.database&&button(L('History','记录'),()=>open('history','',L('History','记录'))),
-    s.database&&button(L('Import / export','导入 / 导出'),transfer),
-    button(L('Settings','设置'),settings),
-    s.database&&button(L('Assistant','助手'),()=>{side.hidden=!side.hidden;root.classList.toggle('no-side',side.hidden);},'',{'aria-pressed':String(!side.hidden)}));
+    s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),
+    s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',L('Scenarios','情景'))),
+    s.database&&tool('history',L('History','记录'),()=>open('history','',L('History','记录'))),
+    s.database&&tool('transfer',L('Import / export','导入 / 导出'),transfer),
+    tool('settings',L('Settings','设置'),settings),
+    s.database&&tool('assistant',L('Assistant','助手'),()=>showSide(side.inert),'',{'aria-pressed':String(!side.inert)}));
 }
 async function paintNav(){
   const seq=++navSeq,s=app.state;
   if(!s.database){nav.replaceChildren();return;}
   const rows=await call('list',{type:app.kind,query:app.query,limit:100000});
   if(seq!==navSeq)return;
-  const tabs=E('div','kinds',Object.entries(kinds).map(([k,t])=>E('button',{type:'button','aria-pressed':String(k===app.kind),onclick:()=>{app.kind=k;paintNav();}},E('span',{},two(t)),E('small',{},(s.counts[k]||0).toLocaleString()))));
+  const tabs=E('div','kinds',Object.entries(kinds).map(([k,t])=>E('button',{type:'button','aria-pressed':String(k===app.kind),onclick:()=>{app.kind=k;paintNav();}},icon(k),E('span',{},two(t)),E('small',{},(s.counts[k]||0).toLocaleString()))));
   const search=nav.querySelector('input')||E('input',{type:'search',oninput:e=>{app.query=e.target.value;clearTimeout(timer);timer=setTimeout(attempt(paintNav),180);}});
   search.placeholder=L('Search','搜索');
   const tree={rows:[],sub:new Map()};
@@ -83,9 +86,11 @@ async function paintNav(){
   function branch(node){
     const out=[];
     for(const [name,sub] of [...node.sub].sort((a,b)=>a[0].localeCompare(b[0]))){
-      const d=E('details',{open:app.expanded.has(sub.path)||(small&&!app.expanded.has('-'+sub.path))},E('summary',{},E('span',{},name),E('small',{},count(sub))));
-      const fill=()=>{if(d.open&&d.childNodes.length===1)d.append(E('div','branch',branch(sub)));};
-      d.ontoggle=()=>{app.expanded[d.open?'add':'delete'](sub.path);app.expanded[d.open?'delete':'add']('-'+sub.path);fill();};fill();out.push(d);
+      const head=E('summary',{},E('span',{},name),E('small',{},count(sub))),d=E('details',{open:app.expanded.has(sub.path)||(small&&!app.expanded.has('-'+sub.path))},head);
+      const fill=()=>{if(d.childNodes.length===1)d.append(E('div','branch',branch(sub)));};
+      d.ontoggle=()=>{app.expanded[d.open?'add':'delete'](sub.path);app.expanded[d.open?'delete':'add']('-'+sub.path);if(d.open)fill();};
+      // Filled before it opens, so the height can move.
+      head.onclick=fill;if(d.open)fill();out.push(d);
     }
     let offset=0;const more=()=>{const part=node.rows.slice(offset,offset+200);offset+=200;return part.map(item);};
     out.push(...more());
@@ -93,32 +98,46 @@ async function paintNav(){
     return out;
   }
   const item=r=>E('button',{type:'button',class:'item',title:r.name+'\n'+r.id,'aria-current':String(app.active?.id===r.id),'data-id':r.id,onclick:()=>open(app.kind,r.id,r.name)},E('span',{},r.name),E('small',{},app.kind==='Parameter'?number(r.value):r.location||r.unit||''));
-  const add=app.kind==='ImpactMethod'?null:button('+ '+L('New','新建'),()=>fresh(app.kind),'small');
+  const add=app.kind==='ImpactMethod'?null:button(mark('plus',L('New','新建')),()=>fresh(app.kind),'small');
   const box=E('div','tree',branch(tree),!rows.length&&E('p','empty',app.query?L('Nothing found','没有找到'):L('Nothing here yet','暂无内容')));
   const top=nav.querySelector('.tree')?.scrollTop||0,focus=document.activeElement===search;
-  nav.replaceChildren(tabs,E('div','nav-tools',search,add),box);box.scrollTop=top;if(focus)search.focus();
+  nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),add),box);box.scrollTop=top;if(focus)search.focus();
+  glide(nav,tabs.querySelector('[aria-pressed=true]'));if(shownKind!==app.kind)enter(box,{y:4,duration:160});shownKind=app.kind;
 }
 function paintTabs(){
   tabbar.replaceChildren(...app.tabs.map(t=>E('div',{class:'tab','aria-selected':String(t===app.active)},E('button',{type:'button',title:t.title,onclick:()=>{app.active=t;paintTabs();}},(t.dirty?'● ':'')+t.title),E('button',{type:'button',class:'x','aria-label':L('Close','关闭')+' '+t.title,onclick:()=>close(t)},'×'))));
   tabbar.hidden=!app.tabs.length;
-  if(app.active){if(stage.firstChild!==app.active.node||stage.childNodes.length>1)stage.replaceChildren(app.active.node);}else home();
+  const chosen=tabbar.querySelector('[aria-selected=true]');chosen?.scrollIntoView({block:'nearest',inline:'nearest'});glide(tabbar,chosen);
+  if(app.active&&!app.active.seen){app.active.seen=true;enter(chosen,{y:8,duration:180});}
+  if(!app.active)home();
+  else if(stage.firstChild!==app.active.node||stage.childNodes.length>1){
+    const left=app.tabs.find(t=>t.node===stage.firstChild);if(left)left.scroll=stage.scrollTop;
+    stage.replaceChildren(app.active.node);stage.scrollTop=app.active.scroll||0;enter(app.active.node,{y:5,duration:180});
+  }
   for(const b of nav.querySelectorAll('.item'))b.setAttribute('aria-current',String(b.dataset.id===app.active?.id));
 }
 function home(){
   if(app.active)return;
   const s=app.state;
   if(!s?.database){
-    stage.replaceChildren(E('div','welcome',E('h1',{},L('Start with a database','从数据库开始')),
+    stage.replaceChildren(E('div','welcome',E('img',{src:'mark.svg',alt:'',class:'logo'}),E('h1',{},L('Start with a database','从数据库开始')),
       E('p',{},L('Open the demo to see a complete battery recycling model, or start empty and import your own data.','打开示例可查看完整的电池回收模型，也可新建空库再导入自己的数据。')),
       E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();}),'primary'),button(L('New empty database','新建空数据库'),create)),
-      s.databases.length?E('div','row',s.databases.map(n=>button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();})))):null));
-    return;
+      s.databases.length?[E('h3',{},L('Your databases','已有数据库')),E('div','recent',s.databases.map(n=>E('div',{},button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();}),'link'))))]:null));
+    enter(stage.firstChild,{y:8,duration:260});return;
   }
   const c=s.counts;
+  const systems=E('div',{});
+  const first=!stage.querySelector('.stats');
   stage.replaceChildren(E('div','welcome',E('h1',{},s.database),
     s.demo&&E('p','note',L('Demo data. Apart from the GWP100 factors, the numbers are invented.','示例数据。除 GWP100 因子外，数值均为虚构。')),
-    E('div','stats',Object.entries(kinds).map(([k,t])=>E('button',{type:'button',onclick:()=>{app.kind=k;paintNav();}},E('strong',{},(c[k]||0).toLocaleString()),E('span',{},two(t))))),
-    E('div','row',button(L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),button(L('New process','新建过程'),()=>fresh('Process')),button(L('Import data','导入数据'),transfer))));
+    E('div','stats',Object.entries(kinds).map(([k,t])=>E('button',{type:'button',onclick:()=>{app.kind=k;paintNav();}},icon(k),E('strong',{},(c[k]||0).toLocaleString()),E('span',{},two(t))))),
+    E('div','row',button(mark('calculate',L('Calculate','计算')),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),button(mark('plus',L('New process','新建过程')),()=>fresh('Process')),button(mark('transfer',L('Import data','导入数据')),transfer)),systems));
+  if(first)enter(stage.firstChild,{y:8,duration:260});
+  attempt(async()=>{
+    const rows=await call('list',{type:'ProductSystem',limit:6});if(!rows.length)return;
+    systems.replaceChildren(E('h3',{},two(kinds.ProductSystem)),E('div','recent',rows.map(r=>E('div',{},button(r.name,()=>open('ProductSystem',r.id,r.name),'link'),button(L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now(),target:{type:'ProductSystem',id:r.id,name:r.name}}),'small')))));
+  })();
 }
 export function fresh(kind){open(kind,'',{Flow:L('New flow','新建流'),Process:L('New process','新建过程'),ProductSystem:L('New product system','新建产品系统'),Parameter:L('New parameter','新建参数')}[kind],{create:true,key:Date.now()});}
 function create(){
@@ -170,12 +189,16 @@ async function settings(){
     }),'primary')]);
   attempt(async()=>{const list=await call('ai.engines',{refresh:true});engines.replaceChildren(...list.map(e=>E('p',{},(e.found?'✓ ':'– ')+e.name+' '+(e.found?e.version:L('not found','未找到')))));})();
 }
-function applyTheme(){const t=app.state.theme;document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.lang=ui.language==='zh'?'zh-CN':'en';}
+function applyTheme(){
+  const t=app.state.theme,next=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'),root=document.documentElement;
+  const set=()=>{root.dataset.theme=next;root.lang=ui.language==='zh'?'zh-CN':'en';};
+  if(root.dataset.theme&&root.dataset.theme!==next&&!still()&&document.startViewTransition)document.startViewTransition(set);else set();
+}
 matchMedia('(prefers-color-scheme: dark)').onchange=applyTheme;
 addEventListener('beforeunload',e=>{if(app.tabs.some(t=>t.dirty))e.preventDefault();});
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!document.querySelector('dialog[open]'))app.active?.save?.();}});
 
-nav=E('nav',{});tabbar=E('div','tabs');stage=E('div','stage');side=E('aside',{});
+nav=E('nav',{});tabbar=E('div',{class:'tabs',hidden:true});stage=E('div','stage');side=E('aside',{});
 root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);
 assistant=assistantPanel(side);
 try{

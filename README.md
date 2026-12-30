@@ -24,7 +24,7 @@ Databases are single SQLite files in the app's data folder (`COGITO_LCA_DATA` ov
 
 ## Layout
 
-`src/core` database, formulas, solver, engine, proposals · `src/bridge` openLCA IPC · `src/ai` assistant and its tools · `web` interface · `desktop` Electron window
+`src/core` database, formulas, solver, engine, proposals · `src/bridge` openLCA IPC · `src/ai` assistant and its tools · `web` interface (`motion.js` holds all animation; it follows the system setting for reduced motion) · `desktop` Electron window
 
 ## Tests
 

@@ -1,4 +1,5 @@
-import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,two,say,csv,save} from './ui.js';
+import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,two,say,csv,save,mark as labelled} from './ui.js';
+import {flash} from './motion.js';
 import {open,close,refresh,reloadTabs,dropTabs,askAssistant} from './app.js';
 
 const plain=(type,o)=>({'@type':type,'@id':o.id||o['@id'],name:o.name});
@@ -134,15 +135,15 @@ function processFields(page,o,touch,{flows,review},tab){
     const e={internalId:o.lastInternalId,isInput:side==='in',amount:1,flow:{...plain('Flow',r),flowType:r.flowType}};
     if(side==='credit'){e.isAvoidedProduct=true;e.isInput=r.flowType==='PRODUCT_FLOW';}
     if(!o.exchanges.some(x=>x.isQuantitativeReference)&&supply(e))e.isQuantitativeReference=true;
-    o.exchanges.push(e);mark();paint();box.querySelector('[data-value="'+e.internalId+'"]')?.parentElement.querySelector('input').select();
+    o.exchanges.push(e);mark();paint();const added=box.querySelector('[data-value="'+e.internalId+'"]')?.closest('tr');if(added){added.scrollIntoView({block:'nearest'});added.querySelector('.amount input').select();flash(added);}
   },{filter:r=>side!=='credit'||r.flowType!=='ELEMENTARY_FLOW'});
   function group(title,list,buttons){
-    return E('section',{},E('div','group-head',E('h3',{},title+' '+list.length),buttons),list.length?E('table','grid',E('thead',{},E('tr',{},['',L('Flow','流'),L('Amount','数量'),L('Unit','单位'),L('Provider','供应过程'),L('Source or note','来源或备注'),''].map(t=>E('th',{},t)))),E('tbody',{},list.map(row))):null);
+    return E('section',{},E('div','group-head',E('h3',{},title,E('small',{},list.length)),buttons),list.length?E('table','grid',E('thead',{},E('tr',{},['',L('Flow','流'),L('Amount','数量'),L('Unit','单位'),L('Provider','供应过程'),L('Source or note','来源或备注'),''].map(t=>E('th',{},t)))),E('tbody',{},list.map(row))):null);
   }
   const sorted=list=>list.slice().sort((a,b)=>!!b.isQuantitativeReference-!!a.isQuantitativeReference);
   function paint(){
-    box.replaceChildren(group(L('Inputs','输入'),sorted(o.exchanges.filter(e=>e.isInput&&!isCredit(e))),button('+ '+L('Input','输入'),()=>add('in'),'small')),
-      group(L('Outputs and credits','输出与抵扣'),sorted(o.exchanges.filter(e=>!e.isInput||isCredit(e))),E('span','row',button('+ '+L('Output','输出'),()=>add('out'),'small'),button('+ '+L('Credit','抵扣'),()=>add('credit'),'small'))));
+    box.replaceChildren(group(L('Inputs','输入'),sorted(o.exchanges.filter(e=>e.isInput&&!isCredit(e))),button(labelled('plus',L('Input','输入')),()=>add('in'),'small')),
+      group(L('Outputs and credits','输出与抵扣'),sorted(o.exchanges.filter(e=>!e.isInput||isCredit(e))),E('span','row',button(labelled('plus',L('Output','输出')),()=>add('out'),'small'),button(labelled('plus',L('Credit','抵扣')),()=>add('credit'),'small'))));
     paintAllocation();
   }
   const allocation=E('div',{});
@@ -157,7 +158,7 @@ function processFields(page,o,touch,{flows,review},tab){
   }
   const params=E('div',{});
   function paintParams(){
-    params.replaceChildren(E('div','group-head',E('h3',{},L('Parameters','参数')+' '+o.parameters.length),button('+ '+L('Parameter','参数'),()=>{o.parameters.push({'@type':'Parameter','@id':crypto.randomUUID(),name:'p'+(o.parameters.length+1),value:1,isInputParameter:true,parameterScope:'PROCESS_SCOPE',version:'01.00.000'});mark();paintParams();},'small')),
+    params.replaceChildren(E('div','group-head',E('h3',{},L('Parameters','参数'),E('small',{},o.parameters.length)),button(labelled('plus',L('Parameter','参数')),()=>{o.parameters.push({'@type':'Parameter','@id':crypto.randomUUID(),name:'p'+(o.parameters.length+1),value:1,isInputParameter:true,parameterScope:'PROCESS_SCOPE',version:'01.00.000'});mark();paintParams();},'small')),
       o.parameters.length?E('table','grid',E('thead',{},E('tr',{},[L('Name','名称'),L('Value or formula','数值或公式'),L('Description','说明'),''].map(t=>E('th',{},t)))),E('tbody',{},o.parameters.map(p=>E('tr',{},
         E('td',{},E('input',{value:p.name,oninput:e=>{p.name=e.target.value.trim();mark();}})),
         E('td',{},E('input',{value:p.isInputParameter===false?p.formula:String(p.value),oninput:e=>{const v=e.target.value.trim(),n=Number(v);if(v&&Number.isFinite(n)){p.value=n;p.isInputParameter=true;delete p.formula;}else{p.formula=v;p.isInputParameter=false;}mark();}})),

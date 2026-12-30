@@ -1,3 +1,4 @@
+import {enter,leave,still} from './motion.js';
 const key=document.querySelector('meta[name=key]').content;
 history.replaceState(null,'','/?key='+key);
 export const ui={language:(navigator.language||'').startsWith('zh')?'zh':'en'};
@@ -56,6 +57,31 @@ export function E(tag,props={},...children){
   el.append(...children.flat().filter(c=>c!==undefined&&c!==null&&c!==false));
   return el;
 }
+const shapes={
+  calculate:'M4 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM5.5 5h5M5.5 8.2h.01M8 8.2h.01M10.5 8.2h.01M5.5 11h.01M8 11h.01M10.5 11h.01',
+  scenarios:'M3 13.5V8M8 13.5v-11M13 13.5V6',
+  history:'M2.6 6.3A5.6 5.6 0 1 1 2.4 9M2.3 2.8v3.5h3.5M8 5v3.2l2.1 1.3',
+  transfer:'M5 13V3.5M2.5 6 5 3.5 7.5 6M11 3v9.5M8.5 10l2.5 2.5 2.5-2.5',
+  settings:'M2 5h5.5M11.5 5H14M2 11h2.5M8.5 11H14M11.5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM8.5 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+  assistant:'M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+  ProductSystem:'M2 3h4v3H2zM10 3h4v3h-4zM10 10h4v3h-4zM6 4.5h4M12 6v4',
+  Process:'M4.5 4h6v8h-6zM1.5 8h3M10.5 8h4M12.7 6.2 14.5 8l-1.8 1.8',
+  Flow:'M8 2s4.5 4.6 4.5 7.5a4.5 4.5 0 0 1-9 0C3.5 6.6 8 2 8 2z',
+  ImpactMethod:'M2.5 12a5.8 5.8 0 1 1 11 0M8 11l2.3-3.8',
+  Parameter:'M1.5 8.5h2.7l2-5 3.3 9 2-4h3',
+  search:'M11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10 10l3.5 3.5',
+  plus:'M8 3.5v9M3.5 8h9',
+  save:'M4 2.5h8v11L8 10.5l-4 3z',
+  download:'M8 2.5V10M5 7.2 8 10l3-2.8M3 13.5h10',
+  compare:'M3 5h10M10.3 2.5 12.9 5l-2.6 2.5M13 11H3M5.7 8.5 3.1 11l2.6 2.5',
+  chevron:'m6.5 4.5 3.5 3.5-3.5 3.5',
+  send:'M8 13V3.2M4 7.2l4-4 4 4',
+  check:'m3.5 8.5 3 3 6-7',
+  text:'M3 4h10M3 8h10M3 12h6'
+};
+export const svg=(tag,attributes={},...children)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attributes))e.setAttribute(k,v);e.append(...children);return e;};
+export const icon=name=>svg('svg',{viewBox:'0 0 16 16',class:'glyph','aria-hidden':'true'},svg('path',{d:shapes[name]}));
+export const mark=(name,text)=>[icon(name),E('span',{},text)];
 export const fill=(el,...c)=>{el.replaceChildren(...c.flat().filter(x=>x!==undefined&&x!==null&&x!==false));return el;};
 export const button=(label,onclick,style='',props={})=>E('button',{type:'button',class:'btn '+style,onclick,...props},label);
 export const field=(label,control,hint)=>E('label','field',E('span',{},label),control,hint&&E('small',{},hint));
@@ -70,12 +96,14 @@ export const percent=v=>Number.isFinite(v)?(v*100).toFixed(Math.abs(v)<.0995?1:0
 export function toast(text,action){
   document.querySelector('.toast')?.remove();
   const t=E('div',{class:'toast',role:'status'},E('span',{},text),action&&button(action.label,()=>{t.remove();action.run();},'small'));
-  (document.querySelector('dialog[open]')||document.body).append(t);setTimeout(()=>t.remove(),action?9000:4500);
+  (document.querySelector('dialog[open]')||document.body).append(t);enter(t,{y:14,duration:240});
+  let timer;const arm=()=>{timer=setTimeout(()=>leave(t,10),action?9000:4500);};
+  t.onmouseenter=()=>clearTimeout(timer);t.onmouseleave=arm;arm();
 }
 export const attempt=fn=>async(...a)=>{try{return await fn(...a);}catch(e){toast(e.message);}};
 export function dialog(title,content,actions=[]){
   const d=E('dialog',{},E('header',{},E('h2',{},title),button('×',()=>d.close(),'icon',{'aria-label':L('Close','关闭')})),E('div','body',content),actions.length&&E('footer',{},actions));
-  d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;
+  d.onclose=()=>setTimeout(()=>d.remove(),still()?0:200);document.body.append(d);d.showModal();return d;
 }
 export const ask=(title,text,yes)=>new Promise(resolve=>{
   const d=dialog(title,E('p',{},text),[button(L('Cancel','取消'),()=>d.close()),button(yes,()=>{resolve(true);d.close();},'primary')]);

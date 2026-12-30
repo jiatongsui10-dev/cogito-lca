@@ -10,7 +10,8 @@ writeFileSync(path.join(dir,'settings.json'),JSON.stringify({claudePath:fileURLT
 const app=await startServer({dir}),browser=await chromium.launch(),page=await browser.newPage({viewport:{width:1500,height:940},deviceScaleFactor:2,locale:'en-US',acceptDownloads:true});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
 page.setDefaultTimeout(8000);
-const shot=n=>page.screenshot({path:path.join(out,n+'.png')}),b=(n,o={})=>page.getByRole('button',{name:n,...o});
+const settled=()=>page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+const shot=async n=>{await settled();await page.screenshot({path:path.join(out,n+'.png')});},b=(n,o={})=>page.getByRole('button',{name:n,...o});
 const active='.stage>.page';
 try{
   assert.equal((await fetch(app.url.split('?')[0])).status,403);
@@ -29,6 +30,9 @@ try{
   await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await b('Sensitivity and uncertainty').click();await page.locator('.tornado tbody tr').first().waitFor();
   await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
   await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await b(/Hydrometallurgical/).first().click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
+  assert.equal(await page.locator('.tab[aria-selected=true]').getByText('●').count(),0,'opening a process must not change it');
+  await b('Input',{exact:true}).click();await page.locator('dialog .pick').first().waitFor();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
+  await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'hidden'});await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'visible'});
   const heat=page.locator('.exchanges tr',{hasText:'Heat, natural gas'}).getByLabel('Amount or formula');
   await heat.fill('2 * power_use');await page.getByText('= 3.8').waitFor();await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved').waitFor();
   await page.locator('#app>header').getByRole('button',{name:'History'}).click();await b('Undo').last().click();await page.getByRole('cell',{name:'Undone'}).waitFor();
@@ -40,6 +44,10 @@ try{
   await page.locator('dialog').waitFor({state:'detached'});await page.locator('.kinds').getByText('过程').waitFor();await page.waitForTimeout(400);await shot('10-chinese-dark');
   await b('导入 / 导出').click();const d=page.waitForEvent('download');await b('导出当前数据库').click();await (await d).saveAs(path.join(out,'export.zip'));
   await page.locator('dialog input[type=file]').setInputFiles(path.join(out,'export.zip'));await b('导入',{exact:true}).click();await page.getByText(/新增 0，更新 0/).waitFor();
+  // With reduced motion nothing may move, and every view still has to work.
+  await page.emulateMedia({reducedMotion:'reduce'});await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
+  await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await page.locator('.segments button').nth(3).click();await page.locator('.bar-row').first().waitFor();
+  assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
   assert.deepEqual(errors,[]);console.log('UI workflow passed');
 }catch(e){await shot('failure');console.error(e.message,errors);process.exitCode=1;}
 await browser.close();app.close();

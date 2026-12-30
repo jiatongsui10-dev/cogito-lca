@@ -1,7 +1,7 @@
 {
   "name": "cogito-lca",
   "productName": "Cogito LCA",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Standalone life cycle assessment workbench with an AI assistant",
   "type": "module",
@@ -35,14 +35,17 @@
       "web/**",
       "desktop/**",
       "LICENSE",
-      "!node_modules/.cache/**", "!**/*.{map,md,ts}"
+      "!node_modules/.cache/**",
+      "!**/*.{map,md,ts}"
     ],
     "win": {
       "target": "nsis",
       "icon": "desktop/Cogito.ico",
       "artifactName": "Cogito-LCA-${version}-${arch}-setup.${ext}"
     },
-    "toolsets": { "winCodeSign": "1.1.0" },
+    "toolsets": {
+      "winCodeSign": "1.1.0"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
