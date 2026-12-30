@@ -17,9 +17,9 @@ export function open(kind,id,title,options={}){
   const key=kind+'|'+(id||'')+(options.key||'');
   let tab=app.tabs.find(t=>t.key===key);
   if(!tab){
-    tab={key,kind,id,title,node:E('section','page'),dirty:false};
+    tab={key,kind,id,name:title,get title(){return typeof this.name==='function'?this.name():this.name;},node:E('section','page'),dirty:false};
     tab.changed=(dirty=true)=>{if(tab.dirty!==dirty){tab.dirty=dirty;paintTabs();}};
-    tab.rename=t=>{tab.title=t;paintTabs();};
+    tab.rename=t=>{tab.name=t;paintTabs();};
     app.tabs.push(tab);
     tab.load=attempt(async()=>{
       const wait=setTimeout(()=>{if(!tab.node.childNodes.length)tab.node.append(E('p','thinking',L('Loading…','加载中…')));},150);
@@ -38,6 +38,12 @@ export function dropTabs(test=()=>true){app.tabs=app.tabs.filter(t=>!test(t));if
 // Reopens clean tabs after the model changed somewhere else.
 export function reloadTabs(except){for(const t of app.tabs)if(t!==except&&!t.dirty&&!['calculation'].includes(t.kind))t.load();}
 function showSide(show){root.classList.toggle('no-side',!show);side.inert=!show;root.querySelector('header [aria-pressed]')?.setAttribute('aria-pressed',String(show));}
+// Shows every open tab in the new language. Views redraw what they hold (tab.kept): nothing is calculated again and no edit is lost.
+async function relabelTabs(){
+  const top=stage.scrollTop;paintTabs();
+  await Promise.all(app.tabs.map(async t=>{t.relabel=true;try{await t.load();}finally{t.relabel=false;}}));
+  stage.scrollTop=top;
+}
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
@@ -64,9 +70,9 @@ function paintHeader(){
   const tool=(name,text,run,style='',props={})=>button(mark(name,text),run,style,{title:text,...props});
   header.replaceChildren(E('strong','brand',E('img',{src:'mark.svg',alt:''}),'Cogito LCA'),s.database?list:E('span'),
     E('span','grow'),
-    s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),
-    s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',L('Scenarios','情景'))),
-    s.database&&tool('history',L('History','记录'),()=>open('history','',L('History','记录'))),
+    s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),
+    s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',()=>L('Scenarios','情景'))),
+    s.database&&tool('history',L('History','记录'),()=>open('history','',()=>L('History','记录'))),
     s.database&&tool('transfer',L('Import / export','导入 / 导出'),transfer),
     tool('settings',L('Settings','设置'),settings),
     s.database&&tool('assistant',L('Assistant','助手'),()=>showSide(side.inert),'',{'aria-pressed':String(!side.inert)}));
@@ -132,14 +138,15 @@ function home(){
   stage.replaceChildren(E('div','welcome',E('h1',{},s.database),
     s.demo&&E('p','note',L('Demo data. Apart from the GWP100 factors, the numbers are invented.','示例数据。除 GWP100 因子外，数值均为虚构。')),
     E('div','stats',Object.entries(kinds).map(([k,t])=>E('button',{type:'button',onclick:()=>{app.kind=k;paintNav();}},icon(k),E('strong',{},(c[k]||0).toLocaleString()),E('span',{},two(t))))),
-    E('div','row',button(mark('calculate',L('Calculate','计算')),()=>open('calculation','',L('Calculation','计算'),{key:Date.now()}),'primary'),button(mark('plus',L('New process','新建过程')),()=>fresh('Process')),button(mark('transfer',L('Import data','导入数据')),transfer)),systems));
+    E('div','row',button(mark('calculate',L('Calculate','计算')),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),button(mark('plus',L('New process','新建过程')),()=>fresh('Process')),button(mark('transfer',L('Import data','导入数据')),transfer)),systems));
   if(first)enter(stage.firstChild,{y:8,duration:260});
   attempt(async()=>{
     const rows=await call('list',{type:'ProductSystem',limit:6});if(!rows.length)return;
-    systems.replaceChildren(E('h3',{},two(kinds.ProductSystem)),E('div','recent',rows.map(r=>E('div',{},button(r.name,()=>open('ProductSystem',r.id,r.name),'link'),button(L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now(),target:{type:'ProductSystem',id:r.id,name:r.name}}),'small')))));
+    systems.replaceChildren(E('h3',{},two(kinds.ProductSystem)),E('div','recent',rows.map(r=>E('div',{},button(r.name,()=>open('ProductSystem',r.id,r.name),'link'),button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:'ProductSystem',id:r.id,name:r.name}}),'small')))));
   })();
 }
-export function fresh(kind){open(kind,'',{Flow:L('New flow','新建流'),Process:L('New process','新建过程'),ProductSystem:L('New product system','新建产品系统'),Parameter:L('New parameter','新建参数')}[kind],{create:true,key:Date.now()});}
+const freshNames={Flow:['New flow','新建流'],Process:['New process','新建过程'],ProductSystem:['New product system','新建产品系统'],Parameter:['New parameter','新建参数']};
+export function fresh(kind){open(kind,'',()=>L(...freshNames[kind]),{create:true,key:Date.now()});}
 function create(){
   const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['demo',L('Demo battery recycling','示例 电池回收')]]);
   const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content)],[button(L('Create','创建'),attempt(async()=>{
@@ -185,7 +192,7 @@ async function settings(){
       await call('settings',{language:lang.value,theme:theme.value,claudePath:inputs.claude.path.value.trim(),codexPath:inputs.codex.path.value.trim(),model:{claude:inputs.claude.model.value.trim(),codex:inputs.codex.model.value.trim()}});
       if(s.database&&allow.checked!==s.aiAllowed)await call('db.allowAi',{allow:allow.checked});
       const relabel=lang.value!==ui.language;ui.language=lang.value;d.close();await refresh();applyTheme();assistant.engines(true);
-      if(relabel){reloadTabs();assistant.paint();home();}
+      if(relabel){assistant.relabel();home();await relabelTabs();}
     }),'primary')]);
   attempt(async()=>{const list=await call('ai.engines',{refresh:true});engines.replaceChildren(...list.map(e=>E('p',{},(e.found?'✓ ':'– ')+e.name+' '+(e.found?e.version:L('not found','未找到')))));})();
 }

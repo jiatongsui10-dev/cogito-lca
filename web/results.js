@@ -34,17 +34,21 @@ export async function calculation(tab,{target}={}){
     out.inert=true;out.classList.toggle('had',!!out.querySelector('.impacts'));out.classList.add('busy');line.classList.add('on');line.setAttribute('role','progressbar');line.setAttribute('aria-label',L('Calculating…','计算中…'));
     try{
       const r=await call('calculate',a);
-      tab.rename(L('Result: ','结果：')+r.target.name);tab.describe=()=>({result_id:r.id,target:r.target,method:r.method,category_id:category,impacts:r.impacts.slice(0,30)});
-      let category=r.impacts.some(i=>i.id===category0)?category0:r.impacts[0].id;show(r,a,()=>category,c=>{category=category0=c;});
-    }catch(e){out.replaceChildren(E('p','finding error',e.message));}finally{busy=run.disabled=out.inert=false;out.classList.remove('busy');line.classList.remove('on');line.removeAttribute('role');}
+      tab.kept={r,a};tab.rename(()=>L('Result: ','结果：')+r.target.name);await tab.present();
+    }catch(e){tab.kept=null;out.replaceChildren(E('p','finding error',e.message));}finally{busy=run.disabled=out.inert=false;out.classList.remove('busy');line.classList.remove('on');line.removeAttribute('role');}
   });
-  let category0='';
-  if(setup.target)go();
+  // The page may be drawn again in another language while a calculation runs, so the newest page shows the result.
+  tab.present=()=>{
+    const {r,a}=tab.kept;let category=r.impacts.some(i=>i.id===setup.category)?setup.category:r.impacts[0].id;
+    tab.describe=()=>({result_id:r.id,target:r.target,method:r.method,category_id:category,impacts:r.impacts.slice(0,30)});
+    return show(r,a,()=>category,c=>{category=setup.category=c;});
+  };
+  if(tab.relabel&&tab.kept)await tab.present();else if(setup.target)go();
   function show(r,a,category,choose){
     const again=!!out.querySelector('.impacts'),impacts=E('div',{}),detail=out.querySelector('.detail-view')||E('div','detail-view');let view=setup.view||'processes';
     const name=()=>r.impacts.find(i=>i.id===category());
     const keep=()=>{
-      const n=E('input',{value:r.target.name,maxLength:200}),d=dialog(L('Save as scenario','保存为情景'),field(L('Name','名称'),n),[button(L('Save','保存'),attempt(async()=>{await call('scenario.save',{name:n.value,setup:a});d.close();toast(L('Scenario saved','情景已保存'),{label:L('Compare','比较'),run:()=>open('scenarios','',L('Scenarios','情景')).load()});}),'primary')]);n.select();
+      const n=E('input',{value:r.target.name,maxLength:200}),d=dialog(L('Save as scenario','保存为情景'),field(L('Name','名称'),n),[button(L('Save','保存'),attempt(async()=>{await call('scenario.save',{name:n.value,setup:a});d.close();toast(L('Scenario saved','情景已保存'),{label:L('Compare','比较'),run:()=>open('scenarios','',()=>L('Scenarios','情景')).load()});}),'primary')]);n.select();
     };
     const compare=()=>{
       const port=E('input',{type:'number',value:8080,min:1024,max:65535}),box=E('div',{}),go=button(L('Compare','比较'),attempt(async()=>{
@@ -58,7 +62,7 @@ export async function calculation(tab,{target}={}){
     };
     out.replaceChildren(
       E('div','result-head',E('p',{},E('strong',{},number(r.amount)+' '+r.unit+' '+r.product),E('br'),E('small',{},[r.method.name,L(r.check.processes+' processes',r.check.processes+' 个过程'),r.check.ms+' ms'].join(' · '))),E('div','actions',
-        button(mark('save',L('Save as scenario','保存为情景')),keep),button(mark('Parameter',L('Sensitivity and uncertainty','敏感性与不确定性')),()=>{const t=open('sensitivity','',L('Sensitivity: ','敏感性：')+r.target.name,{key:JSON.stringify(a),setup:a,name:r.target.name,category:category(),impacts:r.impacts});return t;}),
+        button(mark('save',L('Save as scenario','保存为情景')),keep),button(mark('Parameter',L('Sensitivity and uncertainty','敏感性与不确定性')),()=>{const t=open('sensitivity','',()=>L('Sensitivity: ','敏感性：')+r.target.name,{key:JSON.stringify(a),setup:a,name:r.target.name,category:category(),impacts:r.impacts});return t;}),
         a.target.type==='ProductSystem'&&button(mark('compare',L('Compare with openLCA','与 openLCA 核对')),compare),
         button(mark('download',L('Export CSV','导出 CSV')),()=>save(r.target.name+'.csv',csv([[r.target.name,r.amount,r.unit,r.method.name,r.allocation,r.at],[],['Impact category','Amount','Unit'],...r.impacts.map(i=>[i.name,i.amount,i.unit]),[],['Direction','Flow','Category','Amount','Unit','Has factor'],...r.inventory.map(f=>[f.input?'input':'output',f.name,f.category,f.amount,f.unit,f.characterized?'yes':'no'])]))),
         button(mark('assistant',L('Explain','解释结果')),()=>askAssistant(L('Explain this result. What drives ','解释这个结果：')+name().name+L(', which assumptions matter most, and what should I check before I use it?',' 主要由什么决定，哪些假设影响最大，使用前应核实什么？'))))),
@@ -83,7 +87,7 @@ export async function calculation(tab,{target}={}){
       morph(detail,()=>detail.replaceChildren(E('div','detail-head',E('h2',{},view==='inventory'?L('Inventory','清单'):name().name),view!=='inventory'&&E('span','headline',number(name().amount),E('small',{},name().unit))||''),tabs,body));
       glide(detail,tabs.querySelector('[aria-pressed=true]'));if(!same)enter(body,{y:6,duration:200});
     });
-    paintImpacts();paintDetail();
+    paintImpacts();return paintDetail();
   }
 }
 function bars(rows,total,unit,rest=0){
@@ -148,9 +152,12 @@ export async function scenarios(tab){
   page.replaceChildren(E('h1',{},L('Scenarios','情景')));
   if(!all.length){page.append(E('p','empty',L('Save a calculation as a scenario to compare it here.','将计算保存为情景后可在此比较。')));return;}
   const methods=new Map(all.map(s=>[s.method.id,s.method.name]));
-  const paint=method=>{
-    const list=all.filter(s=>s.method.id===method),cats=list[0].impacts;let base=list[0];
+  const kept=tab.kept=tab.relabel&&tab.kept||{};
+  const paint=(method,shown)=>{
+    kept.method=method;
+    const list=all.filter(s=>s.method.id===method),cats=list[0].impacts;let base=list.find(s=>s.id===kept.base)||list[0];
     const box=E('div',{}),draw=category=>{
+      kept.category=category;
       const amount=s=>s.impacts.find(i=>i.id===category)?.amount,b=amount(base),mixed=new Set(list.map(s=>s.amount+'|'+s.unit+'|'+s.product)).size>1,mixedAllocation=new Set(list.map(s=>s.allocation)).size>1;
       morph(box,()=>fill(box,field(L('Impact category','影响类别'),select(cats.map(c=>[c.id,c.name]),category,e=>draw(e.target.value))),
         mixed&&E('p','finding warning',L('These scenarios have different products or amounts. Compare them only if the functional unit is the same.','这些情景的产品或数量不同，只有功能单位一致时才能比较。')),
@@ -162,24 +169,27 @@ export async function scenarios(tab){
     function bars2(list,amount,unit,b){
       const top=Math.max(...list.map(s=>Math.abs(amount(s)||0)))||1,low=Math.min(0,...list.map(s=>amount(s)||0)),high=Math.max(0,...list.map(s=>amount(s)||0)),span=high-low||top;
       return E('table','scenario-table',E('thead',{},E('tr',{},[L('Baseline','基准'),L('Scenario','情景'),'',L('Result','结果'),L('Change','变化'),L('Settings','设置'),''].map(t=>E('th',{},t)))),E('tbody',{},list.map(s=>{const v=amount(s);return E('tr',{'data-row':s.id},
-        E('td',{},E('input',{type:'radio',name:'base',checked:s===base,'aria-label':L('Baseline','基准')+' '+s.name,onchange:()=>{base=s;draw(cats.find(c=>c.name===box.querySelector('select').selectedOptions[0].text).id);}})),
+        E('td',{},E('input',{type:'radio',name:'base',checked:s===base,'aria-label':L('Baseline','基准')+' '+s.name,onchange:()=>{base=s;kept.base=s.id;draw(cats.find(c=>c.name===box.querySelector('select').selectedOptions[0].text).id);}})),
         E('td',{},E('strong',{},s.name),E('small',{},new Date(s.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))),E('td','bar-cell',E('span','bar',E('i',{class:'zero',style:'left:'+(-low/span*100)+'%'}),E('i',{class:'fill'+(v<0?' negative':''),style:'left:'+((Math.min(0,v)-low)/span*100)+'%;width:'+Math.max(.3,Math.abs(v)/span*100)+'%'}))),
         E('td','num',number(v)+' '+unit),E('td','num',s===base?'—':b?signed((v-b)/Math.abs(b)):'—'),E('td',{},E('small',{},[number(s.amount)+' '+s.unit,two(allocations.find(a=>a[0]===s.allocation)?.[1]),...Object.entries(s.parameters).map(([k,v])=>k.split('::').at(-1)+' = '+v)].join(' · '))),
         E('td',{},button('×',attempt(async()=>{await call('scenario.remove',{id:s.id});tab.load();}),'icon',{'aria-label':L('Remove ','移除 ')+s.name})));})));
     }
     fill(page,E('div','result-head',E('h1',{},L('Scenarios','情景')),button(L('Export CSV','导出 CSV'),()=>save('scenarios.csv',csv([['Scenario','Date','Product','Amount','Unit','Allocation','Parameters',...cats.map(c=>c.name+' ('+c.unit+')')],...list.map(s=>[s.name,s.at,s.product,s.amount,s.unit,s.allocation,Object.entries(s.parameters).map(([k,v])=>k.split('::').at(-1)+'='+v).join('; '),...cats.map(c=>s.impacts.find(i=>i.id===c.id)?.amount??'')])])))),
       methods.size>1&&field(L('Impact method','评价方法'),select([...methods],method,e=>paint(e.target.value))),box);
-    draw(cats[0].id);
+    draw(cats.some(c=>c.id===shown)?shown:cats[0].id);
   };
-  paint(all.at(-1).method.id);
+  paint(kept.method||all.at(-1).method.id,kept.category);
 }
 export async function sensitivityView(tab,{setup,name,category,impacts}){
-  const page=tab.node,out=E('div',{}),mc=E('div',{});let chosen=category;
-  const step=select([[.05,'±5%'],[.1,'±10%'],[.2,'±20%'],[.5,'±50%']],.1),runs=select([[200,'200'],[500,'500'],[1000,'1,000']],500);
+  const page=tab.node,out=E('div',{}),mc=E('div',{}),kept=tab.kept=tab.relabel&&tab.kept||{step:.1,runs:500,category};let chosen=kept.category;
+  const step=select([[.05,'±5%'],[.1,'±10%'],[.2,'±20%'],[.5,'±50%']],kept.step,e=>{kept.step=+e.target.value;}),runs=select([[200,'200'],[500,'500'],[1000,'1,000']],kept.runs,e=>{kept.runs=+e.target.value;});
   const unit=()=>impacts.find(i=>i.id===chosen).unit;
   const go=button(L('Vary parameters','逐项改变参数'),attempt(async()=>{
     go.disabled=true;try{
-      const r=await call('sensitivity',{...setup,category:chosen,step:+step.value});
+      const r=kept.sensitivity=await call('sensitivity',{...setup,category:chosen,step:+step.value});showSensitivity(r);
+    }finally{go.disabled=false;}
+  }),'primary');
+  function showSensitivity(r){
       if(!r.rows.length){out.replaceChildren(E('p','empty',L('This system has no parameters. Replace an amount in a process with a parameter first.','该系统没有参数。请先在过程中用参数代替数量。')));return;}
       const top=Math.max(...r.rows.flatMap(x=>[Math.abs(x.low-r.base),Math.abs(x.high-r.base)]))||1;
       morph(out,()=>out.replaceChildren(E('p','note',L('Baseline ','基准 ')+number(r.base)+' '+unit()+L('. One parameter changes at a time. Elasticity is the relative change of the result per relative change of the parameter.','。每次只改变一个参数。弹性为结果相对变化与参数相对变化之比。')),
@@ -187,17 +197,19 @@ export async function sensitivityView(tab,{setup,name,category,impacts}){
           E('td','bar-cell',E('span','bar',E('i',{class:'zero',style:'left:50%'}),...[['low','muted'],['high','']].map(([k,c])=>{const d=(x[k]-r.base)/top*50;return E('i',{class:'fill '+c,title:number(x[k]-r.base),style:'left:'+(50+Math.min(0,d))+'%;width:'+Math.abs(d)+'%'});}))),
           E('td','num',number(x.low)),E('td','num',number(x.high)),E('td','num',x.elasticity===null?'—':number(x.elasticity,3)))))),
         E('p','legend',E('i','key muted'),L('parameter lower','参数减小'),E('i','key'),L('parameter higher','参数增大'))));
-    }finally{go.disabled=false;}
-  }),'primary');
+  }
   const simulate=button(L('Run Monte Carlo','运行蒙特卡洛'),attempt(async()=>{
     simulate.disabled=true;mc.replaceChildren(E('p','thinking',L('Simulating…','模拟中…')));
     try{
-      const r=await call('uncertainty',{...setup,runs:+runs.value});
-      mc.replaceChildren(E('p','note',L(r.runs+' runs over '+r.uncertain+' uncertain values, seed '+r.seed+(r.failed?', '+r.failed+' failed':'')+(r.runs<r.requested?'. Stopped after one minute':''),r.runs+' 次模拟，'+r.uncertain+' 个不确定值，随机种子 '+r.seed+(r.failed?'，失败 '+r.failed+' 次':'')+(r.runs<r.requested?'，一分钟后停止':''))),
-        E('table','mc',E('thead',{},E('tr',{},[L('Impact category','影响类别'),'5%',L('Median','中位数'),'95%',L('Mean','均值'),L('Std. dev.','标准差'),L('Unit','单位')].map(t=>E('th',{},t)))),E('tbody',{},r.rows.map(x=>E('tr',{},E('td',{},x.name),...[x.p5,x.median,x.p95,x.mean,x.sd].map(v=>E('td','num',number(v))),E('td',{},x.unit))))));
+      showRuns(kept.uncertainty=await call('uncertainty',{...setup,runs:+runs.value}));
     }catch(e){mc.replaceChildren(E('p','finding error',e.message));}finally{simulate.disabled=false;}
   }),'primary');
-  page.replaceChildren(E('h1',{},name),E('h2',{},L('Sensitivity','敏感性')),E('div','setup few',field(L('Impact category','影响类别'),select(impacts.map(i=>[i.id,i.name]),chosen,e=>{chosen=e.target.value;go.click();})),field(L('Step','变化幅度'),step),go),out,
+  function showRuns(r){
+      mc.replaceChildren(E('p','note',L(r.runs+' runs over '+r.uncertain+' uncertain values, seed '+r.seed+(r.failed?', '+r.failed+' failed':'')+(r.runs<r.requested?'. Stopped after one minute':''),r.runs+' 次模拟，'+r.uncertain+' 个不确定值，随机种子 '+r.seed+(r.failed?'，失败 '+r.failed+' 次':'')+(r.runs<r.requested?'，一分钟后停止':''))),
+        E('table','mc',E('thead',{},E('tr',{},[L('Impact category','影响类别'),'5%',L('Median','中位数'),'95%',L('Mean','均值'),L('Std. dev.','标准差'),L('Unit','单位')].map(t=>E('th',{},t)))),E('tbody',{},r.rows.map(x=>E('tr',{},E('td',{},x.name),...[x.p5,x.median,x.p95,x.mean,x.sd].map(v=>E('td','num',number(v))),E('td',{},x.unit))))));
+  }
+  page.replaceChildren(E('h1',{},name),E('h2',{},L('Sensitivity','敏感性')),E('div','setup few',field(L('Impact category','影响类别'),select(impacts.map(i=>[i.id,i.name]),chosen,e=>{chosen=kept.category=e.target.value;go.click();})),field(L('Step','变化幅度'),step),go),out,
     E('h2',{},L('Uncertainty','不确定性')),E('div','setup few',field(L('Runs','次数'),runs),simulate),mc);
-  go.click();
+  if(kept.uncertainty)showRuns(kept.uncertainty);
+  if(kept.sensitivity)showSensitivity(kept.sensitivity);else go.click();
 }

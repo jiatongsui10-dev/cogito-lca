@@ -24,7 +24,7 @@ function markdown(text){
   return out;
 }
 export function assistantPanel(root){
-  let engines=[],session='',sessionEngine='',running=null,draft='';
+  let engines=[],drawn=[],session='',sessionEngine='',running=null,draft='';
   const log=E('div',{class:'log','aria-live':'polite'}),input=E('textarea',{rows:3,oninput:()=>{draft=input.value;}}),bar=E('div','composer'),head=E('div','side-head');
   root.append(head,log,bar);
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}};
@@ -46,7 +46,7 @@ export function assistantPanel(root){
     if(!log.childNodes.length&&app.state?.database)log.replaceChildren(E('div','starters',starters().map(([glyph,t,text,wait])=>button(mark(glyph,t),()=>{draft=input.value=text;if(wait||!app.state.aiAllowed||!found.length){input.focus();}else send();}))));
     panel.engine=engine;
   }
-  function reset(){session='';sessionEngine='';log.replaceChildren();paint();}
+  function reset(){session='';sessionEngine='';drawn=[];log.replaceChildren();paint();}
   function card(p){
     const n=p.steps.reduce((s,x)=>s+x.lines.filter(l=>l.source==='estimate').length,0);
     const state=E('div','card-actions');
@@ -55,9 +55,10 @@ export function assistantPanel(root){
         s.lines.map(l=>E('div','change',l.before!==undefined&&E('del',{},l.before),l.after&&E('span',{},l.after),E('small',{class:l.source==='estimate'?'estimate':''},[({input:L('input','输入'),output:L('output','输出'),credit:L('credit','抵扣'),reference:L('reference','参考流'),parameter:L('parameter','参数'),factor:L('factor','因子'),type:L('type','类型')})[l.label],l.source&&L(...sourceNames[l.source]),l.note].filter(Boolean).join(' · '))))))),state);
     const answered=(text,saved)=>{box.dataset.state=p.state;fillState(text,saved);};
     const fillState=(text,saved)=>state.replaceChildren(E('small',p.state==='accepted'&&saved?'done':{},p.state==='accepted'&&saved&&icon('check'),text),...(saved||[]).filter(s=>['Process','ProductSystem'].includes(s.type)).slice(0,6).map(s=>button(s.name,()=>open(s.type,s.id,s.name),'link')));
-    if(p.state==='open')state.append(button(L('Confirm and save','确认并保存'),attempt(async e=>{
+    if(p.undone)answered(L('Undone','已撤销'));
+    else if(p.state==='open')state.append(button(L('Confirm and save','确认并保存'),attempt(async e=>{
       const r=await call('ai.accept',{id:p.id});p.state='accepted';p.saved=r.saved;answered(L('Saved','已保存'),r.saved);
-      toast(L('Saved','已保存'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});answered(L('Undone','已撤销'));await refresh();reloadTabs();})});await refresh();reloadTabs();}),'primary'),
+      toast(L('Saved','已保存'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});p.undone=true;answered(L('Undone','已撤销'));await refresh();reloadTabs();})});await refresh();reloadTabs();}),'primary'),
       button(L('Dismiss','放弃'),attempt(async()=>{await call('ai.dismiss',{id:p.id});p.state='dismissed';answered(L('Dismissed','已放弃'));})));
     else answered(p.state==='accepted'?L('Saved','已保存'):L('Dismissed','已放弃'),p.saved);
     return box;
@@ -68,18 +69,23 @@ export function assistantPanel(root){
     const engine=panel.engine,answer=E('div','answer',E('p','thinking',L('Thinking…','思考中…')));
     const {id}=await call('ai.start',{engine,prompt,view:current(),session:sessionEngine===engine?session:''});
     log.append(enter(E('div','question',prompt),{y:10}),enter(answer,{delay:80}));draft=input.value='';running=id;paint();log.scrollTop=log.scrollHeight;
-    let version=-1,blocks=0;const cards=new Map();
+    let version=-1,blocks=0,last;const cards=new Map(),proposals=new Map();
+    const draw=r=>{
+      last=r;
+      for(const p of r.proposals)if(!cards.has(p.id)){proposals.set(p.id,p);cards.set(p.id,enter(card(p),{y:12,duration:280}));}
+      const steps=r.activity,working=r.state==='running'&&!!steps.length&&!steps.at(-1).done,body=markdown(r.text),unfolded=answer.querySelector('.activity')?.open;
+      // Only paragraphs that are new fade in. The rest stays still while the text grows.
+      for(const b of body.slice(blocks))enter(b,{y:4,duration:220});blocks=body.length;
+      answer.replaceChildren(...(steps.length?[E('details',{class:'activity'+(working?' working':''),open:unfolded},E('summary',{},working?L(...(toolNames[steps.at(-1).name]||[steps.at(-1).name,steps.at(-1).name]))+'…':L(steps.length+(steps.length===1?' step':' steps'),steps.length+' 个步骤')),steps.map(s=>E('small',{},L(...(toolNames[s.name]||[s.name,s.name])))))]:[]),
+        ...body,...cards.values(),r.state==='running'&&!r.text&&!steps.length?E('p','thinking',L('Thinking…','思考中…')):'',r.state==='failed'?E('p','finding error',say(r.error)):'',r.state==='stopped'?E('p','note',L('Stopped','已停止')):'');
+    };
+    drawn.push(()=>{if(!last)return;for(const [k,p] of proposals)cards.set(k,card(p));draw(last);});
     try{
       for(;;){
         const r=await call('ai.view',{id});
         if(r.version!==version||r.state!=='running'){
           version=r.version;const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
-          for(const p of r.proposals)if(!cards.has(p.id))cards.set(p.id,enter(card(p),{y:12,duration:280}));
-          const steps=r.activity,working=r.state==='running'&&!!steps.length&&!steps.at(-1).done,body=markdown(r.text),unfolded=answer.querySelector('.activity')?.open;
-          // Only paragraphs that are new fade in. The rest stays still while the text grows.
-          for(const b of body.slice(blocks))enter(b,{y:4,duration:220});blocks=body.length;
-          answer.replaceChildren(...(steps.length?[E('details',{class:'activity'+(working?' working':''),open:unfolded},E('summary',{},working?L(...(toolNames[steps.at(-1).name]||[steps.at(-1).name,steps.at(-1).name]))+'…':L(steps.length+(steps.length===1?' step':' steps'),steps.length+' 个步骤')),steps.map(s=>E('small',{},L(...(toolNames[s.name]||[s.name,s.name])))))]:[]),
-            ...body,...cards.values(),r.state==='running'&&!r.text&&!steps.length?E('p','thinking',L('Thinking…','思考中…')):'',r.state==='failed'?E('p','finding error',say(r.error)):'',r.state==='stopped'?E('p','note',L('Stopped','已停止')):'');
+          draw(r);
           if(bottom)log.scrollTop=log.scrollHeight;
         }
         if(r.state!=='running'){if(r.state==='done'){session=r.session;sessionEngine=engine;}break;}
@@ -88,7 +94,8 @@ export function assistantPanel(root){
     }catch(e){answer.append(E('p','finding error',e.message));}
     finally{running=null;paint();}
   });
-  const panel={paint,reset,engine:'',
+  const relabel=()=>{for(const d of drawn)d();if(log.querySelector('.starters'))log.replaceChildren();paint();};
+  const panel={paint,reset,relabel,engine:'',
     async engines(refreshNow){engines=await call('ai.engines',{refresh:!!refreshNow}).catch(()=>[{id:'claude',name:'Claude Code',found:false}]);paint();},
     ask(text){draft=input.value=text;paint();if(app.state.aiAllowed&&panel.engine&&!running)send();else input.focus();}};
   return panel;

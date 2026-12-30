@@ -40,13 +40,25 @@ try{
   await page.locator('.proposal').waitFor();await b('Send').waitFor();await shot('8-assistant');
   await b('Confirm and save').click();await page.locator('.card-actions').getByText('Saved').waitFor();await page.locator('.card-actions .link').first().click();await page.locator('.title').waitFor();
   assert.equal(await page.locator('.title').inputValue(),'Cathode drying');await shot('9-confirmed');
+  // Unsaved text, the shown result and the simulation must survive a change of language, without a new calculation.
+  await page.locator('.page textarea').last().fill('Unsaved text');let calculations=0;page.on('request',r=>{if(/\/api\/(calculate|sensitivity|uncertainty)$/.test(r.url()))calculations++;});
+  const visit=async n=>{await page.locator('.tab button:not(.x)').nth(n).click();await settled();return page.locator(active).innerText();},numbers=t=>t.match(/[−\d][\d.,e−]*\d/g).join(' ');
+  const before=[await visit(1),await visit(2),await visit(3)];await page.locator('.tab button:not(.x)').last().click();
   await b('Settings').click();await page.locator('dialog').getByLabel('Language').selectOption('zh');await page.locator('dialog').getByLabel('Theme').selectOption('dark');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();
   await page.locator('dialog').waitFor({state:'detached'});await page.locator('.kinds').getByText('过程').waitFor();await page.waitForTimeout(400);await shot('10-chinese-dark');
+  assert.equal(await page.locator('.page textarea').last().inputValue(),'Unsaved text');assert(await page.locator('.page-head').getByRole('button',{name:'保存'}).isEnabled());
+  const titles=(await page.locator('.tabs').innerText());for(const t of ['结果：','情景','敏感性：','记录'])assert(titles.includes(t),t);
+  for(const n of [1,2,3]){const text=await visit(n);assert.match(text,/影响类别/);assert.doesNotMatch(text,/Impact category|Parameter|Scenario\b|Median|By process/);if(n!==2)assert.equal(numbers(text),numbers(before[n-1]));await shot('11-chinese-'+n);}
+  assert.equal(calculations,0);assert.match(await page.locator('aside').innerText(),/个步骤[\s\S]*已保存/);
+  await page.locator('#app>header').getByRole('button',{name:'设置'}).click();await page.locator('dialog select').first().selectOption('en');await page.locator('dialog').getByRole('button',{name:'保存',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
+  await page.waitForFunction(()=>/^Result: /m.test(document.querySelector('.tabs').innerText));for(const n of [1,2,3])assert.equal(await visit(n),before[n-1]);assert.equal(calculations,0);
+  await page.locator('#app>header').getByRole('button',{name:'Settings'}).click();await page.locator('dialog select').first().selectOption('zh');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
+  await page.locator('.tab button:not(.x)').last().click();await page.locator('.kinds').getByText('过程').waitFor();
   await b('导入 / 导出').click();const d=page.waitForEvent('download');await b('导出当前数据库').click();await (await d).saveAs(path.join(out,'export.zip'));
   await page.locator('dialog input[type=file]').setInputFiles(path.join(out,'export.zip'));await b('导入',{exact:true}).click();await page.getByText(/新增 0，更新 0/).waitFor();
   // With reduced motion nothing may move, and every view still has to work.
   await page.emulateMedia({reducedMotion:'reduce'});await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
-  await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await page.locator('.segments button').nth(3).click();await page.locator('.bar-row').first().waitFor();
+  await page.locator('.tab button').filter({hasText:'结果：'}).first().click();await page.locator('.segments button').nth(3).click();await page.locator('.bar-row').first().waitFor();
   assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
   assert.deepEqual(errors,[]);console.log('UI workflow passed');
 }catch(e){await shot('failure');console.error(e.message,errors);process.exitCode=1;}

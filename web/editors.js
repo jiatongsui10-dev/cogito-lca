@@ -4,7 +4,8 @@ import {open,close,refresh,reloadTabs,dropTabs,askAssistant} from './app.js';
 
 const plain=(type,o)=>({'@type':type,'@id':o.id||o['@id'],name:o.name});
 export async function editor(tab,{create,preset}={}){
-  const loaded=create&&!tab.id?{object:blank(tab.kind,preset),flows:{},review:[]}:await call('get',{type:tab.kind,id:tab.id});
+  const loaded=tab.relabel&&tab.kept?tab.kept:create&&!tab.id?{object:blank(tab.kind,preset),flows:{},review:[]}:await call('get',{type:tab.kind,id:tab.id});
+  tab.kept=loaded;
   const o=loaded.object,before=o.lastChange||'';
   const page=tab.node;page.replaceChildren();
   const keep=attempt(async()=>{
@@ -15,7 +16,7 @@ export async function editor(tab,{create,preset}={}){
     await refresh();await tab.load();reloadTabs(tab);
   });
   tab.save=keep;
-  const saveButton=button(L('Save','保存'),keep,'primary',{disabled:true});
+  const saveButton=button(L('Save','保存'),keep,'primary',{disabled:!tab.dirty});
   const touch=()=>{tab.changed();saveButton.disabled=false;};
   const remove=o['@id']&&tab.kind!=='ImpactMethod'&&button(L('Delete','删除'),attempt(async()=>{
     if(!await ask(L('Delete','删除'),L('Delete "'+o.name+'"? You can undo this in the history.','删除「'+o.name+'」？可在修改记录中撤销。'),L('Delete','删除')))return;
@@ -26,7 +27,7 @@ export async function editor(tab,{create,preset}={}){
   page.append(E('div','page-head',name,actions));
   const text=(label,key,area)=>field(label,E(area?'textarea':'input',{value:o[key]||'',oninput:e=>{o[key]=e.target.value;touch();}}));
   if(tab.kind==='ImpactMethod'){name.readOnly=true;methodView(page,o);return;}
-  actions.append(...[...(o['@id']&&['Process','ProductSystem'].includes(tab.kind)?[button(L('Calculate','计算'),()=>open('calculation','',L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}}))]:[]),remove,saveButton].filter(Boolean));
+  actions.append(...[...(o['@id']&&['Process','ProductSystem'].includes(tab.kind)?[button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}}))]:[]),remove,saveButton].filter(Boolean));
   page.append(E('div','grid2',text(L('Category','分类'),'category'),tab.kind==='Process'?placeField(o,touch):null));
   if(tab.kind==='Flow')flowFields(page,o,touch,loaded);
   if(tab.kind==='Process')processFields(page,o,touch,loaded,tab);
