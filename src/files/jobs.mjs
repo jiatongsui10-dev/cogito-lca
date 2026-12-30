@@ -53,7 +53,7 @@ export class Jobs{
     if(!Object.hasOwn(formats,format))throw invalid('Unknown format');
     const job=this.start();job.format=format;job.name=name+formats[format];
     const file=path.join(job.folder,'result'+path.extname(formats[format]));
-    this.run(job,{database,format,result:path.basename(file)},()=>{job.file=file;return {result:{size:statSync(file).size}};});return {id:job.id};
+    this.run(job,{database,format,result:path.basename(file)},({result})=>{job.file=file;return {result:{size:statSync(file).size,open:result?.open||[]}};});return {id:job.id};
   }
   download(id,res){
     const job=this.need(id);if(!job.file||!existsSync(job.file))throw invalid('This export has ended');

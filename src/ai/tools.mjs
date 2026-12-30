@@ -5,7 +5,7 @@ const str={type:'string'},num={type:'number'};
 const kinds=['Flow','Process','ProductSystem','ImpactMethod','ImpactCategory','Parameter','FlowProperty','Location'];
 const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const target={target_type:{enum:['Process','ProductSystem']},target_id:str,method_id:str,amount:{type:'number',exclusiveMinimum:0,description:'In the reference unit of the product. Omit for the stored amount.'},
-  allocation:{enum:['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL']},parameters:{type:'object',additionalProperties:{type:'number'},description:'Parameter values for this run only. Use "name" for global and "processId::name" for process parameters.'}};
+  allocation:{enum:['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL']},regionalized:{type:'boolean',description:'Use impact factors for single places where the method has them. Off by default, as in openLCA.'},parameters:{type:'object',additionalProperties:{type:'number'},description:'Parameter values for this run only. Use "name" for global and "processId::name" for process parameters.'}};
 export const tools=[
   {name:'lca_overview',description:'Counts, impact methods and product systems of the open LCA database.',inputSchema:obj({})},
   {name:'lca_search',description:'Search objects by words in name, category, location or ID. Search before proposing new flows, and reuse existing ones.',
@@ -54,9 +54,9 @@ export function callTool({store,engine,run},name,a={}){
   }
   if(name==='lca_check')return {findings:review(store,store.need('Process',a.process_id))};
   if(name==='lca_calculate'){
-    const r=engine.calculate({target:{type:a.target_type,id:a.target_id},method:a.method_id,amount:a.amount,allocation:a.allocation,parameters:a.parameters});
+    const r=engine.calculate({target:{type:a.target_type,id:a.target_id},method:a.method_id,amount:a.amount,allocation:a.allocation,regionalized:a.regionalized===true,parameters:a.parameters});
     run.results.push(r.id);
-    return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method.name,allocation:r.allocation,processes:r.check.processes,
+    return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method.name,allocation:r.allocation,regionalized:r.regionalized,processes:r.check.processes,
       impacts:r.impacts.map(i=>({...i,amount:round(i.amount)})),warnings:r.warnings.map(w=>({text:w.text,count:w.count,where:w.where.map(x=>x.name)}))};
   }
   if(name==='lca_contributions'){

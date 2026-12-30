@@ -23,12 +23,16 @@ try{
   await b('Network').click();await page.locator('svg .node').nth(3).waitFor();await shot('4-network');
   await b('Inventory').click();await page.getByRole('cell',{name:'Methane, fossil'}).waitFor();
   await b('Save as scenario').click();await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
-  await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
+  await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.getByLabel('Regionalised').check();await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
   await page.waitForFunction(t=>{const x=document.querySelector('.impacts tbody .num');return x&&x.innerText!==t;},total);
-  await b('Save as scenario').click();await page.locator('dialog input').fill('Low nickel recovery');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
+  assert.match(await page.locator('.result-head').innerText(),/regionalised/);await b('Save as scenario').click();await page.locator('dialog input').fill('Low nickel recovery');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.locator('#app>header').getByRole('button',{name:'Scenarios'}).click();await page.locator('.scenario-table tbody tr').nth(1).waitFor();await shot('5-scenarios');
   await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await b('Sensitivity and uncertainty').click();await page.locator('.tornado tbody tr').first().waitFor();
   await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
+  // Without automatic links only the reference process counts, as in openLCA.
+  await page.locator('nav .kinds').getByRole('button',{name:/^Product systems/}).click();await page.locator('nav').getByRole('button',{name:/^Battery recycling/}).last().click();
+  await page.getByLabel('Link suppliers automatically').uncheck();await page.getByText('Only the reference process itself is calculated').waitFor();await shot('6b-links');await page.getByLabel('Link suppliers automatically').check();
+  await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved',{exact:true}).waitFor();
   await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await b(/Hydrometallurgical/).first().click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
   assert.equal(await page.locator('.tab[aria-selected=true]').getByText('●').count(),0,'opening a process must not change it');
   await b('Input',{exact:true}).click();await page.locator('dialog .pick').first().waitFor();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});

@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import {folders} from './store.mjs';
 import {invalid} from './errors.mjs';
+import {withLinks} from './links.mjs';
 
 // openLCA 2 JSON-LD packages. Order matters on import: units before flows, flows before processes.
 export const order=['Location','UnitGroup','FlowProperty','Currency','Source','Actor','DQSystem','SocialIndicator','Flow','Parameter','Process','ImpactCategory','ImpactMethod','ProductSystem','Project','Result','Epd'];
@@ -30,6 +31,9 @@ export async function readPackage(buffer){
   return {objects,skipped};
 }
 
+// openLCA leaves the inputs of a system without links open. Systems made here say so when they follow the providers of the processes.
+export const received=o=>o['@type']==='ProductSystem'&&!o.linking&&!o.processLinks?.length?{...o,linking:'given'}:o;
+
 export function importObjects(store,objects,mode='keep'){
   const result={added:0,updated:0,kept:0};
   const rank=t=>order.indexOf(t);
@@ -37,7 +41,7 @@ export function importObjects(store,objects,mode='keep'){
     for(const o of objects.slice().sort((a,b)=>rank(a['@type'])-rank(b['@type']))){
       const exists=store.q.get.get(o['@type'],o['@id']);
       if(exists&&mode!=='replace'){result.kept++;continue;}
-      store.write(o);result[exists?'updated':'added']++;
+      store.write(received(o));result[exists?'updated':'added']++;
     }
     store.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),'Import: '+result.added+' added, '+result.updated+' updated','import');
     store.bump();
@@ -46,11 +50,11 @@ export function importObjects(store,objects,mode='keep'){
 }
 
 export async function writePackage(store){
-  const zip=new JSZip();
+  const zip=new JSZip(),{complete}=withLinks(store);
   zip.file('olca-schema.json','{"version":2}');zip.file('openlca.json','{"schemaVersion":2}');
   for(const [type,folder] of Object.entries(folders))for(const row of store.each(type)){
-    const id=JSON.parse(row.json)['@id'];
-    zip.file(folder+'/'+id+'.json',row.json);
+    const o=JSON.parse(row.json);
+    zip.file(folder+'/'+o['@id']+'.json',type==='ProductSystem'?JSON.stringify(complete(o)):row.json);
   }
   return zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
 }

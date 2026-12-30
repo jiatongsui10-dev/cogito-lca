@@ -59,7 +59,10 @@ async function finish(p,into){
   const d=dialog(L('Opened, with remarks','已打开，但有提示'),[E('p',{},done),E('p','note',L('The reader reported the following. Check these points before you rely on results.','读取时出现以下提示，使用结果前请核对。')),
     E('ul','problems',r.problems.slice(0,100).map(([t,n])=>E('li',{},say(t)+(n>1?' ('+n.toLocaleString()+'×)':'')))),r.problems.length>100&&E('p','note',L((r.problems.length-100)+' more','另有 '+(r.problems.length-100)+' 条'))],[button(L('Close','关闭'),()=>d.close(),'primary')]);
 }
-async function take(p){const v=await p.follow();if(v)downloadJob(p.state.id);return !!v;}
+async function take(p){const v=await p.follow();if(v)downloadJob(p.state.id);
+  const open=v?.result?.open||[];
+  if(open.length){const d=dialog(L('Exported, with a remark','已导出，但有提示'),[E('p',{},L('These product systems were written without supplier links, because they have too many links or cannot be calculated. openLCA will calculate only their reference process until you link them there.','以下产品系统因链接过多或无法计算，导出时未写入供应链接。在 openLCA 中重新链接之前，只会计算其参考过程。')),E('ul','problems',open.slice(0,100).map(n=>E('li',{},n)))],[button(L('Close','关闭'),()=>d.close(),'primary')]);}
+  return !!v;}
 export async function exportFile(format){
   const p=progress(L('Export ','导出 ')+app.state.database);
   try{p.show({stage:'start'});p.state.id=(await call('file.export',{format})).id;if(await take(p))toast(L('The export is ready','导出完成'));}

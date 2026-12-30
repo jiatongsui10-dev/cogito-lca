@@ -61,13 +61,17 @@ function systemFields(page,o,touch){
   const process=button(o.refProcess?.name||L('Choose…','选择…'),()=>picker('Process',L('Reference process','参考过程'),attempt(async r=>{
     const {object:p}=await call('get',{type:'Process',id:r.id}),e=p.exchanges.find(e=>e.isQuantitativeReference);
     if(!e)throw Error(L('This process has no reference flow','该过程没有参考流'));
-    Object.assign(o,{refProcess:plain('Process',p),refExchange:{internalId:e.internalId},targetAmount:e.amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[plain('Process',p)],processLinks:[]});
+    Object.assign(o,{refProcess:plain('Process',p),refExchange:{internalId:e.internalId},targetAmount:e.amount,targetUnit:e.unit,targetFlowProperty:e.flowProperty,processes:[plain('Process',p)],processLinks:[],linking:'auto'});
     if(!o.name){o.name=p.name;page.querySelector('.title').value=p.name;}
-    process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();
+    paint();process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();
   })),'pickfield');
-  const links=o.processLinks?.length;
-  page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),
-    E('p','note',links?L(links+' fixed links between '+o.processes.length+' processes. Only these links are used.',links+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。'):L('Links follow the providers chosen in each process when you calculate.','计算时按各过程指定的供应过程自动链接。')));
+  const note=E('div',{}),paint=()=>{
+    const links=o.processLinks?.length;
+    note.replaceChildren(...links||o.processes?.length>1?[E('p','note',L((links||0)+' fixed links between '+o.processes.length+' processes. Only these links are used.',(links||0)+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。'))]:
+      [E('label','check',E('input',{type:'checkbox',checked:o.linking!=='given',onchange:e=>{o.linking=e.target.checked?'auto':'given';touch();paint();}}),E('span',{},L('Link suppliers automatically','自动链接供应过程'))),
+        E('p','note',o.linking==='given'?L('This system has no links. Only the reference process itself is calculated, as in openLCA.','该系统没有链接，只计算参考过程本身，与 openLCA 相同。'):L('Links follow the providers chosen in each process when you calculate.','计算时按各过程指定的供应过程自动链接。'))]);
+  };paint();
+  page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),note);
 }
 function parameterFields(page,o,touch){
   page.append(E('div','grid2',field(L('Value','数值'),E('input',{type:'number',step:'any',value:o.value??0,disabled:o.isInputParameter===false,oninput:e=>{o.value=+e.target.value;touch();}})),

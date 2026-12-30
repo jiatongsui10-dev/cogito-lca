@@ -13,7 +13,7 @@ Databases are single SQLite files in the app's data folder (`COGITO_LCA_DATA` ov
 ## What it does
 
 - Edit flows, processes, parameters and product systems. Amounts can be formulas. Every saved change can be undone in the history.
-- Calculate with losses and loops, waste treatment, credits, and physical, economic or causal allocation. Results show contributions by process and flow, the supply chain, a network and the inventory.
+- Calculate with losses and loops, waste treatment, credits, and physical, economic or causal allocation. Product systems and stored results can supply other systems. Impact factors for single places are used when "Regionalised" is on. Results show contributions by process and flow, the supply chain, a network and the inventory.
 - Compare scenarios, vary parameters, run Monte Carlo simulations, export CSV.
 - Open and write the files of other LCA programs, see below. Copy from a running openLCA 2 over IPC, and compare a result with openLCA.
 - Assistant: uses Claude Code or Codex with your own account. It can search, calculate and explain. It can only propose changes, and nothing is saved until you confirm. Numbers it supplies itself are marked as estimates.
@@ -32,11 +32,21 @@ Open files from the start screen, with "Import / export", or by dropping them on
 | SimaPro CSV | yes | yes | |
 | Excel process files (`.xlsx`) | yes | yes | in the layout of openLCA |
 
-The files are read and written by GreenDelta's open-source `olca-io` 2.7.1, so data arrive as they do in openLCA. It runs in `converter`, a separate Java program with its own small runtime (licences in `converter/NOTICE.txt`). Data sets that cannot be read are counted and shown. If a default allocation factor is missing, the product carries the full burden as in openLCA, with a warning.
+The files are read and written by GreenDelta's open-source `olca-io` 2.7.1, so data arrive as they do in openLCA. It runs in `converter`, a separate Java program with its own small runtime (licences in `converter/NOTICE.txt`). Data sets that cannot be read are counted and shown. Product systems that link their suppliers automatically get those links written into the file, because openLCA calculates nothing else.
+
+## Same results as openLCA
+
+The engine follows `olca-core` 2.7.1: signs of impact directions, regionalised factors as an option, allocation factors with formulas (a missing one counts as 1), open products in the inventory, sub-systems and stored results as suppliers, parameter sets, and the distributions of a Monte Carlo simulation, including those of impact factors. Formulas have the functions and the order of evaluation of openLCA, so `-2^2` is 4 and `2^3^2` is 64. Where openLCA goes on without a word, for example after a formula that cannot be read, this program does the same and shows a warning.
+
+Known differences:
+
+- A flow used both as input and as output, in a category without a direction: openLCA takes the sign from the use it reads first, this program from the category of the flow.
+- Regionalised, with some processes or stored flows that have no place: openLCA can then drop the place of other processes, depending on their order. This program keeps it.
+- Several possible suppliers and none chosen: openLCA takes any of them, this program one from the same place, with a warning.
 
 ## What came from Cogito
 
-`src/bridge/openlca.mjs`, `olca-browser.mjs`, `olca-model.mjs` (openLCA IPC) and `src/ai/cli-runner.mjs` (finding and starting command-line tools) are copied, with one import path changed. The database, engine, interface and assistant tools are new, because the Cogito component is a client for openLCA and holds no engine or data. The interface follows Cogito's colours. Cogito itself is unchanged.
+`src/bridge/openlca.mjs`, `olca-browser.mjs`, `olca-model.mjs` (openLCA IPC) and `src/ai/cli-runner.mjs` (finding and starting command-line tools) are copied, with one import path changed and calculation settings passed on to openLCA. The database, engine, interface and assistant tools are new, because the Cogito component is a client for openLCA and holds no engine or data. The interface follows Cogito's colours. Cogito itself is unchanged.
 
 ## Layout
 
@@ -44,10 +54,10 @@ The files are read and written by GreenDelta's open-source `olca-io` 2.7.1, so d
 
 ## Tests
 
-`npm test` runs the engine and service tests. `node test/ui.mjs <folder>` drives the interface with Playwright and a stand-in for Claude Code. `test/parity` compares random networks with GreenDelta's `olca-core` 2.6.2 (Java 21): `node test/parity/make.mjs <folder> <seed>`, then run `Parity <folder>` with the library on the class path. `test/formats` does the same for every file format: `Formats <folder> src/core/reference.json` writes the network with GreenDelta's exporters and records openLCA's totals (Java 25, `olca-io` 2.7.1), and `node test/formats/compare.mjs <folder>` opens the files here and compares. `node test/ui-files.mjs <folder> <output>` opens them through the interface. All test data are generated.
+`npm test` runs the engine and service tests. `node test/ui.mjs <folder>` drives the interface with Playwright and a stand-in for Claude Code. `test/parity` compares random networks with GreenDelta's `olca-core` 2.7.1 (Java 25), with the library on the class path. `node test/parity/systems.mjs <folder> <seed>` and `Systems <folder>` compare every impact and flow of random product systems, for all allocation methods, with and without regionalisation. With `mc` after the seed, `Simulation <folder>` compares the Monte Carlo results. `node test/parity/make.mjs <folder> <seed>` and `Parity <folder>` do it for processes. `test/formats` does the same for every file format: `Formats <folder> src/core/reference.json` writes the network with GreenDelta's exporters and records openLCA's totals (Java 25, `olca-io` 2.7.1), and `node test/formats/compare.mjs <folder>` opens the files here and compares. `node test/ui-files.mjs <folder> <output>` opens them through the interface. All test data are generated.
 
 ## Not supported yet
 
-openLCA library packages, flow mapping files, map shapes (GeoJSON, KML), sub-systems and results as providers, costs, social indicators, data quality, normalisation and weighting.
+openLCA library packages, flow mapping files, map shapes (GeoJSON, KML), costs, social indicators, data quality, normalisation and weighting.
 
 Check the licence of a database before letting the assistant read it. MIT licence. openLCA is a product of GreenDelta, and this program is not affiliated with it.

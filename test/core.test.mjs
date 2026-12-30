@@ -19,13 +19,20 @@ const apply=(s,ops)=>s.commit('test','person',plan(s,ops).writes);
 
 test('formulas follow precedence, ignore name case and refuse cycles and unknown names',()=>{
   const s=scope([{name:'A',value:2},{name:'b',formula:'a*3+2^2^0',isInputParameter:false}]);
-  assert.equal(s.evaluate('B - -1'),9);
-  assert.equal(s.evaluate('-2^2'),-4);
+  assert.equal(s.evaluate('B - -1'),8);
   assert.equal(s.evaluate('if(A>=2; max(1;5); 0)'),5);
   assert.throws(()=>s.evaluate('missing+1'),/Unknown parameter/);
   assert.throws(()=>s.evaluate('1/0'),/finite/);
   assert.throws(()=>s.evaluate('constructor(1)'),/Unknown function/);
   assert.throws(()=>scope([{name:'x',formula:'y',isInputParameter:false},{name:'y',formula:'x',isInputParameter:false}]).evaluate('x'),/itself/);
+});
+
+// Every value below was calculated with openLCA's own formula library, olca-formula 2.0.1.
+test('formulas give the values of openLCA',()=>{
+  const s=scope([]);
+  for(const [text,value] of [['7 mod 3',1],['7 div 2',3],['2^3^2',64],['-2^2',4],['2*-3^2',18],['log(100)',2],['lg(100)',2],['ln(2)',0.6931471805599453],['round(2.5)',3],['round(-2.5)',-2],['int(2.7)',2],['int(-2.7)',-2],['trunc(-2.7)',-2],['frac(2.7)',0.7000000000000002],['floor(-2.5)',-3],['sqr(3)',9],['ipower(2.5;3)',15.625],['power(2;3)',8],['pow(2;3)',8],['mean(1;2;3)',2],['avg(1;2;3)',2],['asin(0.5)',0.5235987755982989],['arcsin(0.5)',0.5235987755982989],['acos(0.5)',1.0471975511965979],['atan(0.5)',0.4636476090008061],['arctan(0.5)',0.4636476090008061],['sinh(1)',1.1752011936438014],['cosh(1)',1.543080634815244],['tanh(1)',0.7615941559557649],['cot(1)',0.6420926159343306],['cotan(1)',0.6420926159343306],['iff(1>0;2;3)',2],['iif(1>0;2;3)',2],['if(1>0;2;3)',2],['if((1>0)&(2>1);5;6)',5],['if((1>0)|(2<1);5;6)',5],['if((1>0) xor (2>1);5;6)',6],['if(and(1>0;2>1);5;6)',5],['if(not(1>0);5;6)',6],['pi()',3.141592653589793],['e()',2.718281828459045],['1e3',1000],['10-4-3',3],['100/10/5',2],['2^-3',0.125],['-2^-2',0.25],['5 mod 3 * 2',4],['7.6 div 2',4],['-7 div 2',-3],['if(1=1|1=2&1=3;1;0)',1],['if(1>2 xor 1<2;7;8)',7],['if(1<2 && 2<3;7;8)',7],['min()',0],['avg()',0],['1.',1],['.5e2',50],['round(0.5)',1],['max(1;2;3)*2^0.5^2',6.000000000000002],['8-3-2*2^2',-3],['if(not();1;2)',2],['if(true;1;2)',1]])
+    assert.ok(Math.abs(s.evaluate(text)-value)<1e-12,text+' gives '+s.evaluate(text)+', openLCA '+value);
+  assert.throws(()=>s.evaluate('max(1;2,5)'));assert.throws(()=>s.evaluate('sin(1;2)'),/needs 1 value/);
 });
 
 test('demo result equals the hand calculation, including losses, credits and waste treatment',()=>{
@@ -49,10 +56,11 @@ test('units, resource inputs and per-location factors are converted',()=>{
   apply(s,[{op:'create_flow',key:'p',name:'P',flowType:'product'},{op:'create_flow',key:'w',name:'W',flowType:'elementary',property:'Volume',category:'Resource/in water'},
     {op:'create_process',name:'X',location:'CN',reference:{flow:'$p',amount:2,unit:'t'},exchanges:[{flow:'$w',amount:500,unit:'l',input:true}]}]);
   const w=id(s,'Flow','W'),place=s.list('Location')[0].id;method(s,w,3);
-  const run=()=>new Engine(s).calculate({target:{type:'Process',id:id(s,'Process','X')},method:'m',amount:4000}).impacts[0].amount;
+  const run=regionalized=>new Engine(s).calculate({target:{type:'Process',id:id(s,'Process','X')},method:'m',amount:4000,regionalized}).impacts[0].amount;
   near(run(),3);
   const c=s.get('ImpactCategory','c');c.impactFactors.push({flow:{'@id':w},value:10,location:{'@id':place}});s.write(c);s.bump();
-  near(run(),10);
+  // As in openLCA, factors for single places count only when asked for.
+  near(run(),3);near(run(true),10);
 });
 
 test('allocation splits joint burdens and all shares add up',()=>{
@@ -62,11 +70,18 @@ test('allocation splits joint burdens and all shares add up',()=>{
   method(s,id(s,'Flow','e'));
   const target={type:'Process',id:id(s,'Process','J')},e=new Engine(s);
   let r=e.calculate({target,method:'m'});near(r.impacts[0].amount,8);assert.ok(r.warnings.some(w=>w.code==='no-allocation'));
-  r=e.calculate({target,method:'m',allocation:'PHYSICAL'});near(r.impacts[0].amount,2);
+  r=e.calculate({target,method:'m',allocation:'PHYSICAL'});near(r.impacts[0].amount,8);assert.ok(r.warnings.some(w=>w.code==='allocation-missing'));
   const p=s.get('Process',target.id);
   p.allocationFactors=[['a',.7],['b',.3]].map(([n,value])=>({allocationType:'ECONOMIC_ALLOCATION',product:{'@id':id(s,'Flow',n)},value}));s.write(p);s.bump();
   near(e.calculate({target,method:'m',allocation:'ECONOMIC'}).impacts[0].amount,5.6);
-  assert.throws(()=>e.calculate({target,method:'m',allocation:'CAUSAL'}),/factors/);
+  // The formula of a factor comes before its stored value. Without allocation the other product is listed in the inventory.
+  p.allocationFactors[0].formula='1 - .3';p.allocationFactors[0].value=.1;s.write(p);s.bump();
+  near(e.calculate({target,method:'m',allocation:'ECONOMIC'}).impacts[0].amount,5.6);
+  assert.deepEqual(e.calculate({target,method:'m',allocation:'NONE'}).inventory.map(f=>[f.name,f.amount]),[['b',6],['e',8]]);
+  p.allocationFactors[0].formula='missing';s.write(p);s.bump();
+  r=e.calculate({target,method:'m',allocation:'ECONOMIC'});near(r.impacts[0].amount,.8);assert.ok(r.warnings.some(w=>w.code==='formula'));
+  // An exchange without a causal factor counts in full.
+  near(e.calculate({target,method:'m',allocation:'CAUSAL'}).impacts[0].amount,8);
 });
 
 test('gaps are reported and a process that eats its whole output is refused',()=>{
@@ -121,4 +136,44 @@ test('iterative and direct solvers agree on a large random network',()=>{
   }
   const big=make(20000),e=new Float64Array(20000);e[0]=1;
   assert.ok(big.solve(e).residual<1e-9);
+});
+
+// The expected numbers come from olca-core 2.7.1. test/parity compares many random systems in the same way.
+test('directions, open products, sub-systems and stored results count as in openLCA',()=>{
+  const s=base();
+  apply(s,[...['a','b','open'].map(k=>({op:'create_flow',key:k,name:k,flowType:'product'})),{op:'create_flow',key:'e',name:'e',flowType:'elementary',category:'Emission to air'},
+    {op:'create_process',name:'A',parameters:[{name:'x',value:2}],reference:{flow:'$a',amount:1,unit:'kg'},exchanges:[{flow:'$e',amount:2,formula:'x',unit:'kg'}]},
+    {op:'create_process',name:'B',reference:{flow:'$b',amount:1,unit:'kg'},exchanges:[{flow:'$a',amount:3,unit:'kg',input:true},{flow:'$open',amount:4,unit:'kg',input:true},{flow:'$e',amount:1,unit:'kg'}]}]);
+  const flow=n=>({'@id':id(s,'Flow',n)}),process=n=>s.get('Process',id(s,'Process',n)),A=process('A'),B=process('B'),ref=o=>({'@type':o['@type'],'@id':o['@id'],name:o.name});
+  method(s,flow('e')['@id']);
+  const c=s.get('ImpactCategory','c'),set=x=>{s.write({...c,...x});s.bump();},system=(id,p,links=[],x={})=>{s.write({'@type':'ProductSystem','@id':id,name:id,linking:'given',refProcess:ref(p),refExchange:{internalId:1},targetAmount:1,processLinks:links,...x});return s.get('ProductSystem',id);};
+  const e=new Engine(s),run=(id,x)=>e.calculate({target:{type:'ProductSystem',id},method:'m',...x}),input=B.exchanges.find(x=>x.isInput&&x.flow.name==='a');
+  const link=p=>[{provider:ref(p),flow:flow('a'),process:ref(B),exchange:{internalId:input.internalId}}];
+  const inner=system('inner',A);system('alone',B);system('outer',B,link(inner));s.bump();
+  near(run('alone').impacts[0].amount,1);near(run('outer').impacts[0].amount,7);
+  near(run('outer',{parameters:{[A['@id']+'::x']:5}}).impacts[0].amount,16);
+  assert.ok(e.parameters({type:'ProductSystem',id:'outer'}).some(p=>p.name==='x'));
+  assert.deepEqual(run('alone').inventory.filter(f=>f.input).map(f=>[f.name,f.amount]),[['a',3],['open',4]]);
+  set({direction:'INPUT'});near(run('alone').impacts[0].amount,-1);
+  set({impactFactors:[{flow:flow('open'),value:1}]});near(run('alone').impacts[0].amount,4);
+  set({impactFactors:c.impactFactors});
+  const result=x=>s.write({'@type':'Result','@id':'r',name:'r',flowResults:[{flow:flow('a'),isRefFlow:true,amount:2},{flow:flow('e'),amount:8}],impactResults:[{indicator:{'@id':'c'},amount:10}],...x});
+  result();system('stored',B,link(s.get('Result','r')));s.bump();near(run('stored').impacts[0].amount,13);
+  result({impactMethod:{'@id':'m'}});s.bump();const r=run('stored');near(r.impacts[0].amount,16);
+  near(e.contributions({result:r.id,category:'c'}).flows.reduce((a,f)=>a+f.amount,0),16);
+  system('inner',A,[],{processLinks:[{provider:{'@id':'outer'},flow:flow('a'),process:ref(A),exchange:{internalId:2}}]});
+  const p=process('A');p.exchanges.push({...input,internalId:2});s.write(p);s.bump();assert.throws(()=>run('outer'),/contains itself/);
+});
+
+test('Monte Carlo draws impact factors, and log-normal values keep their mean',()=>{
+  const s=new Store(':memory:');demo(s);
+  for(const p of s.all('Process')){for(const x of p.exchanges)delete x.uncertainty;for(const x of p.parameters||[])delete x.uncertainty;s.write(p);}
+  for(const p of s.all('Parameter')){delete p.uncertainty;s.write(p);}
+  const target={type:'ProductSystem',id:s.list('ProductSystem')[0].id},args={target,method:'demo-indicators',runs:4000};
+  s.bump();const e=new Engine(s),base=e.calculate(args).impacts[0].amount;
+  assert.throws(()=>e.uncertainty(args),/no .*uncertainty|has an uncertainty/i);
+  const c=s.get('ImpactCategory','demo-gwp100'),f=c.impactFactors[0];
+  f.uncertainty={distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:f.value,geomSd:1.5};s.write(c);s.bump();
+  const u=e.uncertainty(args).rows.find(r=>r.id==='demo-gwp100');
+  assert.ok(u.sd>0&&Math.abs(u.mean-base)<4*u.sd/Math.sqrt(4000),u.mean+' ≠ '+base);
 });

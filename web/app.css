@@ -162,7 +162,8 @@ input.title:hover:not([readonly]){border-color:var(--line)}
 .field.narrow{max-width:380px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
 .setup{display:flex;flex-wrap:wrap;gap:0 12px;align-items:end}
-.setup>.field{flex:1 1 138px}
+.setup>.field{flex:1 1 124px}
+.setup>.check{margin-bottom:14px;height:28px;align-items:center;padding:0;white-space:nowrap}
 .setup.few>.field{flex:0 1 260px}
 .setup>.btn{margin-bottom:14px}
 .parameters>details{margin:0 0 12px;border:1px solid var(--line);border-radius:9px}

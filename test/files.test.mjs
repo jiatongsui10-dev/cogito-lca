@@ -28,6 +28,8 @@ test('every export format reads back',{skip:!converter()&&'build the converter f
   const {api,send,total,keep}=await setup(t),want=await total(),n=(await api('state')).counts.Process;
   for(const [format,name] of [['zolca','a.zolca'],['ecospold1','b.zip'],['ilcd','c.zip'],['simapro','d.zip'],['excel','e.zip']]){
     await api('db.open',{name:'d'});const r=await send([await keep(format,name)]);assert.equal(r.found,format);assert.equal((await api('state')).counts.Process,n,format);
-    if(format==='zolca')same(await total(),want);
+    if(format!=='zolca')continue;
+    // The links are written out, because openLCA calculates nothing else.
+    same(await total(),want);const {object}=await api('get',{type:'ProductSystem',id:(await api('list',{type:'ProductSystem'}))[0].id});assert.ok(object.processLinks.length>5);
   }
 });

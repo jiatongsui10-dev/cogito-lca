@@ -151,7 +151,8 @@ export async function startServer({dir,port=0}){
     },
     // Runs the same product system in openLCA and compares by category ID, then by name.
     async 'olca.compare'(a){
-      const rows=await openLca({mode:'calculate',port:a.port,system:a.system,method:a.method,amount:a.amount});
+      db();const setup=engine.setup({...a,target:{type:'ProductSystem',id:a.system}});
+      const rows=await openLca({mode:'calculate',port:a.port,system:a.system,method:a.method,amount:a.amount,setup});
       return rows.map(([label,amount,unit])=>({name:label,amount,unit}));
     },
     'ai.engines':a=>assistant.detect(settings,a.refresh===true),

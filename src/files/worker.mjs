@@ -3,7 +3,8 @@ import {closeSync,writeFileSync,openSync,readFileSync,readdirSync,writeSync,copy
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {Store} from '../core/store.mjs';
-import {order,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
+import {order,received,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
+import {withLinks} from '../core/links.mjs';
 import {converter,convert} from './converter.mjs';
 
 // Runs next to the app, so that the window stays usable while millions of rows are read or written.
@@ -24,7 +25,7 @@ async function read(){
         if(!o.object)return tell(o);
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
         if(exists&&job.mode!=='replace'){result.kept++;return;}
-        store.write(o.object);store.touched.clear();result[exists?'updated':'added']++;
+        store.write(received(o.object));store.touched.clear();result[exists?'updated':'added']++;
       },c=>{child=c;});
     }else{
       // Without the converter, openLCA 2 packages still work.
@@ -42,14 +43,15 @@ async function read(){
 
 async function write(){
   if(job.format==='jsonld'&&!converter()){const store=new Store(job.database);try{writeFileSync(path.join(job.folder,job.result),await writePackage(store));}finally{store.close();}return {};}
+  const model=new Store(job.database),{complete,open}=withLinks(model);
   const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');
   db.exec('BEGIN');
   try{
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
-    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,row.json+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
-  }finally{closeSync(out);db.close();}
+    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
+  }finally{closeSync(out);db.close();model.close();}
   await convert(job.folder,['write','objects.ndjson','work',job.result,job.format],tell,c=>{child=c;});
-  rmSync(file,{force:true});return {};
+  rmSync(file,{force:true});return {open};
 }
 try{const result=await(job.format?write():read());say({result});}
 catch(e){if(!e.statusCode)console.error(e);say({error:e.statusCode?e.message:'Unexpected error: '+e.message});}

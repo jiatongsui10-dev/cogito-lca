@@ -62,7 +62,7 @@ export async function openLca(args){
   if(mode==='list')return {systems:await list('ProductSystem'),methods:await list('ImpactMethod')};
   if(mode!=='calculate'||![system,method].every(id=>typeof id==='string'&&id.length>0&&id.length<=128)
      ||!Number.isFinite(amount)||amount<=0)throw invalid('请选择产品系统、评价方法并输入正数');
-  let state=await rpc('result/calculate',{amount,target:{'@type':'ProductSystem','@id':system},
+  let state=await rpc('result/calculate',{...args.setup,amount,target:{'@type':'ProductSystem','@id':system},
     impactMethod:{'@type':'ImpactMethod','@id':method}});
   const id=state?.['@id'];
   if(!id)throw invalid(state?.error||'openLCA 返回格式异常');
