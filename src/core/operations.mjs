@@ -1,6 +1,8 @@
 import {newId,ref,supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
+import {checkSystem} from './model.mjs';
+import {checkProject} from './projects.mjs';
 import {checks,checkFlow,checkParameters,checkProcessDetails} from './checks.mjs';
 
 // Named steps that the assistant may propose and a person confirms. plan() works on copies and writes nothing.
@@ -257,7 +259,9 @@ export function check(store,o){
   }else if(type==='ProductSystem'){
     store.need('Process',o.refProcess?.['@id']);
     if(o.targetAmount!==undefined&&!(o.targetAmount>0))throw invalid('The amount must be positive');
-  }else if(Object.hasOwn(checks,type))checks[type](store,o,old);
+    checkSystem(store,o);
+  }else if(type==='Project')checkProject(store,o);
+  else if(Object.hasOwn(checks,type))checks[type](store,o,old);
   else throw invalid(type+' cannot be edited here');
   return o;
 }

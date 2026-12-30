@@ -5,7 +5,7 @@ import {Worker} from 'node:worker_threads';
 import path from 'node:path';
 import {invalid} from '../core/errors.mjs';
 
-const formats={jsonld:'.zip',zolca:'.zolca',ecospold1:'-ecospold1.zip',ilcd:'-ilcd.zip',simapro:'-simapro.zip',excel:'-excel.zip'};
+const formats={jsonld:'.zip',zolca:'.zolca',ecospold1:'-ecospold1.zip',ilcd:'-ilcd.zip',simapro:'-simapro.zip',excel:'-excel.zip',study:'-study.zip'};
 const remove=p=>rmSync(p,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 
 // Long file work, one at a time: receive the files, convert them, then show or save the result.
@@ -49,11 +49,11 @@ export class Jobs{
   }
   cancel(id){const job=this.need(id);if(job.state==='running')job.worker.postMessage('cancel');else this.clear();}
   view(id){const j=this.need(id);return {state:j.state,stage:j.stage,done:j.done,total:j.total,found:j.found,version:j.version,error:j.error,result:j.result};}
-  export(database,name,format){
+  export(database,name,format,more={}){
     if(!Object.hasOwn(formats,format))throw invalid('Unknown format');
     const job=this.start();job.format=format;job.name=name+formats[format];
     const file=path.join(job.folder,'result'+path.extname(formats[format]));
-    this.run(job,{database,format,result:path.basename(file)},({result})=>{job.file=file;return {result:{size:statSync(file).size,open:result?.open||[]}};});return {id:job.id};
+    this.run(job,{database,format,result:path.basename(file),...more},({result})=>{job.file=file;return {result:{size:statSync(file).size,open:result?.open||[],left:result?.left}};});return {id:job.id};
   }
   download(id,res){
     const job=this.need(id);if(!job.file||!existsSync(job.file))throw invalid('This export has ended');

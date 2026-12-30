@@ -150,7 +150,7 @@ export function home(){
     systems.replaceChildren(E('h3',{},two(kinds.ProductSystem)),E('div','recent',rows.map(r=>E('div',{},button(r.name,()=>open('ProductSystem',r.id,r.name),'link'),button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:'ProductSystem',id:r.id,name:r.name}}),'small')))));
   })();
 }
-const freshNames={Flow:['New flow','新建流'],Process:['New process','新建过程'],ProductSystem:['New product system','新建产品系统'],Parameter:['New parameter','新建参数'],
+const freshNames={Project:['New project','新建项目'],Flow:['New flow','新建流'],Process:['New process','新建过程'],ProductSystem:['New product system','新建产品系统'],Parameter:['New parameter','新建参数'],
   ImpactMethod:['New impact method','新建评价方法'],ImpactCategory:['New impact category','新建影响类别'],FlowProperty:['New flow property','新建流属性'],UnitGroup:['New unit group','新建单位组'],Location:['New location','新建地点'],Source:['New source','新建来源'],
   Actor:['New person or organisation','新建人员或机构'],Currency:['New currency','新建货币'],DQSystem:['New data quality system','新建数据质量体系'],SocialIndicator:['New social indicator','新建社会指标']};
 export function fresh(kind,preset){open(kind,'',()=>L(...freshNames[kind]),{create:true,preset,key:Date.now()});}

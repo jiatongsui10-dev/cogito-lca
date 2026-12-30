@@ -15,6 +15,10 @@ import {automatic,settle as keepLinks} from './core/links.mjs';
 import {processes,grouped,sankey,quality,social} from './core/analysis.mjs';
 import {resultWorkbook,matrices,dataSet} from './core/export.mjs';
 import {Runs} from './core/runs.mjs';
+import {nodes,inputs,suppliers,complete,inspect} from './core/model.mjs';
+import {run,record,compare,sheets,systemFacts} from './core/projects.mjs';
+import {workbook} from './files/workbook.mjs';
+import {overview} from './files/study.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -28,8 +32,9 @@ const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
 const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
-const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator'];
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
 export async function startServer({dir,port=0}){
@@ -120,6 +125,19 @@ export async function startServer({dir,port=0}){
       if(!editable.includes(a.type))throw invalid('This object cannot be copied here');
       const o=copyOf(db(),a.type,a.id),batch=store.commit('Copy '+store.need(a.type,a.id).name,'person',[{type:a.type,id:o['@id'],object:o}]);keepLinks(store,engine,batch,[o]);return {id:o['@id'],name:o.name,batch};
     },
+    'model.nodes':a=>{db();return nodes(engine,a.ids);},
+    'model.inputs':a=>{db();return inputs(engine,a.ids);},
+    'model.suppliers':a=>{db();engine.fresh();return suppliers(engine,a.flow,a.system);},
+    'model.complete':a=>{db();return complete(engine,a.object,a.options);},
+    'model.inspect':a=>{db();return inspect(engine,a.id);},
+    'project.system':a=>{db();return systemFacts(engine,a.id);},
+    'project.run':a=>{db();return run(store,engine,a.object);},
+    'project.record':a=>record(a.result,'Cogito LCA '+software),
+    'project.compare':a=>compare(a.recorded,a.result),
+    async 'project.excel'(a){return {data:(await workbook(sheets(a.result))).toString('base64')};},
+    'project.contents':a=>overview(db(),a.id),
+    'project.package'(a){const p=db().need('Project',a.id);return jobs.export(store.file,p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').slice(0,80),'study',{study:{id:a.id,leave:a.leave||[],software}});},
+    sets:a=>{db();return engine.sets(a.id);},
     'folder.move'(a){const w=folderMoves(db(),a.type,a.from,a.to);return {count:w.length,batch:store.commit('Move folder '+a.from+' to '+(a.to||'/'),'person',w)};},
     'currency.reference'(a){const w=currencyMoves(db(),a.id);return {batch:store.commit('Reference currency '+store.need('Currency',a.id).name,'person',w)};},
     'allocation.options':a=>sharedProperties(db(),a.object),
@@ -159,6 +177,7 @@ export async function startServer({dir,port=0}){
     graph:a=>{db();return engine.graph(a);},
     processes:a=>{db();return processes(engine,a);},
     grouped:a=>{db();return grouped(engine,a);},
+    groups:a=>{db();return engine.groups(a);},
     sankey:a=>{db();return sankey(engine,a);},
     quality:a=>{db();return quality(engine,a);},
     social:a=>{db();return social(engine,a);},
@@ -172,10 +191,10 @@ export async function startServer({dir,port=0}){
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
-    parameters:a=>{db();return engine.parameters(a.target,a.parameterSet);},
+    parameters:a=>{db();return engine.parameters(a.target);},
     'calculate.options'(a){
-      const s=db(),system=a.target?.type==='ProductSystem'&&s.get('ProductSystem',a.target.id),method=a.method&&s.get('ImpactMethod',a.method);
-      return {sets:(system&&system.parameterSets||[]).map(x=>({name:x.name,baseline:!!x.isBaseline})).filter(x=>x.name),nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};
+      const s=db(),method=a.method&&s.get('ImpactMethod',a.method);
+      return {sets:a.target?.type==='ProductSystem'?engine.sets(a.target.id).filter(x=>x.name):[],nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};
     },
     sensitivity:a=>{db();return engine.sensitivity(a);},
     uncertainty:a=>{db();return engine.uncertainty(a);},

@@ -28,16 +28,21 @@ try{
   await keep(p);
   const unit=(await api('units',{flow:main.flow['@id']}))[1],cat=await keep({'@type':'ImpactCategory',name:'Own',code:'O',refUnit:'pt',direction:'INPUT',source:ref(source),parameters:[{'@type':'Parameter','@id':'par-2',name:'f',value:3,isInputParameter:true,parameterScope:'IMPACT_SCOPE'}],impactFactors:[{flow:ref({...main.flow,'@type':'Flow'}),formula:'f*2',unit:unit.unit,flowProperty:unit.flowProperty,location:ref(place),uncertainty:{distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:6,geomSd:1.2}}]});
   await keep({'@type':'ImpactMethod',name:'Mine',code:'M',source:ref(source),impactCategories:[ref(cat)],nwSets:[{'@type':'NwSet','@id':'nw-1',name:'World',weightedScoreUnit:'pt',factors:[{impactCategory:ref(cat),normalisationFactor:10,weightingFactor:.5}]}]});
+  // The library neither writes nor reads the description of a single value in a parameter set, so none is given here.
+  const sys=(await api('get',{type:'ProductSystem',id:(await api('list',{type:'ProductSystem'}))[0].id})).object,nickel={name:'nickel_recovery',value:.8,context:{'@type':'Process','@id':sys.refProcess['@id']},uncertainty:{distributionType:'UNIFORM_DISTRIBUTION',minimum:.7,maximum:.9}};
+  sys.parameterSets=[{name:'Base',isBaseline:true,description:'b',parameters:[nickel]},{name:'Other',isBaseline:false,parameters:[{...nickel,value:.5,uncertainty:undefined}]}];sys.analysisGroups=[{name:'Core',color:'#257de0',processes:[sys.refProcess]}];
+  const saved=await api('save',{object:sys}),method=await find('ImpactMethod','Mine'),facts=await api('project.system',{id:sys['@id']});made.unshift((await api('get',{type:'ProductSystem',id:sys['@id']})).object);
+  made.unshift(await save({'@type':'Project',name:'Two ways',isWithRegionalization:true,isWithCosts:true,impactMethod:ref(method),nwSet:{'@type':'NwSet','@id':'nw-1',name:'World'},variants:[1,2].map(n=>({name:'V'+n,productSystem:ref(sys),amount:n,unit:facts.unit,flowProperty:facts.flowProperty,allocationMethod:['PHYSICAL_ALLOCATION','USE_DEFAULT_ALLOCATION'][n-1],description:'d'+n,isDisabled:n===2,parameterRedefs:[{...nickel,value:n/4,uncertainty:undefined}]}))}));
   const {id}=await api('file.export',{format:'zolca'});await wait(id);const file=Buffer.from(await (await fetch(at+'/download?id='+id)).arrayBuffer());
   const job=await api('file.start');await post('/file?id='+job.id,file,{'X-Name':'b.zolca'});await api('file.open',{id:job.id});await wait(job.id);
   // openLCA 2.7.1 loses the source of an impact method when it reads a file, so that field is not compared.
   delete made.at(-1).source;
   // Everything that was written must be there again. openLCA adds fields of its own and orders some lists differently.
-  const lost=[],key=x=>JSON.stringify([x?.['@id'],x?.internalId,x?.aspect,x?.allocationType,x?.product?.['@id'],x?.exchange?.internalId,x?.name,x?.flowProperty?.['@id'],x?.position]);
+  const lost=[],key=x=>JSON.stringify([x?.process?.['@id'],x?.['@id'],x?.internalId,x?.aspect,x?.allocationType,x?.product?.['@id'],x?.exchange?.internalId,x?.name,x?.flowProperty?.['@id'],x?.position]);
   const compare=(a,b,where)=>{
     if(a===undefined||a===null||a===''||a===false||Array.isArray(a)&&!a.length)return;
     if(Array.isArray(a)){if(!Array.isArray(b)||a.length!==b.length)return lost.push(where+' has another length');const B=b.map(x=>typeof x==='object'?[key(x),x]:[x,x]);a.forEach((x,i)=>{const k=typeof x==='object'?key(x):x,hit=B.find(y=>y[0]===k);compare(x,hit?hit[1]:b[i],where+'['+i+']');});return;}
-    if(typeof a==='object'){for(const [k,v] of Object.entries(a))if(!['lastChange','version','@type','evidence','lastInternalId','flowType','refUnit'].includes(k)||k==='refUnit'&&!a['@type'])compare(v,b?.[k],where+'.'+k);return;}
+    if(typeof a==='object'){for(const [k,v] of Object.entries(a))if(!['lastChange','version','@type','evidence','lastInternalId','flowType','refUnit','linking','linksDigest'].includes(k)||k==='refUnit'&&!a['@type'])compare(v,b?.[k],where+'.'+k);return;}
     if(typeof a==='number'?!(Math.abs(a-b)<1e-12*Math.max(1,Math.abs(a))):a!==b&&!(typeof b==='string'&&b.startsWith(a)))lost.push(where+': '+JSON.stringify(a)+' became '+JSON.stringify(b));
   };
   for(const o of made){const back=(await api('get',{type:o['@type'],id:o['@id']})).object;compare(o,back,o['@type']+' '+o.name);if(o===made.at(-3)){const e=back.exchanges.find(e=>e.internalId===first.internalId);assert.match(e.description,/Source: Paper, p\. 12/);}}

@@ -35,7 +35,7 @@ const target={type:'ProductSystem',id:'s'},args={target,method:'m'};
 test('a result without a method, with weights and with another parameter set',()=>{
   const {e}=chain(),r=e.calculate({...args,nwSet:'n'});near(r.impacts[0].amount,180);near(r.nw.rows[0].normalised,36);near(r.nw.score,108);assert.equal(r.nw.complete,true);
   near(r.costs.net,30);assert.equal(r.costs.currency,'EUR');
-  near(e.calculate({...args,parameterSet:'two'}).impacts[0].amount,230);assert.throws(()=>e.calculate({...args,parameterSet:'none'}),/no parameter set/);
+  near(e.calculate({...args,target:{...target,set:'two'}}).impacts[0].amount,230);assert.throws(()=>e.calculate({...args,target:{...target,set:'none'}}),/no parameter set/);
   const plain=e.calculate({target});assert.equal(plain.method,null);assert.deepEqual(plain.impacts,[]);near(plain.inventory.find(f=>f.id==='e').amount,18);assert(!plain.warnings.some(w=>w.code==='no-factor'));
 });
 test('values of processes, places, tags, groups, scores and social indicators',()=>{

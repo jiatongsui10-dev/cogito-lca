@@ -1,5 +1,5 @@
 import {invalid} from './errors.mjs';
-import {Matrix} from './solver.mjs';
+import {weigh} from './projects.mjs';
 
 // Everything that can be traced through the supply chain: an impact category, "flow:<id>", "cost:net" or "cost:added".
 // g is what one unit of each product causes directly, up what it causes with its supply chain.
@@ -49,7 +49,10 @@ export function processes(engine,{result,category,query='',sort='direct',offset=
 // Direct values added up by place, folder or tag.
 export function grouped(engine,{result,category,by='location'}){
   const s=engine.state(result),q=subject(engine,s,category),sums=new Map(),total=totalOf(s,q);
-  if(by==='group')return groups(engine,s,q,total);
+  if(by==='group'){
+    if(!s.groups?.some(g=>g.name?.trim()&&g.processes?.length))throw invalid('This product system has no analysis groups');
+    const g=engine.groups({result,category});return {...g,rows:g.rows.map(x=>({key:x.name,label:x.name,amount:x.amount,color:x.color})).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount))};
+  }
   const add=(key,label,v,x)=>{if(!v&&!x)return;const o=sums.get(key)||{key,label,amount:0,count:0,...x};o.amount+=v;o.count++;sums.set(key,o);};
   const place=(id,v)=>{const o=id&&engine.object('Location',id);add(o?id:'',o?.name||'',v,o&&{code:o.code||'',latitude:o.latitude,longitude:o.longitude});};
   if(by==='location'){
@@ -68,34 +71,12 @@ export function grouped(engine,{result,category,by='location'}){
   });else throw invalid('Unknown grouping');
   return {total,unit:q.unit,name:q.name,regional:s.regional,overlap:by==='tag',rows:[...sums.values()].filter(r=>r.amount).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount))};
 }
-// Analysis groups of the product system. A process without a group belongs to the group that it supplies, so its value can be split.
-function groups(engine,s,q,total){
-  const list=(s.system?.analysisGroups||[]).filter(g=>g.name?.trim()&&g.processes?.length);
-  if(!list.length)throw invalid('This product system has no analysis groups');
-  const owner=new Map(list.flatMap(g=>g.processes.map(p=>[p['@id'],g.name]))),n=s.nodes.length,at=s.nodes.map(x=>owner.get(x.process));
-  const names=new Set(list.map(g=>g.name));let top=at[0];
-  if(!top){top=['Top','Base','Root'].find(t=>!names.has(t))||'_Top_';names.add(top);}
-  const open=new Matrix(n,s.columns.map(c=>new Map([...c].filter(([i])=>!at[i])))),rows=[];
-  for(const name of names){
-    const d=new Float64Array(n);for(let j=0;j<n;j++)if(at[j]===name)d[j]=s.x[j];
-    if(name===top&&!at[0])d[0]+=s.demand;
-    const {x}=open.solve(d);let amount=0;for(let j=0;j<n;j++)amount+=q.g[j]*x[j];
-    rows.push({key:name,label:name,amount,color:list.find(g=>g.name===name)?.color});
-  }
-  return {total,unit:q.unit,name:q.name,rows:rows.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount))};
-}
-
 // Normalised and weighted results with one set of the method. A category without a factor counts as 0, as in openLCA.
 export function normalised(method,impacts,id){
   const set=method?.nwSets?.find(x=>x['@id']===id);if(!set)throw invalid('This normalisation and weighting set is not in the method');
-  const by=new Map((set.factors||[]).map(f=>[f.impactCategory?.['@id'],f])),real=v=>typeof v==='number'&&Number.isFinite(v);
-  const norm=[...by.values()].some(f=>real(f.normalisationFactor)),weight=[...by.values()].some(f=>real(f.weightingFactor));
-  const rows=impacts.map(i=>{
-    const f=by.get(i.id),n=real(f?.normalisationFactor)?f.normalisationFactor:0,w=real(f?.weightingFactor)?f.weightingFactor:0,a=i.amount;
-    return {id:i.id,name:i.name,status:i.status,normalised:norm?a===null?null:n?a/n:0:undefined,weighted:weight?a===null?null:norm?n?a*w/n:0:a*w:undefined,factor:!!f&&(!norm||!!n)&&(!weight||real(f.weightingFactor))};
-  });
-  const sum=weight?rows.reduce((s,r)=>s+(r.weighted||0),0):null;
-  return {id,name:set.name,unit:set.weightedScoreUnit||'',normalisation:norm,weighting:weight,rows,score:sum,complete:rows.every(r=>r.factor&&r.status==='valid')};
+  const w=weigh(set,impacts),by=new Map((set.factors||[]).map(f=>[f.impactCategory?.['@id'],f]));
+  const rows=w.rows.map((r,k)=>{const f=by.get(r.id);return {...r,name:impacts[k].name,status:impacts[k].status,factor:!!f&&(!w.normalisation||!!f.normalisationFactor)&&(!w.weighting||Number.isFinite(f.weightingFactor))};});
+  return {...w,id,name:set.name,rows,complete:rows.every(r=>r.factor&&r.status==='valid')};
 }
 
 // Data quality of flows and impacts, as openLCA adds it up: an average of the scores, weighted by each contribution.

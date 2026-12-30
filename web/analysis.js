@@ -1,26 +1,12 @@
 import {L,E,call,button,field,select,number,percent,attempt,csv,save,fill,two,say,svg as S} from './ui.js';
+import {saveFigure} from './figure.js';
 import {land} from './world.js';
 
 const signed=v=>(v>0?'+':'')+percent(v),part=(v,total)=>total?signed(v/Math.abs(total)):'';
 const table=(head,rows,cls='')=>E('div','scroll',E('table',cls,E('thead',{},E('tr',{},head.map(h=>E('th',h[1]||{},h[0]??h)))),E('tbody',{},rows)));
 const num=t=>[t,{class:'num'}],plain=t=>[t];
 
-// A drawing as a picture file. Colours come from the page, so they are written into the copy first.
-export function pictures(svg,name){
-  const copy=()=>{
-    const out=svg.cloneNode(true),from=[svg,...svg.querySelectorAll('*')],to=[out,...out.querySelectorAll('*')];
-    from.forEach((n,i)=>{const c=getComputedStyle(n);for(const p of ['fill','stroke','stroke-width','stroke-dasharray','opacity','fill-opacity','stroke-opacity','font-size','font-weight','text-anchor'])to[i].style.setProperty(p,c.getPropertyValue(p));to[i].style.fontFamily='Segoe UI, Noto Sans SC, Arial, sans-serif';});
-    out.setAttribute('xmlns','http://www.w3.org/2000/svg');const [,,w,h]=svg.getAttribute('viewBox').split(' ').map(Number);out.setAttribute('width',w);out.setAttribute('height',h);
-    const back=S('rect',{width:w,height:h,x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y});back.style.fill=getComputedStyle(document.body).backgroundColor;out.prepend(back);
-    return {text:new XMLSerializer().serializeToString(out),w,h};
-  };
-  return E('div','row pictures',button(L('Save as PNG','保存为 PNG'),attempt(async()=>{
-    const {text,w,h}=copy(),img=new Image(),scale=Math.min(3,8000/Math.max(w,h));
-    await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(Error(L('The picture could not be made','无法生成图片')));img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(text);});
-    const c=E('canvas',{width:Math.round(w*scale),height:Math.round(h*scale)});c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-    save(name+'.png',await new Promise(f=>c.toBlob(f,'image/png')));
-  }),'small'),button(L('Save as SVG','保存为 SVG'),()=>save(name+'.svg',new Blob([copy().text],{type:'image/svg+xml'})),'small'));
-}
+export const pictures=(svg,name)=>E('div','row pictures',['png','svg'].map(t=>button(L('Save as ','保存为 ')+t.toUpperCase(),attempt(()=>saveFigure(svg,name,t)),'small')));
 
 // Every process with its requirement, direct value and value with supply chain.
 export async function everyProcess(args,{reach,name}){
@@ -65,11 +51,11 @@ export async function byGroup(args,{bars,name,groups,setup}){
 }
 
 export function weighted(nw,impacts){
-  if(!nw)return E('p','empty',L('Choose a set for normalisation and weighting above, then calculate again.','请在上方选择标准化与加权方案后重新计算。'));
+  if(!nw)return E('p','empty',L('Choose a set for normalisation and weighting above, then calculate again.','请在上方选择归一化与加权方案后重新计算。'));
   const unit=nw.unit,name=r=>impacts.find(i=>i.id===r.id)?.name||r.name;
-  return E('div',{},nw.score!==null&&E('div','detail-head',E('h2',{},L('Single score','单一评分')),E('span','headline',number(nw.score),E('small',{},unit))),
+  return E('div',{},nw.score!==null&&E('div','detail-head',E('h2',{},L('Single score','单一得分')),E('span','headline',number(nw.score),E('small',{},unit))),
     !nw.complete&&E('p','finding warning',L('Some categories have no factor in this set or no complete result. They are marked below, and the score leaves them out or is incomplete.','部分类别在该方案中没有因子，或结果不完整，已在下方标出，评分因此不完整。')),
-    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','标准化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',number(r.normalised)),nw.weighting&&E('td','num',number(r.weighted)),nw.weighting&&E('td','num share',part(r.weighted||0,nw.score)),E('td',{},!r.factor?E('span','state partial',L('No factor','无因子')):r.status!=='valid'?E('span','state partial',L('Incomplete','不完整')):'')))));
+    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','归一化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',number(r.normalised)),nw.weighting&&E('td','num',number(r.weighted)),nw.weighting&&E('td','num share',part(r.weighted||0,nw.score)),E('td',{},!r.factor?E('span','state partial',L('No factor','无因子')):r.status!=='valid'?E('span','state partial',L('Incomplete','不完整')):'')))));
 }
 
 const risks={NO_OPPORTUNITY:['No opportunity','无机遇'],HIGH_OPPORTUNITY:['High opportunity','高机遇'],MEDIUM_OPPORTUNITY:['Medium opportunity','中等机遇'],LOW_OPPORTUNITY:['Low opportunity','低机遇'],NO_RISK:['No risk','无风险'],VERY_LOW_RISK:['Very low risk','极低风险'],LOW_RISK:['Low risk','低风险'],MEDIUM_RISK:['Medium risk','中等风险'],HIGH_RISK:['High risk','高风险'],VERY_HIGH_RISK:['Very high risk','极高风险'],NOT_APPLICABLE:['Not applicable','不适用'],NO_DATA:['No data','无数据']};
