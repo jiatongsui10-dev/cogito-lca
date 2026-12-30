@@ -93,9 +93,11 @@ export class Matrix{
       }
       if(turn%5===4){
         const r=this.residual(x,d,transpose)/norm;
-        if(r<TOLERANCE||this.spread(x,d,transpose)<ROUNDING)return x;
+        // Small rows can still be far off when the largest one is right, and together they show in a total.
+        const e=this.spread(x,d,transpose);
+        if(e<ROUNDING)return x;
         if(!(r<1e12))return null;
-        if(r>last*.95){if(++stale>8)return this.spread(x,d,transpose)<ACCEPTED?x:null;}else stale=0;
+        if(r>last*.95){if(++stale>8)return r<TOLERANCE||e<ACCEPTED?x:null;}else stale=0;
         last=r;
       }
     }
