@@ -1,0 +1,56 @@
+import {parentPort,workerData as job} from 'node:worker_threads';
+import {closeSync,writeFileSync,openSync,readFileSync,readdirSync,writeSync,copyFileSync,rmSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import path from 'node:path';
+import {Store} from '../core/store.mjs';
+import {order,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
+import {converter,convert} from './converter.mjs';
+
+// Runs next to the app, so that the window stays usable while millions of rows are read or written.
+let child;parentPort.on('message',m=>{if(m==='cancel'){child?.kill();process.exit(9);}});
+const say=o=>parentPort.postMessage(o);
+const tell=o=>{if(o.stage)say({stage:o.stage,done:o.done,total:o.total});else if(o.found)say({found:o.found,version:o.version});};
+
+async function read(){
+  const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]};
+  // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
+  store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
+  store.db.exec('BEGIN IMMEDIATE');
+  try{
+    if(converter()){
+      copyFileSync(new URL('../core/reference.json',import.meta.url),path.join(job.folder,'units.json'));
+      await convert(job.folder,['read','in','work','units.json'],o=>{
+        if(o.problem)return result.problems.push([o.problem,o.count]);
+        if(!o.object)return tell(o);
+        const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
+        if(exists&&job.mode!=='replace'){result.kept++;return;}
+        store.write(o.object);store.touched.clear();result[exists?'updated':'added']++;
+      },c=>{child=c;});
+    }else{
+      // Without the converter, openLCA 2 packages still work.
+      for(const f of readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile())){
+        const {objects}=await readPackage(readFileSync(path.join(f.parentPath,f.name)));say({found:'jsonld'});
+        store.db.exec('COMMIT');const r=importObjects(store,objects,job.mode);for(const k of ['added','updated','kept'])result[k]+=r[k];store.db.exec('BEGIN IMMEDIATE');
+      }
+    }
+    store.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),'Import: '+result.added+' added, '+result.updated+' updated','import');
+    store.bump();say({stage:'finish',done:0,total:0});store.db.exec('COMMIT');
+    if(job.fresh)store.db.exec('PRAGMA journal_mode=WAL;ANALYZE');
+  }catch(e){try{store.db.exec('ROLLBACK');}catch{}store.close();throw e;}
+  store.close();return result;
+}
+
+async function write(){
+  if(job.format==='jsonld'&&!converter()){const store=new Store(job.database);try{writeFileSync(path.join(job.folder,job.result),await writePackage(store));}finally{store.close();}return {};}
+  const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');
+  db.exec('BEGIN');
+  try{
+    let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
+    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,row.json+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
+  }finally{closeSync(out);db.close();}
+  await convert(job.folder,['write','objects.ndjson','work',job.result,job.format],tell,c=>{child=c;});
+  rmSync(file,{force:true});return {};
+}
+try{const result=await(job.format?write():read());say({result});}
+catch(e){if(!e.statusCode)console.error(e);say({error:e.statusCode?e.message:'Unexpected error: '+e.message});}
+parentPort.close();

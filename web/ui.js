@@ -14,7 +14,7 @@ const zh=[
   [/^(\d+) of (\d+) elementary flows have no factor in this method$/,'$2 个基本流中有 $1 个在此方法中没有特征化因子'],
   [/^This method covers none.*$/,'此方法不含该系统的任何基本流，下面的零不是有效结果'],
   [/^Several products and no allocation\. .*$/,'多产品过程未设分配，每个产品都计入全部负荷，联产品相加会重复计算'],[/^Several products and no allocation method$/,'有多个产品但未设分配方法'],
-  [/^Physical allocation factors were missing.*$/,'缺少物理分配因子，已按产品量推算'],[/^Allocation factors add up to (.+) instead of 1$/,'分配因子之和为 $1，应为 1'],
+  [/^Physical allocation factors were missing.*$/,'缺少物理分配因子，已按产品量推算'],[/^Several products, and .* factors are missing.*$/,'多产品过程缺少所用产品的分配因子，与 openLCA 相同，该产品计入全部负荷'],[/^Allocation factors add up to (.+) instead of 1$/,'分配因子之和为 $1，应为 1'],
   [/^No description of scope, year or data source$/,'未说明范围、年份或数据来源'],[/^No location$/,'未填写地点'],[/^Only the reference flow is listed$/,'仅列出参考流'],
   [/^"(.+)" is an estimate that still needs a source$/,'「$1」为估计值，仍需补充来源'],[/^"(.+)" is listed twice on the same side$/,'「$1」在同一侧重复列出'],
   [/^"(.+)" has the amount 0$/,'「$1」的数量为 0'],[/^"(.+)" has a negative amount$/,'「$1」的数量为负'],
@@ -27,24 +27,31 @@ const zh=[
   [/^The type of a flow in use cannot change$/,'使用中的流不能更改类型'],[/^An import cannot be undone.*$/,'导入无法撤销，请先用单独的数据库试导入'],
   [/^This object was changed again later\. .*$/,'该对象之后又有修改，请先撤销较晚的修改'],[/^Unknown parameter "(.+)"$/,'未知参数「$1」'],
   [/^Choose a unit that fits "(.+)"$/,'请为「$1」选择匹配的单位'],[/^This package uses the openLCA 1 format\..*$/,'该文件为 openLCA 1 格式，请用 openLCA 2 打开后重新导出 JSON-LD'],
-  [/^No openLCA JSON-LD data was found.*$/,'文件中没有 openLCA JSON-LD 数据。ecoSpold 或 ILCD 请先导入 openLCA 2 再导出 JSON-LD']
+  [/^No openLCA JSON-LD data was found.*$/,'文件中没有 openLCA JSON-LD 数据'],[/^No openLCA, ecoSpold, ILCD, SimaPro CSV or Excel process data was found in this file$/,'文件中没有 openLCA、ecoSpold、ILCD、SimaPro CSV 或 Excel 过程数据'],
+  [/^"(.+)" is damaged or not complete$/,'「$1」已损坏或不完整'],[/^This backup holds no openLCA database.*$/,'该备份中没有可打开的 openLCA 数据库'],[/^This backup comes from a newer openLCA version.*$|^This package comes from a newer openLCA version.*$/,'该文件来自更新版本的 openLCA，本程序尚不能读取'],
+  [/^This backup comes from an openLCA version that is too old to read$/,'该备份的 openLCA 版本过旧，无法读取'],[/^This database uses the openLCA library (.+?)\. A backup .*$/,'该数据库使用 openLCA 库 $1。备份不含库中的数据，结果会不完整。请使用不带库的数据库版本。'],
+  [/^openLCA library packages cannot be opened\..*$/,'无法打开 openLCA 库文件，请使用该数据库的 .zolca 版本'],[/^This package uses openLCA libraries.*$/,'该文件使用 openLCA 库，但不含库中的数据'],
+  [/^Open one openLCA backup at a time$/,'每次只能打开一个 openLCA 备份'],[/^Open the openLCA .* separately from the other files$/,'请将 openLCA 文件与其他文件分开打开'],
+  [/^No process, flow or impact method could be read from these files(.*)$/,'未能从这些文件读取任何过程、流或评价方法$1'],[/^Not enough free disk space: about (\d+) GB is needed and (\d+) GB is free$/,'磁盘空间不足：约需 $1 GB，可用 $2 GB'],[/^There is not enough free disk space$/,'磁盘空间不足'],
+  [/^This computer has too little free memory for this file$/,'可用内存不足，无法读取该文件'],[/^The file converter is missing\..*$/,'缺少文件转换组件，请重新安装 Cogito LCA'],[/^The file could not be read: (.*)$/,'无法读取文件：$1'],
+  [/^Wait until the (import|current import or export) has finished$/,'请等待导入或导出完成'],[/^This database has no processes to export$/,'该数据库没有可导出的过程'],
+  [/^Process data sets in the file that could not be imported$/,'文件中未能导入的过程数据集']
 ];
 export function say(message){
   if(ui.language!=='zh')return message;
   for(const [pattern,text] of zh)if(pattern.test(message))return message.replace(pattern,text);
   return message;
 }
-async function post(url,body,raw){
+async function post(url,body,headers={}){
   let res;
-  try{res=await fetch(url,{method:'POST',headers:{'X-Key':key},body});}catch{throw Error(L('The calculation service does not respond. Restart Cogito LCA.','计算服务没有响应，请重新启动 Cogito LCA。'));}
-  if(raw&&res.ok)return res.blob();
+  try{res=await fetch(url,{method:'POST',headers:{'X-Key':key,...headers},body});}catch{throw Error(L('The calculation service does not respond. Restart Cogito LCA.','计算服务没有响应，请重新启动 Cogito LCA。'));}
   const data=await res.json();
   if(!res.ok)throw Error(say(data.error));
   return data;
 }
 export const call=(method,args={})=>post('/api/'+method,JSON.stringify(args));
-export const upload=(file,mode)=>post('/import?mode='+mode,file);
-export const exportAll=()=>post('/export','{}',true);
+export const send=(id,file)=>post('/file?id='+id,file,{'X-Name':encodeURIComponent(file.name)});
+export function downloadJob(id){const a=E('a',{href:'/download?id='+id,download:''});document.body.append(a);a.click();a.remove();}
 
 export function E(tag,props={},...children){
   const el=document.createElement(tag);
@@ -62,6 +69,7 @@ const shapes={
   scenarios:'M3 13.5V8M8 13.5v-11M13 13.5V6',
   history:'M2.6 6.3A5.6 5.6 0 1 1 2.4 9M2.3 2.8v3.5h3.5M8 5v3.2l2.1 1.3',
   transfer:'M5 13V3.5M2.5 6 5 3.5 7.5 6M11 3v9.5M8.5 10l2.5 2.5 2.5-2.5',
+  open:'M2 12.5v-9h4l1.5 2H14v7zM2 7.5h12',
   settings:'M2 5h5.5M11.5 5H14M2 11h2.5M8.5 11H14M11.5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM8.5 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
   assistant:'M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
   ProductSystem:'M2 3h4v3H2zM10 3h4v3h-4zM10 10h4v3h-4zM6 4.5h4M12 6v4',
@@ -102,7 +110,7 @@ export function toast(text,action){
 }
 export const attempt=fn=>async(...a)=>{try{return await fn(...a);}catch(e){toast(e.message);}};
 export function dialog(title,content,actions=[]){
-  const d=E('dialog',{},E('header',{},E('h2',{},title),button('×',()=>d.close(),'icon',{'aria-label':L('Close','关闭')})),E('div','body',content),actions.length&&E('footer',{},actions));
+  const d=E('dialog',{},E('header',{},E('h2',{},title),button('×',()=>d.close(),'icon',{'aria-label':L('Close','关闭')})),E('div','body',content),actions.length>0&&E('footer',{},actions));
   d.onclose=()=>setTimeout(()=>d.remove(),still()?0:200);document.body.append(d);d.showModal();return d;
 }
 export const ask=(title,text,yes)=>new Promise(resolve=>{

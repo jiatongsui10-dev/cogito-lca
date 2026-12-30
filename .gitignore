@@ -2,3 +2,5 @@ node_modules/
 release/
 *.sqlite*
 *.log
+converter/cache/
+converter/dist/

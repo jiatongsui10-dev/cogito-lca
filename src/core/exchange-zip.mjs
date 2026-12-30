@@ -3,7 +3,7 @@ import {folders} from './store.mjs';
 import {invalid} from './errors.mjs';
 
 // openLCA 2 JSON-LD packages. Order matters on import: units before flows, flows before processes.
-const order=['Location','UnitGroup','FlowProperty','Currency','Source','Actor','DQSystem','SocialIndicator','Flow','Parameter','Process','ImpactCategory','ImpactMethod','ProductSystem','Project','Result','Epd'];
+export const order=['Location','UnitGroup','FlowProperty','Currency','Source','Actor','DQSystem','SocialIndicator','Flow','Parameter','Process','ImpactCategory','ImpactMethod','ProductSystem','Project','Result','Epd'];
 
 export async function readPackage(buffer){
   let zip;
@@ -26,7 +26,7 @@ export async function readPackage(buffer){
     o['@type']=type;by.get(type).push(o);
   }
   const objects=order.flatMap(t=>by.get(t));
-  if(!objects.length)throw invalid('No openLCA JSON-LD data was found in this file. ecoSpold and ILCD packages must first be imported into openLCA 2 and exported as JSON-LD.');
+  if(!objects.length)throw invalid('No openLCA JSON-LD data was found in this file');
   return {objects,skipped};
 }
 
@@ -47,7 +47,7 @@ export function importObjects(store,objects,mode='keep'){
 
 export async function writePackage(store){
   const zip=new JSZip();
-  zip.file('olca-schema.json','{"version":2}');
+  zip.file('olca-schema.json','{"version":2}');zip.file('openlca.json','{"schemaVersion":2}');
   for(const [type,folder] of Object.entries(folders))for(const row of store.each(type)){
     const id=JSON.parse(row.json)['@id'];
     zip.file(folder+'/'+id+'.json',row.json);

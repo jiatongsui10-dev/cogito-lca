@@ -1,0 +1,21 @@
+The converter is a separate program that Cogito LCA starts to read openLCA backups, ecoSpold and ILCD files.
+Its own code (convert.jar) is under the MIT licence of Cogito LCA. It uses these unmodified open-source parts:
+
+olca-core, olca-io, olca-ilcd, olca-ecospold, olca-formula, olca-commons, olca-simapro-csv, npy (GreenDelta)  Mozilla Public License 2.0
+  Source code: https://github.com/GreenDelta/olca-modules and https://repo1.maven.org/maven2/org/openlca/
+Apache POI, XMLBeans, SparseBitSet                         Apache License 2.0
+curvesapi                                                  BSD 3-Clause
+EclipseLink                                                Eclipse Public License 2.0 or Eclipse Distribution License 1.0
+JTS                                                        Eclipse Public License 2.0 or Eclipse Distribution License 1.0
+Jakarta Persistence                                        Eclipse Public License 2.0 or Eclipse Distribution License 1.0
+JAXB, Jakarta XML Binding, Jakarta and Angus Activation    Eclipse Distribution License 1.0
+Apache Derby, Apache Commons, Apache Log4j API, Guava, Gson, HikariCP    Apache License 2.0
+Protocol Buffers, ASM                                      BSD 3-Clause
+GNU Trove 3                                                GNU Lesser General Public License 2.1
+  Source code: https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/
+SLF4J                                                      MIT License
+XZ for Java                                                0BSD
+Java runtime (Eclipse Temurin 25)                          GNU General Public License 2 with Classpath Exception, see java/legal
+
+These names are the property of their owners. openLCA is a trademark of GreenDelta; Cogito LCA is not affiliated with GreenDelta.
+Each library in the folder "lib" can be replaced with another version of the same library.

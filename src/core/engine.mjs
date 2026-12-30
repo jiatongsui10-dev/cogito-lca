@@ -35,12 +35,32 @@ export function sample(u,value,random=Math.random){
 
 export class Engine{
   constructor(store){this.store=store;this.reset();}
-  reset(){this.cache=new Map();this.results=new Map();this.revision=this.store.revision;}
-  fresh(){if(this.revision!==this.store.revision){const kept=this.results;this.reset();this.results=kept;}}
+  reset(){this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.revision=this.store.revision;this.store.touched.clear();}
+  // After an edit only the changed objects are read again. An import that ran next to the app changes everything.
+  fresh(all=false){
+    const {store,cache}=this;
+    if(all){const kept=this.results;this.reset();this.results=kept;}
+    else if(this.revision!==store.revision){
+      let refit=false;
+      for(const key of store.touched){const [type,id]=key.split('|');this.kinds.get(type)?.delete(id);if(type!=='Process')refit=true;}
+      if(refit)for(const p of this.kinds.get('Process')?.values()||[])if(p)p.ready=null;
+      cache.delete('#globals');for(const key of cache.keys())if(key.startsWith('#p'))cache.delete(key);
+      this.revision=store.revision;
+    }
+    store.touched.clear();
+  }
   object(type,id){
-    const key=type+id;
-    if(!this.cache.has(key))this.cache.set(key,id?this.store.get(type,id):null);
-    return this.cache.get(key);
+    let kind=this.kinds.get(type);if(!kind)this.kinds.set(type,kind=new Map());
+    let o=kind.get(id);
+    if(o===undefined){o=id?this.store.get(type,id):null;if(o&&type==='Process')o=this.slim(o);kind.set(id,o);}
+    return o;
+  }
+  // A background database has more than a million exchanges. Only what a calculation needs is kept, and equal references are shared.
+  slim(p){
+    const same=r=>{const id=r?.['@id'];if(!id)return undefined;let o=this.shared.get(id);if(!o)this.shared.set(id,o={'@id':id});return o;};
+    return {'@id':p['@id'],name:p.name,location:p.location&&{'@id':p.location['@id'],name:p.location.name},parameters:p.parameters,defaultAllocationMethod:p.defaultAllocationMethod,allocationFactors:p.allocationFactors,
+      exchanges:p.exchanges?.map(e=>({flow:same(e.flow),amount:e.amount,amountFormula:e.amountFormula,internalId:e.internalId,isInput:!!e.isInput,isAvoidedProduct:!!e.isAvoidedProduct,isQuantitativeReference:!!e.isQuantitativeReference,
+        defaultProvider:same(e.defaultProvider),flowProperty:same(e.flowProperty),unit:same(e.unit),location:same(e.location),uncertainty:e.uncertainty}))};
   }
   // Factor that turns an amount in the given unit and property into the reference unit of the flow.
   toReference(flow,property,unit){
@@ -122,12 +142,12 @@ export class Engine{
       const p=this.object('Process',pid);
       const local=scope(p.parameters||[],globals,sampled(p.parameters||[],processValues.get(pid)||{}));
       const list=[];
-      for(const e of p.exchanges||[]){
-        const flow=this.object('Flow',e.flow?.['@id']);
+      p.ready??=(p.exchanges||[]).map(e=>{const flow=this.object('Flow',e.flow?.['@id']);return {e,flow,factor:flow&&this.toReference(flow,e.flowProperty?.['@id'],e.unit?.['@id'])};});
+      for(const {e,flow,factor} of p.ready){
         if(!flow){warnings.add('missing-flow','An exchange points to a flow that is not in the database and was left out',{id:pid,name:p.name});continue;}
         let amount=e.amountFormula?.trim()?local.evaluate(e.amountFormula):random?sample(e.uncertainty,e.amount,random):e.amount;
         if(!Number.isFinite(amount))amount=0;
-        list.push({e,flow,amount:amount*this.toReference(flow,e.flowProperty?.['@id'],e.unit?.['@id'])});
+        list.push({e,flow,amount:amount*factor});
       }
       evaluated.set(pid,list);
       return list;
@@ -215,13 +235,15 @@ export class Engine{
       return ()=>factors[0].value;
     }
     const property=f=>(f.flowProperties?.find(p=>p.isRefFlowProperty)||f.flowProperties?.[0])?.flowProperty?.['@id'];
-    const same=new Set(made.map(x=>property(x.flow)));
-    if(kind==='PHYSICAL_ALLOCATION'&&same.size===1){
-      const total=made.reduce((s,x)=>s+x.amount,0),own=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
+    if(allocation==='PHYSICAL'&&new Set(made.map(x=>property(x.flow))).size===1){
+      const total=made.reduce((s,x)=>s+x.amount,0),mine=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
       warnings.add('allocation-derived','Physical allocation factors were missing and were derived from the product amounts',where);
-      return ()=>own/total;
+      return ()=>mine/total;
     }
-    throw invalid('"'+p.name+'" has several products but no '+kind.toLowerCase().replaceAll('_',' ')+' factors');
+    if(allocation!=='DEFAULT')throw invalid('"'+p.name+'" has several products but no '+kind.toLowerCase().replaceAll('_',' ')+' factors');
+    // openLCA counts a missing factor as 1. The same is done here, but not silently.
+    warnings.add('allocation-missing','Several products, and '+kind.toLowerCase().replaceAll('_',' ')+' factors are missing for the product used. It carries the full burden, as in openLCA',where);
+    return ()=>1;
   }
   factors(methodId,globals){
     const method=this.store.need('ImpactMethod',methodId);

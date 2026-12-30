@@ -54,8 +54,10 @@ try{
   await page.waitForFunction(()=>/^Result: /m.test(document.querySelector('.tabs').innerText));for(const n of [1,2,3])assert.equal(await visit(n),before[n-1]);assert.equal(calculations,0);
   await page.locator('#app>header').getByRole('button',{name:'Settings'}).click();await page.locator('dialog select').first().selectOption('zh');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.locator('.tab button:not(.x)').last().click();await page.locator('.kinds').getByText('过程').waitFor();
-  await b('导入 / 导出').click();const d=page.waitForEvent('download');await b('导出当前数据库').click();await (await d).saveAs(path.join(out,'export.zip'));
-  await page.locator('dialog input[type=file]').setInputFiles(path.join(out,'export.zip'));await b('导入',{exact:true}).click();await page.getByText(/新增 0，更新 0/).waitFor();
+  // Export, add the file to the same database, then open it as a database of its own.
+  await b('导入 / 导出').click();await page.locator('dialog select').last().selectOption('jsonld');const d=page.waitForEvent('download');await b('导出当前数据库').click();await (await d).saveAs(path.join(out,'export.zip'));
+  await page.locator('dialog[open]').waitFor({state:'detached'});
+  await b('导入 / 导出').click();{const c=page.waitForEvent('filechooser');await b('选择文件').click();await (await c).setFiles(path.join(out,'export.zip'));}await page.getByText(/新增 0，更新 0/).waitFor();
   // With reduced motion nothing may move, and every view still has to work.
   await page.emulateMedia({reducedMotion:'reduce'});await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
   await page.locator('.tab button').filter({hasText:'结果：'}).first().click();await page.locator('.segments button').nth(3).click();await page.locator('.bar-row').first().waitFor();

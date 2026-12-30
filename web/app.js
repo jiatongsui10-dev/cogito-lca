@@ -1,8 +1,9 @@
-import {ui,L,E,call,upload,exportAll,button,field,select,toast,attempt,dialog,ask,save,kinds,two,number,icon,mark} from './ui.js';
+import {ui,L,E,call,button,field,select,toast,attempt,dialog,ask,kinds,two,number,icon,mark} from './ui.js';
 import {enter,glide,still} from './motion.js';
 import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
+import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
 export const app={state:null,tabs:[],active:null,expanded:new Set(),kind:'ProductSystem',query:''};
 const root=document.querySelector('#app');
@@ -61,9 +62,9 @@ const views={
 
 function paintHeader(){
   const s=app.state,header=root.querySelector('header');
-  const list=select([...s.databases.map(n=>[n,n]),['+',L('New database…','新建数据库…')]],s.database,async e=>{
+  const list=select([...s.databases.map(n=>[n,n]),['^',L('Open a database file…','打开数据库文件…')],['+',L('New database…','新建数据库…')]],s.database,async e=>{
     const v=e.target.value;e.target.value=s.database;
-    if(v==='+')return create();
+    if(v==='+')return create();if(v==='^')return choose(openFiles);
     if(app.tabs.some(t=>t.dirty)&&!await ask(L('Unsaved changes','未保存的修改'),L('Switch the database and lose unsaved changes?','切换数据库并放弃未保存的修改？'),L('Switch','切换')))return;
     await attempt(async()=>{app.state=await call('db.open',{name:v});dropTabs();assistant.reset();await refresh();home();})();
   },{'aria-label':L('Database','数据库')});
@@ -122,13 +123,15 @@ function paintTabs(){
   }
   for(const b of nav.querySelectorAll('.item'))b.setAttribute('aria-current',String(b.dataset.id===app.active?.id));
 }
-function home(){
+export const resetAssistant=()=>assistant.reset();
+export function home(){
   if(app.active)return;
   const s=app.state;
   if(!s?.database){
     stage.replaceChildren(E('div','welcome',E('img',{src:'mark.svg',alt:'',class:'logo'}),E('h1',{},L('Start with a database','从数据库开始')),
-      E('p',{},L('Open the demo to see a complete battery recycling model, or start empty and import your own data.','打开示例可查看完整的电池回收模型，也可新建空库再导入自己的数据。')),
-      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();}),'primary'),button(L('New empty database','新建空数据库'),create)),
+      E('p',{},L('Open your own database file, look at a complete battery recycling model, or start empty.','打开自己的数据库文件，查看完整的电池回收示例，或从空库开始。')),
+      E('button',{type:'button',class:'drop',onclick:()=>choose(openFiles)},icon('open'),E('strong',{},L('Open a database file','打开数据库文件')),E('span',{},L('Choose files or drop them here','选择文件，或拖放到此处')),E('small',{},readable())),
+      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),create)),
       s.databases.length?[E('h3',{},L('Your databases','已有数据库')),E('div','recent',s.databases.map(n=>E('div',{},button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();}),'link'))))]:null));
     enter(stage.firstChild,{y:8,duration:260});return;
   }
@@ -138,7 +141,7 @@ function home(){
   stage.replaceChildren(E('div','welcome',E('h1',{},s.database),
     s.demo&&E('p','note',L('Demo data. Apart from the GWP100 factors, the numbers are invented.','示例数据。除 GWP100 因子外，数值均为虚构。')),
     E('div','stats',Object.entries(kinds).map(([k,t])=>E('button',{type:'button',onclick:()=>{app.kind=k;paintNav();}},icon(k),E('strong',{},(c[k]||0).toLocaleString()),E('span',{},two(t))))),
-    E('div','row',button(mark('calculate',L('Calculate','计算')),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),button(mark('plus',L('New process','新建过程')),()=>fresh('Process')),button(mark('transfer',L('Import data','导入数据')),transfer)),systems));
+    E('div','row',button(mark('calculate',L('Calculate','计算')),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),button(mark('plus',L('New process','新建过程')),()=>fresh('Process')),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles)),button(mark('transfer',L('Import data','导入数据')),transfer)),systems));
   if(first)enter(stage.firstChild,{y:8,duration:260});
   attempt(async()=>{
     const rows=await call('list',{type:'ProductSystem',limit:6});if(!rows.length)return;
@@ -154,14 +157,13 @@ function create(){
   name.focus();
 }
 function transfer(){
-  const file=E('input',{type:'file',accept:'.zip'}),mode=select([['keep',L('Keep the version already here','保留现有版本')],['replace',L('Replace with the imported version','用导入版本覆盖')]]);
+  const mode=modes(),format=select(exportFormats());
   const status=E('p','note'),port=E('input',{type:'number',value:8080,min:1024,max:65535}),remote=E('div','remote');
   const report=r=>L(r.added+' added, '+r.updated+' updated, '+r.kept+' kept','新增 '+r.added+'，更新 '+r.updated+'，保留 '+r.kept);
   const done=async r=>{status.textContent=report(r);await refresh();reloadTabs();home();};
   const busy=(b,fn)=>async()=>{b.disabled=true;status.textContent=L('Working…','处理中…');try{await fn();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};
-  const load=button(L('Import','导入'),()=>{},'primary'),connect=button(L('Connect','连接'),()=>{}),out=button(L('Export this database','导出当前数据库'),()=>{});
-  load.onclick=busy(load,async()=>{if(!file.files[0])throw Error(L('Choose a file','请选择文件'));await done(await upload(file.files[0],mode.value));});
-  out.onclick=busy(out,async()=>{save(app.state.database+'.zip',await exportAll());status.textContent=L('Exported. openLCA 2 can import this file as JSON-LD.','已导出。openLCA 2 可按 JSON-LD 导入该文件。');});
+  const connect=button(L('Connect','连接'),()=>{});
+  const load=button(mark('open',L('Choose files','选择文件')),()=>choose(files=>{d.close();openFiles(files,{into:true,mode:mode.value});}),'primary'),out=button(L('Export this database','导出当前数据库'),()=>{d.close();exportFile(format.value);});
   connect.onclick=busy(connect,async()=>{
     const r=await call('olca.list',{port:+port.value});status.textContent='';
     const all=[...r.systems.map(x=>({...x,type:'ProductSystem'})),...r.methods.map(x=>({...x,type:'ImpactMethod'})),...r.processes.map(x=>({...x,type:'Process'}))],chosen=new Map();
@@ -174,10 +176,10 @@ function transfer(){
     });
     q.oninput=paint;label();paint();remote.replaceChildren(q,list,copy);
   });
-  dialog(L('Import and export','导入与导出'),[
-    E('h3',{},L('From a file','从文件导入')),E('p','note',L('openLCA 2 JSON-LD packages (.zip).','openLCA 2 导出的 JSON-LD 包（.zip）。')),file,field(L('If an object already exists','对象已存在时'),mode),load,
+  const d=dialog(L('Import and export','导入与导出'),[
+    E('h3',{},L('Add a file to this database','将文件添加到当前数据库')),E('p','note',readable()),field(L('If an object already exists','对象已存在时'),mode),load,
     E('h3',{},L('From a running openLCA 2','从运行中的 openLCA 2 复制')),E('p','note',L('Open the database in openLCA and start Tools → Developer tools → IPC server.','在 openLCA 打开数据库，并启动 工具 → 开发者工具 → IPC 服务器。')),E('div','row',field(L('Port','端口'),port),connect),remote,
-    E('h3',{},L('Export','导出')),out,status]);
+    status,E('h3',{},L('Export','导出')),field(L('Format','格式'),format,L('ecoSpold, ILCD, SimaPro CSV and Excel cannot hold everything in a model, such as product systems. Use an openLCA format for a complete copy.','ecoSpold、ILCD、SimaPro CSV 和 Excel 无法保存模型的全部内容，例如产品系统。需要完整副本请使用 openLCA 格式。')),out]);
 }
 async function settings(){
   const s=app.state,engines=E('div',{},E('p','note',L('Looking for installed assistants…','正在查找已安装的助手…')));
@@ -210,5 +212,5 @@ root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);
 assistant=assistantPanel(side);
 try{
   app.state=await call('state');if(app.state.language)ui.language=app.state.language;applyTheme();
-  await refresh();home();assistant.engines();
+  await refresh();home();assistant.engines();acceptDrops();if(app.state.job)resume(app.state.job);
 }catch(e){root.replaceChildren(E('p','empty',e.message));}

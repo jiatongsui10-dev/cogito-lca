@@ -9,15 +9,19 @@ import {Engine} from './core/engine.mjs';
 import {seed,demo} from './core/sample.mjs';
 import {plan,check,review,settle} from './core/operations.mjs';
 import {scope} from './core/formula.mjs';
-import {readPackage,writePackage,importObjects} from './core/exchange-zip.mjs';
+import {importObjects} from './core/exchange-zip.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
 import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
+import {Jobs} from './files/jobs.mjs';
 
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
+// Refused while a file is being read into the open database.
+const changes=['save','remove','operations','undo','scenario.save','scenario.remove','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter'];
 
 export async function startServer({dir,port=0}){
@@ -37,8 +41,16 @@ export async function startServer({dir,port=0}){
   function open(n){
     if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');
     if(copying)throw invalid('Wait until copying from openLCA has finished');
+    if(jobs.writing)throw invalid('Wait until the import has finished');
     assistant.stopAll();
     const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
+  }
+  const jobs=new Jobs(dir);
+  // The name of a file becomes the name of its database.
+  function freeName(text){
+    let base=String(text||'').replace(/\.(zolca|zip|7z|spold|xml|csv|xlsx)$/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/^[. ]+/,'').slice(0,70).replace(/[. ]+$/,'')||'Imported data';
+    if(/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base))base='Imported data';
+    const taken=names().map(n=>n.toLowerCase());let n=base;for(let i=2;taken.includes(n.toLowerCase());i++)n=base+' '+i;return n;
   }
   const db=()=>{if(!store)throw invalid('Open or create a database first');return store;};
   const assistant=new Assistant({dir,port:()=>address,context:()=>{db();return {database:name};}});
@@ -50,7 +62,7 @@ export async function startServer({dir,port=0}){
     open(n);
   }
   const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',
-    language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error}});
+    language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error},job:jobs.current});
   const api={
     state,
     settings(a){
@@ -95,6 +107,22 @@ export async function startServer({dir,port=0}){
       return {batch:store.commit('Delete '+o.name,'person',[{type:a.type,id:a.id,object:null}])};
     },
     operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes);return {batch,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
+    'file.start':()=>({id:jobs.start().id}),
+    // Files become a database of their own, or are added to the open one.
+    'file.open'(a){
+      const job=jobs.need(a.id);if(!job.names.length)throw invalid('Choose a file');if(job.state!=='receiving')throw invalid('This import has already started');
+      if(a.into){
+        const target=db(),e=engine;if(copying)throw invalid('Wait until copying from openLCA has finished');
+        jobs.run(job,{database:target.file,mode:a.mode==='replace'?'replace':'keep'},()=>{if(store===target)e.fresh(true);});
+      }else{
+        const temporary=path.join(job.folder,'new.sqlite');job.fresh=true;
+        jobs.run(job,{database:temporary,fresh:true},result=>{const n=freeName(job.names.length>1?(labels[job.found]||'Imported')+' data':job.names[0]);fs.renameSync(temporary,file(n));open(n);return {result:{...result.result,database:n}};});
+      }
+      return {};
+    },
+    'file.view':a=>jobs.view(a.id),
+    'file.cancel':a=>{jobs.cancel(a.id);return {};},
+    'file.export':a=>{db();return jobs.export(store.file,name,a.format);},
     history:()=>db().history(),
     undo:a=>({label:db().undo(a.batch)}),
     calculate:a=>{db();return engine.calculate(a);},
@@ -172,19 +200,14 @@ export async function startServer({dir,port=0}){
       }
       if(req.method==='POST'){
         if(!same(req.headers['x-key'],secret))return send(403,{error:'Reload the window'});
-        if(url.pathname==='/import'){
-          const {objects,skipped}=await readPackage(await body(req,1.5e9));
-          return send(200,{...importObjects(db(),objects,url.searchParams.get('mode')||'keep'),skipped});
-        }
-        if(url.pathname==='/export'){
-          const data=await writePackage(db());
-          res.writeHead(200,{'Content-Type':'application/zip'});return res.end(data);
-        }
+        if(url.pathname==='/file'){await jobs.receive(url.searchParams.get('id'),decodeURIComponent(req.headers['x-name']||''),req);return send(200,{});}
         const method=url.pathname.slice(5);
         if(!url.pathname.startsWith('/api/')||!Object.hasOwn(api,method))return send(404,{error:'Not found'});
+        if(jobs.writing&&changes.includes(method))throw invalid('Wait until the import has finished');
         return send(200,await api[method](JSON.parse((await body(req,5e7)).toString()||'{}'))??{});
       }
       if(req.method!=='GET')return send(405,{error:'Method not allowed'});
+      if(url.pathname==='/download')return jobs.download(url.searchParams.get('id'),res);
       const asset=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if(!/^[\w-]+\.(html|js|css|svg)$/.test(asset))return send(404,{error:'Not found'});
       let data=await readFile(path.join(web,asset)).catch(()=>null);
@@ -205,5 +228,5 @@ export async function startServer({dir,port=0}){
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
   address=server.address().port;
   try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);}
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
 }

@@ -22,11 +22,12 @@ export function supplies(process,typeOf){
 
 export class Store{
   constructor(file){
-    this.file=file;
+    this.file=file;this.touched=new Set();
     this.db=new DatabaseSync(file);
-    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
       CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
+      CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
       CREATE TABLE IF NOT EXISTS providers(flow TEXT NOT NULL,process TEXT NOT NULL,PRIMARY KEY(flow,process)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_process ON providers(process);
       CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY,at TEXT NOT NULL,label TEXT NOT NULL,actor TEXT NOT NULL,undone INTEGER NOT NULL DEFAULT 0);
@@ -96,13 +97,14 @@ export class Store{
   write(o){
     const type=o?.['@type'],id=o?.['@id'];
     if(!folders[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
+    this.touched.add(type+'|'+id);
     this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),JSON.stringify(o));
     if(type==='Process'){
       this.q.clear.run(id);
       for(const flow of supplies(o,f=>this.flowType(f)))this.q.provide.run(flow,id);
     }
   }
-  erase(type,id){this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  erase(type,id){this.touched.add(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
   transaction(fn){
     this.db.exec('BEGIN IMMEDIATE');
     try{const value=fn();this.db.exec('COMMIT');return value;}
