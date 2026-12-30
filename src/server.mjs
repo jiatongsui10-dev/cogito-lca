@@ -29,6 +29,7 @@ import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
 import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
+import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
@@ -38,7 +39,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project'];
@@ -78,6 +79,8 @@ export async function startServer({dir,port=0}){
   const connections=new Connections({software:'Cogito LCA '+software,aiAllowed:()=>store?.meta('ai')==='1',note:(from,text,ms,error)=>log.add(error?'warning':'info',from,text+(error?': '+error:''),ms),remember:connections=>saveSettings({connections}),
     context:()=>{db();if(jobs.writing)throw invalid('Wait until the import has finished');return {store,engine,name};},changed(){engine.fresh();}});
   assistant.outside=()=>connections.run;
+  const shapes=new Shapes(),maps=new Map();
+  const map=id=>{const m=maps.get(id);if(!m)throw invalid('Open the map again');return m;};
   const scripts=new Scripts(dir,(...x)=>log.add(...x));
   async function create({name:n,content='empty'}){
     n=valid(n);
@@ -172,6 +175,29 @@ export async function startServer({dir,port=0}){
     'migrate.plan':a=>{db();return beside(a.name,s=>planMigration(s,store,a));},
     'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);engine.fresh(true);return r;});},
     'migrate.compare':a=>{db();engine.fresh();return beside(a.name,s=>compareVersions(s,store,engine,a));},
+    'map.shape':a=>{const f=map(a.id).features[a.index];if(!f?.geometry)throw invalid('This file holds no shapes');return {geometry:f.geometry};},
+    'map.drawing':a=>drawing(map(a.id).features.filter(f=>f.geometry).map(f=>({geometry:f.geometry,name:String(f.properties.name??f.properties.NAME??f.properties.code??''),...(a.property&&typeof f.properties[a.property]==='number'&&{value:f.properties[a.property]})}))),
+    'map.draw':a=>{const g=geometry(a.geometry);if(!g)throw invalid('This is not a shape in GeoJSON');return {...drawing([{geometry:g}]),geometry:g};},
+    'map.check':a=>shapes.run({task:'check',features:map(a.id).features.map(f=>f.geometry)}),
+    async 'map.repair'(a){const m=map(a.id),r=await shapes.run({task:'repair',features:m.features.map(f=>f.geometry)});m.features=m.features.map((f,i)=>({...f,geometry:r.features[i]}));return {repaired:r.repaired};},
+    'map.progress':()=>shapes.progress||{},
+    'map.stop':()=>{shapes.stop();return {};},
+    async 'map.factors'(a){
+      const m=map(a.id),s=db(),only=a.places==='missing'?null:new Set(a.places),used=new Set(a.used||[]);if(!a.flows?.length)throw invalid('Add at least one flow');
+      const list=s.all('Location').filter(l=>only?only.has(l['@id']):l.geometry&&!used.has(l['@id'])),with_=list.filter(l=>l.geometry);
+      if(!with_.length)throw invalid(only?'None of the chosen places has a shape':'Every place with a shape has factors already');
+      factors(m.features,a.properties,a.flows,[]);
+      const r=await shapes.run({task:'shares',features:m.features.map(f=>f.geometry),places:with_.map(l=>({id:l['@id'],geometry:l.geometry}))}),f=factors(m.features,a.properties,a.flows,r.places),by=new Map(with_.map(l=>[l['@id'],l]));
+      const flows=new Map(a.flows.map(x=>{const u=units(s,x.flow).find(u=>u.reference);return [x.flow,{flow:{'@type':'Flow','@id':x.flow,name:x.name,flowType:s.flowType(x.flow)},...(u&&{unit:u.unit,flowProperty:u.flowProperty})}];}));
+      return {broken:r.broken.length,mended:r.mended.length,faulty:r.faulty.map(([p,ok])=>({name:by.get(p).name,ok})),problems:f.problems,without:list.length-with_.length,places:f.places.map(p=>({...p,name:by.get(p.place).name,code:by.get(p.place).code||''})),
+        factors:f.factors.map(x=>({'@type':'ImpactFactor',...flows.get(x.flow),value:x.value,...(x.place&&{location:{'@type':'Location','@id':x.place,name:by.get(x.place).name}})})),drawing:drawing(with_.map(l=>({geometry:l.geometry,place:l['@id'],name:l.name})))};
+    },
+    'map.setup':a=>({text:JSON.stringify({setup:{properties:a.properties.map(({name,identifier,min,max,defaultValue,aggregation})=>({name,identifier,min,max,defaultValue,aggregation})),bindings:a.flows.map(f=>({flow:{'@type':'Flow','@id':f.flow,name:f.name},formula:f.formula}))},
+      features:{type:'FeatureCollection',features:map(a.id).features.map(f=>({type:'Feature',...(f.geometry&&{geometry:f.geometry}),properties:f.properties}))}})}),
+    'map.places'(a){
+      const {writes,...r}=readPlaces(db(),map(a.id).features,a.mode);if(!a.write||!writes.length)return r;
+      return {...r,batch:store.commit('Places from '+String(a.name||'a map').slice(0,100),'person',writes)};
+    },
     usage:a=>db().usedBy(a.type,a.id,200),
     copy(a){
       if(!editable.includes(a.type))throw invalid('This object cannot be copied here');
@@ -354,6 +380,13 @@ export async function startServer({dir,port=0}){
           const id=url.searchParams.get('id');db().need('Source',id);const data=await body(req,1e8);
           db().attach(id,{name:path.basename(decodeURIComponent(req.headers['x-name']||'file').replace(/\\/g,'/')).slice(-200),data});return send(200,{});
         }
+        if(url.pathname==='/map'){
+          const m=readMap((await body(req,3e8)).toString()),id=newId(),title=decodeURIComponent(req.headers['x-name']||'');for(const k of [...maps.keys()].slice(0,-3))maps.delete(k);maps.set(id,m);
+          const given=new Map((m.setup?.properties||[]).map(p=>[p.name,p])),flows=[];let lost=0;
+          for(const b of m.setup?.bindings||[]){const f=store&&b.flow?.['@id']&&store.get('Flow',b.flow['@id']);if(f)flows.push({flow:f['@id'],name:f.name,category:f.category||'',formula:String(b.formula||'1')});else lost++;}
+          return send(200,{id,name:title,features:m.features.length,shapes:m.features.filter(f=>f.geometry).length,names:m.features.slice(0,2000).map((f,i)=>f.geometry?{index:i,name:String(f.properties.name??f.properties.NAME??f.properties.shortname??f.properties.code??'')}:null).filter(Boolean),
+            properties:properties(m.features).map(p=>{const g=given.get(p.name);return g?{...p,...(typeof g.defaultValue==='number'&&{defaultValue:g.defaultValue}),...(['WEIGHTED_AVERAGE','AVERAGE','MINIMUM','MAXIMUM'].includes(g.aggregation)&&{aggregation:g.aggregation})}:p;}),flows,lost});
+        }
         const method=url.pathname.slice(5);
         if(!url.pathname.startsWith('/api/')||!Object.hasOwn(api,method))return send(404,{error:'Not found'});
         if(jobs.writing&&changes.includes(method))throw invalid('Wait until the import has finished');
@@ -388,5 +421,5 @@ export async function startServer({dir,port=0}){
   address=server.address().port;
   try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);log.add('error','program','Database: '+e.message);}
   if(settings.connections?.open)await connections.start(settings.connections).catch(e=>log.add('warning','program',e.message));
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();connections.stop(false);scripts.close();consoles.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();connections.stop(false);scripts.close();consoles.stop();shapes.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
 }

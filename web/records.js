@@ -1,6 +1,7 @@
 import {L,E,call,button,field,select,toast,attempt,dialog,picker,attach,attachedUrl,mark as labelled} from './ui.js';
 import {open,refresh,reloadTabs} from './app.js';
-import {refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
+import {placeShape,regional} from './maps.js';
+import {section,refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
 
 // Editors of the data sets that processes, flows and methods refer to.
 export const blanks={
@@ -47,7 +48,7 @@ export const records={
   },
   Location(page,o,touch){
     page.append(E('div','grid3',text(L('Code','代码'),o,'code',touch,{placeholder:'CN'}),field(L('Latitude','纬度'),numeric(o,'latitude',touch)),field(L('Longitude','经度'),numeric(o,'longitude',touch))));
-    if(o.geometry)page.append(E('p','note',L('This location has a map shape ('+o.geometry.type+'). It is kept and exported.','该地点含有地图形状（'+o.geometry.type+'），会保留并导出。')));
+    page.append(placeShape(o,touch));
   },
   Currency(page,o,touch){
     const own=!o.refCurrency||o.refCurrency['@id']===o['@id'];
@@ -104,7 +105,7 @@ export const records={
     page.append(E('div','grid2',text(L('Code','代码'),o,'code',touch),refField(L('Source','来源'),o,'source','Source',touch)),box,sets);
     attempt(async()=>{const rows=new Map((await call('list',{type:'ImpactCategory'})).map(r=>[r.id,r.unit]));for(const c of o.impactCategories)c.refUnit??=rows.get(c['@id']);paint();})();
   },
-  ImpactCategory(page,o,touch,{places={}}){
+  ImpactCategory(page,o,touch,{places={}},tab){
     o.impactFactors??=[];
     const box=E('div',{}),list=E('div',{}),units=new Map();let query='',shown=200;sheetKeys(box);
     const search=E('input',{type:'search',placeholder:L('Search flows','搜索流'),oninput:e=>{query=e.target.value.toLowerCase();shown=200;paint();}}),count=E('small',{});
@@ -131,6 +132,7 @@ export const records={
     box.append(E('div','group-head',E('h3',{},L('Impact factors','特征化因子'),count),E('span','row',search,button(labelled('plus',L('Factor','因子')),()=>picker('Flow',L('Flow','流'),r=>{places[r.id]=r.category;o.impactFactors.unshift({'@type':'ImpactFactor',flow:{...refOf('Flow',r),flowType:r.flowType},value:0});query=search.value='';touch();paint();list.querySelector('tbody input')?.select();}),'small'))),list);
     page.append(E('div','grid2',text(L('Reference unit','参考单位'),o,'refUnit',touch,{placeholder:'kg CO2 eq'}),text(L('Code','代码'),o,'code',touch),
       field(L('Direction','方向'),select([['',L('Not given: decided by the flow','未指定：由流决定')],['OUTPUT',L('Outputs to nature count as positive','向自然的输出为正')],['INPUT',L('Inputs from nature count as positive','来自自然的输入为正')]],o.direction||'',e=>{if(e.target.value)o.direction=e.target.value;else delete o.direction;touch();})),
-      refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch));
+      refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch),
+      section(tab,'regional',L('Factors for places from a map','根据地图计算地点因子'),'',()=>regional(o,touch,paint,places,tab.regional??={})));
   }
 };

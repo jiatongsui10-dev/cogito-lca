@@ -6,6 +6,9 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^This is not a map in GeoJSON or KML$/,'这不是 GeoJSON 或 KML 地图'],[/^This is not a shape in GeoJSON$/,'这不是 GeoJSON 形状'],[/^This file holds no shapes$/,'此文件不含形状'],[/^Open the map again$/,'请重新打开地图'],
+  [/^None of the chosen places has a shape$/,'所选地点均无形状'],[/^Every place with a shape has factors already$/,'所有带形状的地点均已有因子'],[/^Wait until the current map calculation has finished, or stop it$/,'请等待当前地图计算完成，或将其停止'],
+  [/^The map calculation failed: (.*)$/,'地图计算失败：$1'],[/^Add at least one flow$/,'请至少添加一个流'],[/^The formula "(.*)" gives no number$/,'公式「$1」没有得到数值'],
   [/^Choose 10 to 100,000 runs$/,'模拟次数须为 10 至 100,000'],[/^Choose 2 to 1,000 steps$/,'步数须为 2 至 1,000'],[/^Choose a parameter and its first and last value$/,'请选择参数并填写起始值和结束值'],
   [/^Wait until the current simulation has finished, or stop it$/,'请等待当前模拟完成，或先停止它'],[/^This simulation is no longer in memory\. Run it again\.$/,'该模拟已不在内存中，请重新运行'],[/^No exchange, parameter or impact factor in this system has an uncertainty distribution$/,'该系统中没有任何交换、参数或影响因子设有不确定性分布'],
   [/^No impact category of this method has a result$/,'该方法没有任何类别得出结果'],[/^Choose an impact method$/,'请选择评价方法'],[/^A calculation without a method and costs has nothing to compare$/,'没有评价方法和成本的计算无可比较的内容'],
@@ -98,6 +101,7 @@ async function post(url,body,headers={}){
 export const call=(method,args={})=>post('/api/'+method,JSON.stringify(args));
 export const sheet=file=>post('/sheet',file,{'X-Name':encodeURIComponent(file.name||'')});
 export const attach=(id,file)=>post('/attach?id='+encodeURIComponent(id),file,{'X-Name':encodeURIComponent(file.name)});
+export const openMap=file=>post('/map',file,{'X-Name':encodeURIComponent(file.name)});
 export const attachedUrl=id=>'/attached?id='+encodeURIComponent(id)+'&key='+key;
 export const send=(id,file)=>post('/file?id='+id,file,{'X-Name':encodeURIComponent(file.name)});
 export function downloadJob(id){const a=E('a',{href:'/download?id='+id,download:''});document.body.append(a);a.click();a.remove();}

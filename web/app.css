@@ -547,3 +547,9 @@ input.short{width:90px}
 .sql-rows td{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge{margin-left:6px;min-width:17px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--canvas);font-size:11px;line-height:17px;text-align:center}
 .tools .row.end .field{margin:0}.choice input{flex:none}
+.map-figure{margin:12px 0}.map-figure figcaption{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--ink3);font-size:12px}
+.ramp{width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 12%,transparent),color-mix(in srgb,var(--accent) 90%,transparent))}
+.shapes path{fill-rule:evenodd;vector-effect:non-scaling-stroke}.shapes .shape path,.shapes .shape circle{fill:var(--accent);fill-opacity:var(--much,.4);stroke:var(--accent);stroke-width:.7px;vector-effect:non-scaling-stroke}
+.shapes .shape.empty path{fill:none;stroke-dasharray:3 2}.shapes .shape path.line{fill:none;stroke-width:2px}.shapes .shape:hover path{stroke-width:2px}
+dialog.wide{max-width:none}.scroll.short{max-height:260px;overflow:auto}.checks{display:grid;gap:4px;max-height:320px;overflow:auto;margin-top:10px}
+.geo td small{display:block}
