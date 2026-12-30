@@ -423,3 +423,36 @@ dialog .row{align-items:flex-end}
 dialog .row .field,dialog .row label{margin-bottom:0}
 .links-note{margin-bottom:14px}
 .checked td{vertical-align:top}
+.views{display:flex;flex-wrap:wrap;gap:0 10px}
+.views .segments{flex-wrap:wrap}
+.filters{align-items:end;gap:8px 12px;margin-bottom:10px}
+.filters .field{margin:0}
+.filters input[type=search]{flex:0 1 280px;min-width:160px}
+.filters select{width:auto;max-width:100%}
+.filters .check{height:28px;align-items:center;padding:0}
+.pictures{margin:8px 0 14px}
+.map{display:block;width:100%;max-width:900px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.map .land{fill:var(--line);stroke:var(--edge);stroke-width:.25}
+.map circle{fill:var(--fill);fill-opacity:.55;stroke:var(--accent);stroke-width:.35}
+.map circle.negative{fill:var(--credit);stroke:var(--credit)}
+.histogram,.line-chart{display:block;width:100%;max-width:760px}
+.histogram rect{fill:var(--fill)}
+.histogram text,.line-chart text{fill:var(--ink2);font-size:11.5px}
+.histogram .mark{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.6}
+.line-chart .axis{stroke:var(--edge)}
+.line-chart .curve{fill:none;stroke:var(--accent);stroke-width:2}
+.line-chart circle{fill:var(--accent)}
+.progress{display:flex;align-items:center;gap:12px;margin:6px 0 12px}
+.progress .track{flex:0 1 320px;height:6px;border-radius:3px;background:var(--well);overflow:hidden}
+.progress .track i{display:block;height:100%;width:0;background:var(--fill)}
+.score{display:inline-block;min-width:22px;text-align:center;border-radius:5px;background:color-mix(in srgb,var(--err) calc(var(--score)*45%),color-mix(in srgb,var(--credit) 28%,transparent))}
+.indicator{border-bottom:1px solid var(--line);padding:4px 0}
+.levels{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:6px 0 4px;max-width:520px}
+.risk{background:var(--ink3)}
+.risk.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+.risk.very_low_risk,.risk.no_risk,.risk.high_opportunity{background:#2f8f6b}
+.risk.low_risk,.risk.medium_opportunity,.risk.low_opportunity{background:#8db04a}
+.risk.medium_risk{background:#d9a22b}
+.risk.high_risk{background:#d56a2c}
+.risk.very_high_risk{background:#b3303f}
+.risk.no_data,.risk.not_applicable,.risk.no_opportunity{background:var(--edge)}

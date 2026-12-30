@@ -20,7 +20,7 @@ try{
   await page.getByText('By process').waitFor();await page.locator('.bar-row').first().waitFor();await shot('2-result');
   const total=await page.locator('.impacts tbody tr').first().locator('.num').innerText();
   await b('Supply chain').click();await page.locator('.supply-row').nth(4).waitFor();await shot('3-tree');
-  await b('Network').click();await page.locator('svg .node').nth(3).waitFor();await shot('4-network');
+  await b('Sankey diagram').click();await page.locator('svg .node').nth(3).waitFor();await shot('4-network');
   await b('Inventory').click();await page.getByRole('cell',{name:'Methane, fossil'}).waitFor();
   await b('Save as scenario').click();await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.getByLabel('Regionalised').check();await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
@@ -28,7 +28,7 @@ try{
   assert.match(await page.locator('.result-head').innerText(),/regionalised/);await b('Save as scenario').click();await page.locator('dialog input').fill('Low nickel recovery');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.locator('#app>header').getByRole('button',{name:'Scenarios'}).click();await page.locator('.scenario-table tbody tr').nth(1).waitFor();await shot('5-scenarios');
   await page.locator('.tab button').filter({hasText:'Result:'}).first().click();await b('Sensitivity and uncertainty').click();await page.locator('.tornado tbody tr').first().waitFor();
-  await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
+  await page.getByLabel('Runs',{exact:true}).fill('300');await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
   // Without automatic links only the reference process counts, as in openLCA.
   await page.locator('nav .kinds').getByRole('button',{name:/^Product systems/}).click();await page.locator('nav').getByRole('button',{name:/^Battery recycling/}).last().click();
   await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('given');await page.getByText('Only the reference process itself is calculated').waitFor();await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('lock');
@@ -45,7 +45,7 @@ try{
   await b('Confirm and save').click();await page.locator('.card-actions').getByText('Saved').waitFor();await page.locator('.card-actions .link').first().click();await page.locator('.title').waitFor();
   assert.equal(await page.locator('.title').inputValue(),'Cathode drying');await shot('9-confirmed');
   // Unsaved text, the shown result and the simulation must survive a change of language, without a new calculation.
-  await page.locator('.page textarea').last().fill('Unsaved text');let calculations=0;page.on('request',r=>{if(/\/api\/(calculate|sensitivity|uncertainty)$/.test(r.url()))calculations++;});
+  await page.locator('.page textarea').last().fill('Unsaved text');let calculations=0;page.on('request',r=>{if(/\/api\/(calculate|sensitivity|uncertainty|runs.start)$/.test(r.url()))calculations++;});
   const visit=async n=>{await page.locator('.tab button:not(.x)').nth(n).click();await settled();return page.locator(active).innerText();},numbers=t=>t.match(/[−\d][\d.,e−]*\d/g).join(' ');
   const before=[await visit(1),await visit(2),await visit(3)];await page.locator('.tab button:not(.x)').last().click();
   await b('Settings').click();await page.locator('dialog').getByLabel('Language').selectOption('zh');await page.locator('dialog').getByLabel('Theme').selectOption('dark');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();
@@ -64,7 +64,7 @@ try{
   await b('导入 / 导出').click();{const c=page.waitForEvent('filechooser');await b('选择文件').click();await (await c).setFiles(path.join(out,'export.zip'));}await page.getByText(/新增 0，更新 0/).waitFor();
   // With reduced motion nothing may move, and every view still has to work.
   await page.emulateMedia({reducedMotion:'reduce'});await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
-  await page.locator('.tab button').filter({hasText:'结果：'}).first().click();await page.locator('.segments button').nth(3).click();await page.locator('.bar-row').first().waitFor();
+  await page.locator('.tab button').filter({hasText:'结果：'}).first().click();await page.locator('.segments button').nth(4).click();await page.locator('.bar-row').first().waitFor();
   assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
   assert.deepEqual(errors,[]);console.log('UI workflow passed');
 }catch(e){await shot('failure');console.error(e.message,errors);process.exitCode=1;}

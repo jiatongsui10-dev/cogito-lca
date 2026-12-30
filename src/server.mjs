@@ -12,6 +12,9 @@ import {globalScope} from './core/checks.mjs';
 import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,allocationFactors,matchFlows} from './core/manage.mjs';
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
+import {processes,grouped,sankey,quality,social} from './core/analysis.mjs';
+import {resultWorkbook,matrices,dataSet} from './core/export.mjs';
+import {Runs} from './core/runs.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
@@ -24,7 +27,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
+const changes=['save','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi'];
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
@@ -50,7 +53,7 @@ export async function startServer({dir,port=0}){
     assistant.stopAll();
     const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
   }
-  const jobs=new Jobs(dir);
+  const jobs=new Jobs(dir),runs=new Runs();
   // The name of a file becomes the name of its database.
   function freeName(text){
     let base=String(text||'').replace(/\.(zolca|zip|7z|spold|xml|csv|xlsx)$/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/^[. ]+/,'').slice(0,70).replace(/[. ]+$/,'')||'Imported data';
@@ -154,14 +157,38 @@ export async function startServer({dir,port=0}){
     contributions:a=>{db();return engine.contributions(a);},
     tree:a=>{db();return engine.tree(a);},
     graph:a=>{db();return engine.graph(a);},
-    parameters:a=>{db();return engine.parameters(a.target);},
+    processes:a=>{db();return processes(engine,a);},
+    grouped:a=>{db();return grouped(engine,a);},
+    sankey:a=>{db();return sankey(engine,a);},
+    quality:a=>{db();return quality(engine,a);},
+    social:a=>{db();return social(engine,a);},
+    async 'result.export'(a){
+      db();const s=engine.state(a.result);if(!['xlsx','matrices'].includes(a.format))throw invalid('Unknown format');
+      return {name:s.name+(a.format==='xlsx'?'.xlsx':' matrices.zip'),data:(await (a.format==='xlsx'?resultWorkbook:matrices)(engine,{result:a.result})).toString('base64')};
+    },
+    'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
+    // Simulations and parameter ranges run next to the app.
+    'runs.start':a=>{db();if(!['uncertainty','range'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
+    'runs.view':a=>runs.view(a.id),
+    'runs.stop':a=>{runs.stop(a.id);return {};},
+    'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
+    parameters:a=>{db();return engine.parameters(a.target,a.parameterSet);},
+    'calculate.options'(a){
+      const s=db(),system=a.target?.type==='ProductSystem'&&s.get('ProductSystem',a.target.id),method=a.method&&s.get('ImpactMethod',a.method);
+      return {sets:(system&&system.parameterSets||[]).map(x=>({name:x.name,baseline:!!x.isBaseline})).filter(x=>x.name),nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};
+    },
     sensitivity:a=>{db();return engine.sensitivity(a);},
     uncertainty:a=>{db();return engine.uncertainty(a);},
     'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
     'scenario.save'(a){
       const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
       const r=engine?.calculate(a.setup);if(!r)throw invalid('Open a database first');
-      const {id,inventory,...kept}=r,key=randomUUID();
+      const {id,inventory,has,...kept}=r,key=randomUUID();
+      // Costs and the single score are compared like impact categories.
+      kept.method??={id:'',name:''};
+      if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[]}];
+      if(Number.isFinite(r.nw?.score))kept.impacts=[...kept.impacts,{id:'score:'+r.nw.id,name:'Single score: '+r.nw.name,unit:r.nw.unit,amount:r.nw.score,status:r.nw.complete?'valid':'partial',issues:[]}];
+      if(!kept.impacts.length)throw invalid('A calculation without a method and costs has nothing to compare');
       store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(key,r.at,n,JSON.stringify(kept));return {id:key};
     },
     'scenario.remove':a=>{db().db.prepare('DELETE FROM scenarios WHERE id=?').run(a.id);return {};},
@@ -275,5 +302,5 @@ export async function startServer({dir,port=0}){
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
   address=server.address().port;
   try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);}
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
 }
