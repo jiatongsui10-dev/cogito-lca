@@ -520,3 +520,17 @@ small.inline{display:inline}
 .prose{white-space:pre-wrap;max-width:76ch}
 .report-table td{vertical-align:top}
 .variants td input[type=checkbox]{width:auto;margin-right:8px}
+
+/* Database */
+.sort{border:0;background:none;padding:0;font-weight:inherit;cursor:pointer;color:inherit;text-align:left}
+.sort:hover{color:var(--ink)}
+.block{display:block}
+.bad{color:var(--err)}.warned{color:var(--warn)}
+.warn-note{color:var(--warn);background:var(--warnbg);border-radius:8px;padding:7px 11px;max-width:76ch}
+.data-table td{overflow-wrap:anywhere}.data-table .link{overflow-wrap:break-word}
+.mapping td:nth-child(-n+2),.suppliers td:nth-child(-n+2){width:42%}
+input.short{width:90px}
+.ticks{display:grid;gap:4px;max-height:300px;overflow:auto;margin-bottom:12px}
+.find input{font-size:15px;padding:9px 13px;max-width:640px}
+.found{margin-top:18px}
+.databases,.page>div>.row{margin-bottom:12px}

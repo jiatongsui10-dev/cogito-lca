@@ -43,8 +43,8 @@ const zh=[
   [/^Choose a unit that fits "(.+)"$/,'请为「$1」选择匹配的单位'],[/^This package uses the openLCA 1 format\..*$/,'该文件为 openLCA 1 格式，请用 openLCA 2 打开后重新导出 JSON-LD'],
   [/^No openLCA JSON-LD data was found.*$/,'文件中没有 openLCA JSON-LD 数据'],[/^No openLCA, ecoSpold, ILCD, SimaPro CSV or Excel process data was found in this file$/,'文件中没有 openLCA、ecoSpold、ILCD、SimaPro CSV 或 Excel 过程数据'],
   [/^"(.+)" is damaged or not complete$/,'「$1」已损坏或不完整'],[/^This backup holds no openLCA database.*$/,'该备份中没有可打开的 openLCA 数据库'],[/^This backup comes from a newer openLCA version.*$|^This package comes from a newer openLCA version.*$/,'该文件来自更新版本的 openLCA，本程序尚不能读取'],
-  [/^This backup comes from an openLCA version that is too old to read$/,'该备份的 openLCA 版本过旧，无法读取'],[/^This database uses the openLCA library (.+?)\. A backup .*$/,'该数据库使用 openLCA 库 $1。备份不含库中的数据，结果会不完整。请使用不带库的数据库版本。'],
-  [/^openLCA library packages cannot be opened\..*$/,'无法打开 openLCA 库文件，请使用该数据库的 .zolca 版本'],[/^This package uses openLCA libraries.*$/,'该文件使用 openLCA 库，但不含库中的数据'],
+  [/^This backup comes from an openLCA version that is too old to read$/,'该备份的 openLCA 版本过旧，无法读取'],[/^This database uses the openLCA library (.+?)\. Choose .*$/,'该数据库使用 openLCA 库 $1。请同时选择库文件（.zip）和数据库，以免缺少数据'],[/^The openLCA library (.+) is encrypted.*$/,'openLCA 库 $1 已加密，只能由 openLCA 读取'],[/^The openLCA library (.+) holds only total results.*$/,'openLCA 库 $1 只含过程的总结果，不含其输入'],[/^The openLCA library could not be written$/,'无法写出 openLCA 库'],
+  [/^This package uses openLCA libraries.*$/,'该文件使用 openLCA 库，请同时选择库文件（.zip）'],
   [/^Open one openLCA backup at a time$/,'每次只能打开一个 openLCA 备份'],[/^Open the openLCA .* separately from the other files$/,'请将 openLCA 文件与其他文件分开打开'],
   [/^No process, flow or impact method could be read from these files(.*)$/,'未能从这些文件读取任何过程、流或评价方法$1'],[/^Not enough free disk space: about (\d+) GB is needed and (\d+) GB is free$/,'磁盘空间不足：约需 $1 GB，可用 $2 GB'],[/^There is not enough free disk space$/,'磁盘空间不足'],
   [/^This computer has too little free memory for this file$/,'可用内存不足，无法读取该文件'],[/^The file converter is missing\..*$/,'缺少文件转换组件，请重新安装 Cogito LCA'],[/^The file could not be read: (.*)$/,'无法读取文件：$1'],
@@ -69,7 +69,14 @@ const zh=[
   [/^"(.+)" is left out on purpose: (.*)$/,'「$1」已有意排除：$2'],[/^This supply chain is too large to store\..*$/,'该供应链过大，无法存储，请在每次计算时自动选择供应过程'],[/^A link of this system is not complete$/,'该系统有不完整的链接'],
   [/^Give a reason for leaving out "(.+)"$/,'请填写排除「$1」的理由'],[/^A parameter set needs a name$/,'请填写参数集名称'],[/^An analysis group needs a name$/,'请填写分析组名称'],[/^A variant needs a name$/,'请填写方案名称'],
   [/^(?:Parameter set|Analysis group|Variant) "(.+)" is listed twice$/,'「$1」重复列出'],[/^Parameter "(.+?)"(?: of "(.+)")? needs a number$/,'请为参数「$1」填写数值'],[/^The amount of "(.+)" must be positive$/,'「$1」的数量必须为正'],
-  [/^This project has no variant to calculate$/,'该项目没有可计算的方案'],[/^This project is empty$/,'该项目为空'],[/^This product system has no parameter set "(.+)"$/,'该产品系统没有参数集「$1」']
+  [/^This project has no variant to calculate$/,'该项目没有可计算的方案'],[/^This project is empty$/,'该项目为空'],[/^This product system has no parameter set "(.+)"$/,'该产品系统没有参数集「$1」'],
+  [/^Nothing to change$/,'没有需要更改的内容'],[/^The new flow is not in this database$/,'新流不在当前数据库中'],[/^The factor must be a number other than 0$/,'系数必须为非零数值'],[/^An elementary flow and a product cannot replace each other$/,'基本流与产品不能相互替换'],
+  [/^The new flow is measured in another quantity\. Give a factor$/,'新流的计量方式不同，请填写系数'],[/^The unit of the new flow is not in this database$/,'新流的单位不在当前数据库中'],[/^Choose another supplier$/,'请选择其他供应过程'],[/^"(.+)" does not supply "(.+)"$/,'「$1」不供应「$2」'],
+  [/^A parameter name holds letters.*$/,'参数名称只能包含字母、数字和 _，且以字母开头'],[/^A parameter named "(.+)" exists already$/,'已有名为「$1」的参数'],[/^"(.+)" has its own parameter named "(.+)"$/,'「$1」已有自己的参数「$2」'],
+  [/^This file is not a flow mapping\..*$/,'该文件不是流映射文件。前三列应为旧流、新流和系数'],[/^This folder has no elementary flows$/,'该文件夹没有基本流'],[/^Choose the folders with your own processes$/,'请选择你自己的过程所在文件夹'],
+  [/^These folders hold (\d+) processes\..*$/,'所选文件夹包含 $1 个过程。请只选择自己的过程，不要选择背景数据库'],[/^"(.+)" is measured in (.+) in this database, not in (.+)$/,'「$1」在当前数据库中以 $2 计量，而非 $3'],[/^This database has no method "(.+)"$/,'当前数据库没有评价方法「$1」'],
+  [/^The database file is in use: (.+)$/,'数据库文件正被占用：$1'],[/^Database "(.+)" does not exist$/,'数据库「$1」不存在'],[/^Choose another database than the open one$/,'请选择当前打开的数据库以外的数据库'],
+  [/^The list of flows cannot be fetched from GitHub: (.+)$/,'无法从 GitHub 获取流清单：$1'],[/^The list of flows is not complete\..*$/,'流清单不完整，请稍后再试']
 ];
 export function say(message){
   if(ui.language!=='zh')return message;
@@ -124,6 +131,7 @@ const shapes={
   Currency:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM10 5.8H7.3a1.3 1.3 0 0 0 0 2.4h1.4a1.3 1.3 0 0 1 0 2.4H6M8 4.5v7',
   DQSystem:'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
   SocialIndicator:'M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 8a1.7 1.7 0 1 0 0-3.4A1.7 1.7 0 0 0 11 8zM1.8 13a3.7 3.7 0 0 1 7.4 0M10.5 10a3.2 3.2 0 0 1 3.7 3',
+  database:'M13 4c0 1.1-2.2 2-5 2S3 5.1 3 4s2.2-2 5-2 5 .9 5 2zM3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2',
   search:'M11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10 10l3.5 3.5',
   plus:'M8 3.5v9M3.5 8h9',
   save:'M4 2.5h8v11L8 10.5l-4 3z',

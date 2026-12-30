@@ -4,9 +4,9 @@ import {app,refresh,dropTabs,reloadTabs,home,resetAssistant} from './app.js';
 // Opening, adding and writing files of other LCA programs.
 export const accept='.zolca,.zip,.7z,.spold,.xml,.csv,.xlsx';
 export const readable=()=>L('openLCA (.zolca, JSON-LD), ecoSpold 1 and 2, ILCD, SimaPro CSV and Excel process files','openLCA（.zolca、JSON-LD）、ecoSpold 1 和 2、ILCD、SimaPro CSV 及 Excel 过程文件');
-export const exportFormats=()=>[['zolca',L('openLCA database (.zolca)','openLCA 数据库（.zolca）')],['jsonld','openLCA JSON-LD (.zip)'],['ilcd','ILCD (.zip)'],['ecospold1','ecoSpold 1 (.zip)'],['simapro','SimaPro CSV (.zip)'],['excel',L('Excel process files (.zip)','Excel 过程文件（.zip）')]];
-const names={zolca:'openLCA',jsonld:'openLCA JSON-LD',ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro CSV',excel:'Excel'};
-const stages=()=>({receive:L('Copying the file','正在复制文件'),start:L('Starting','正在启动'),read:L('Reading the file','正在读取文件'),unpack:L('Unpacking','正在解压'),open:L('Opening the openLCA database','正在打开 openLCA 数据库'),
+export const exportFormats=()=>[['zolca',L('openLCA database (.zolca)','openLCA 数据库（.zolca）')],['jsonld','openLCA JSON-LD (.zip)'],['library',L('openLCA library (.zip)','openLCA 库（.zip）')],['ilcd','ILCD (.zip)'],['ecospold1','ecoSpold 1 (.zip)'],['simapro','SimaPro CSV (.zip)'],['excel',L('Excel process files (.zip)','Excel 过程文件（.zip）')]];
+const names={zolca:'openLCA',library:'openLCA library',jsonld:'openLCA JSON-LD',ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro CSV',excel:'Excel'};
+const stages=()=>({library:L('Reading the libraries','正在读取库'),receive:L('Copying the file','正在复制文件'),start:L('Starting','正在启动'),read:L('Reading the file','正在读取文件'),unpack:L('Unpacking','正在解压'),open:L('Opening the openLCA database','正在打开 openLCA 数据库'),
   upgrade:L('Updating data from an older openLCA version','正在更新旧版 openLCA 数据'),import:L('Reading the data sets','正在读取数据集'),write:L('Saving the data','正在保存数据'),pack:L('Packing the file','正在打包文件'),collect:L('Collecting the data','正在收集数据'),finish:L('Finishing','即将完成')});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 

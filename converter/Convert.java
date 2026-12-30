@@ -14,6 +14,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZFile;
 import org.openlca.core.database.*;
 import org.openlca.core.database.upgrades.Upgrades;
 import org.openlca.core.io.ImportLog;
+import org.openlca.core.library.*;
 import org.openlca.core.model.ModelType;
 import org.openlca.core.model.RootEntity;
 import org.openlca.jsonld.*;
@@ -24,7 +25,7 @@ import org.openlca.jsonld.output.JsonExport;
 /// own open-source readers and writes every object as one line of openLCA JSON to standard output. Also the other way.
 ///
 ///   Convert read <folder with the files> <empty work folder> <JSON file with units>
-///   Convert write <file with one JSON object per line> <empty work folder> <result file> <jsonld|zolca|ecospold1|ilcd|simapro|excel>
+///   Convert write <file with one JSON object per line> <empty work folder> <result file> <jsonld|zolca|library|ecospold1|ilcd|simapro|excel> [name]
 ///
 /// Lines: {"stage":…,"done":…,"total":…} progress, {"found":…,"version":…}, {"object":{…}}, {"problem":…,"count":…},
 /// and at the end {"end":true} or {"error":…}.
@@ -46,7 +47,7 @@ public class Convert{
       // The working copy is thrown away, so it need not survive a power cut.
       System.setProperty("derby.system.durability","test");
       System.setProperty("derby.storage.pageCacheSize","20000");
-      if(args[0].equals("write"))new Convert().export(Path.of(args[1]),Path.of(args[3]),args[4]);
+      if(args[0].equals("write")){var c=new Convert();c.name=args.length>5?args[5]:"Library";c.export(Path.of(args[1]),Path.of(args[3]),args[4]);}
       else new Convert().run(Path.of(args[1]),Path.of(args[3]));
       line("end",true);
     }catch(Stop e){line("error",e.getMessage());code=2;}
@@ -69,7 +70,7 @@ public class Convert{
   record Loose(Path file,Kind kind,String folder){}
   final List<Loose> loose=new ArrayList<>();
   final Map<Kind,List<File>> zips=new EnumMap<>(Kind.class);
-  final List<Path> databases=new ArrayList<>(),packages=new ArrayList<>();
+  final List<Path> databases=new ArrayList<>(),packages=new ArrayList<>(),libraries=new ArrayList<>();
   final Map<String,Integer> problems=new LinkedHashMap<>();
   int extracted=0;
 
@@ -78,6 +79,7 @@ public class Convert{
     var files=list(input);
     for(var f:files)look(f,0);
     int kinds=(databases.isEmpty()?0:1)+(packages.isEmpty()?0:1)+(int)Stream.of(Kind.values()).filter(k->zips.containsKey(k)||loose.stream().anyMatch(l->l.kind==k)).count();
+    if(kinds==0&&!libraries.isEmpty()){alone();problems.forEach((text,n)->line("problem",text,"count",n));return;}
     if(kinds==0)throw new Stop("No openLCA, ecoSpold, ILCD, SimaPro CSV or Excel process data was found in this file");
     if(databases.size()>1)throw new Stop("Open one openLCA backup at a time");
     if(!databases.isEmpty()){
@@ -117,7 +119,7 @@ public class Convert{
       return;
     }
     if(file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zolca"))throw new Stop("This backup holds no openLCA database");
-    if(entries.stream().anyMatch(e->e.getName().equals("library.json")))throw new Stop("openLCA library packages cannot be opened. Use the .zolca version of the database.");
+    if(entries.stream().anyMatch(e->e.getName().equals("library.json"))){libraries.add(file);return;}
     if(entries.stream().anyMatch(e->e.getName().endsWith(".json")&&ModelPath.typeOf(e.getName().split("/")[0]).isPresent())){packages.add(file);return;}
     Kind kind=null;boolean plain=true;int nested=0;
     for(var e:entries){
@@ -196,23 +198,78 @@ public class Convert{
     try(var db=new Derby(folder.toFile())){
       if(version<IDatabase.CURRENT_VERSION){progress("upgrade",0,0);Upgrades.on(db);}
       if(db.getVersion()!=IDatabase.CURRENT_VERSION)throw new Stop("This backup comes from an openLCA version that is too old to read");
-      var libraries=db.getLibraries();
-      if(!libraries.isEmpty())throw new Stop("This database uses the openLCA library "+String.join(", ",libraries)+". A backup does not contain the data of a library, so results would be incomplete. Use the version of the database without libraries.");
+      var libraries=List.copyOf(db.getLibraries());
+      if(!libraries.isEmpty())resolve(db,libraries);
       write(db);
     }
+  }
+
+  // ---- openLCA libraries hold their processes and methods as matrices. They become ordinary processes and methods here.
+  LibraryDir shelf(){
+    var dir=LibraryDir.of(work.resolve("libraries").toFile());progress("unpack",0,0);
+    for(var f:libraries){
+      var info=LibraryPackage.getInfo(f.toFile());if(info==null)throw new Stop("\""+f.getFileName()+"\" is damaged or not complete");
+      // The names become folders.
+      for(var name:Stream.concat(Stream.of(info.name()),info.dependencies().stream()).toList())if(name==null||name.isBlank()||name.matches(".*[/\\\\:].*|\\.+"))throw new Stop("This archive holds a file name that is not allowed");
+      LibraryPackage.unzip(f.toFile(),dir);
+    }
+    return dir;
+  }
+  void resolve(IDatabase db,Collection<String> names){
+    var dir=shelf();var open=new LinkedHashSet<Library>();var missing=new TreeSet<String>();
+    for(var name:names){var lib=dir.getLibrary(name);if(lib.isEmpty())missing.add(name);else open.add(lib.get());}
+    if(!missing.isEmpty())throw new Stop("This database uses the openLCA library "+String.join(", ",missing)+". Choose the library package (.zip) together with the database, so that no data is missing");
+    for(var lib:open){
+      var files=lib.folder().list();if(files!=null&&Stream.of(files).anyMatch(n->n.endsWith(".enc")))throw new Stop("The openLCA library "+lib.name()+" is encrypted and can only be read by openLCA itself");
+      if(!has(lib,"A")&&has(lib,"INV"))throw new Stop("The openLCA library "+lib.name()+" holds only total results of its processes, not their inputs");
+    }
+    int n=0;for(var lib:open){progress("library",n++,open.size());
+      var reader=org.openlca.core.library.reader.LibReader.of(lib,db).create();var type=org.openlca.core.model.ImpactCategory.class;
+      var impacts=db.getDescriptors(type).stream().filter(d->lib.name().equals(d.library)).map(d->d.id).toList();
+      Unmounter.keepAll(db,reader);
+      // openLCA 2.7.1 leaves out credits, which are negative inputs or negative waste outputs, and all impact factors.
+      var index=reader.techIndex();
+      if(index!=null)for(int c=0;c<index.size();c++){
+        var column=reader.columnOf(LibMatrix.A,c);org.openlca.core.model.Process p=null;
+        for(int r=0;r<column.length;r++){
+          var from=index.at(r);if(r==c||column[r]==0||column[r]>0==from.isWaste())continue;
+          if(p==null)p=db.get(org.openlca.core.model.Process.class,index.at(c).providerId());
+          if(p.exchanges.stream().anyMatch(e->e.defaultProviderId==from.providerId()&&e.flow!=null&&e.flow.id==from.flowId()))continue;
+          var flow=db.get(org.openlca.core.model.Flow.class,from.flowId());
+          var e=from.isWaste()?org.openlca.core.model.Exchange.output(flow,column[r]):org.openlca.core.model.Exchange.input(flow,-column[r]);
+          e.defaultProviderId=from.providerId();e.internalId=++p.lastInternalId;p.exchanges.add(e);
+        }
+        if(p!=null)db.update(p);
+      }
+      for(var id:impacts){var i=db.get(type,id);if(i!=null&&i.impactFactors.isEmpty()){Libraries.fillFactorsOf(db,reader,i);db.update(i);}}
+    }
+    db.clearCache();
+  }
+  static boolean has(Library lib,String matrix){return Stream.of(".npy",".npz").anyMatch(e->new File(lib.folder(),matrix+e).exists());}
+  void mount(IDatabase db,LibraryDir dir){
+    for(var lib:dir.getLibraries())if(!db.getLibraries().contains(lib.name())){Mounter.of(db,lib).run();}
+  }
+  void alone()throws Exception{
+    line("found","library");
+    try(var db=new Derby(work.resolve("library").toFile())){progress("import",0,0);mount(db,shelf());resolve(db,List.copyOf(db.getLibraries()));write(db);}
   }
 
   // ---- openLCA JSON-LD
   void jsonld(Path file)throws Exception{
     try(var zip=new ZipFile(file.toFile())){
-      int version=1;
+      int version=1;boolean uses=false;
       for(var name:List.of("olca-schema.json","openlca.json")){
         var e=zip.getEntry(name);if(e==null)continue;
         var o=json(zip,e);for(var key:List.of("version","schemaVersion"))if(o.has(key)&&o.get(key).isJsonPrimitive())version=Math.max(version,o.get(key).getAsInt());
-        if(o.has("libraries")&&o.get("libraries").isJsonArray()&&!o.getAsJsonArray("libraries").isEmpty())throw new Stop("This package uses openLCA libraries, whose data it does not contain");
+        if(o.has("libraries")&&o.get("libraries").isJsonArray()&&!o.getAsJsonArray("libraries").isEmpty())uses=true;
       }
       line("found","jsonld","version",version);
       if(version>SchemaVersion.CURRENT)throw new Stop("This package comes from a newer openLCA version than this program can read");
+      if(uses){
+        if(libraries.isEmpty())throw new Stop("This package uses openLCA libraries. Choose the library packages (.zip) together with it, so that no data is missing");
+        try(var db=new Derby(work.resolve("package"+extracted++).toFile());var store=ZipStore.open(file.toFile())){progress("import",0,0);mount(db,shelf());new JsonImport(store,db).run();resolve(db,List.copyOf(db.getLibraries()));write(db);}
+        return;
+      }
       if(version<2){
         // openLCA itself brings the format of openLCA 1 up to date.
         try(var db=new Derby(work.resolve("package"+extracted++).toFile());var store=ZipStore.open(file.toFile())){progress("upgrade",0,0);new JsonImport(store,db).run();write(db);}
@@ -378,6 +435,7 @@ public class Convert{
 
   // ---- From this app to other programs
   record Spot(long at,int length){}
+  String name;
   void export(Path objects,Path result,String format)throws Exception{
     if(format.equals("jsonld")){
       try(var in=Files.newBufferedReader(objects);var z=new java.util.zip.ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(result)))){
@@ -428,6 +486,15 @@ public class Convert{
     var processes=db.getDescriptors(org.openlca.core.model.Process.class);var methods=db.getDescriptors(org.openlca.core.model.ImpactMethod.class);
     int total=processes.size()+methods.size(),n=0;var to=Files.createDirectories(work.resolve("out"));
     switch(format){
+      case "library"->{
+        if(processes.isEmpty()&&methods.isEmpty())throw new Stop("This database has no processes to export");
+        var folder=Files.createDirectories(work.resolve("libraries").resolve(name));progress("write",0,0);
+        boolean[] places={false};NativeSql.on(db).query("select count(*) from tbl_impact_factors where f_location is not null",r->{places[0]=r.getLong(1)>0;return false;});
+        new org.openlca.core.library.export.LibraryExport(db,folder.toFile()).withConfig(LibraryInfo.of(name).isRegionalized(places[0])).withAllocation(org.openlca.core.model.AllocationMethod.USE_DEFAULT).withUncertainties(true).withCosts(true).run();
+        // The export reports its failures only in a log.
+        if(!Files.exists(folder.resolve("library.json"))||!Files.exists(folder.resolve("meta.zip"))||!processes.isEmpty()&&!has(new Library(folder.toFile()),"A"))throw new Stop("The openLCA library could not be written");
+        LibraryPackage.zip(new Library(folder.toFile()),result.toFile());return;
+      }
       case "ecospold1"->{
         try(var e=org.openlca.io.ecospold1.output.EcoSpold1Export.of(db,to.toFile()).create().orElseThrow()){
           for(var d:processes){e.export(db.get(org.openlca.core.model.Process.class,d.id));progress("write",++n,total);}

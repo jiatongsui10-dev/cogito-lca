@@ -3,13 +3,20 @@ import {enter,glide,still} from './motion.js';
 import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
+import {databasePage,findPage} from './database.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
 export const app={state:null,tabs:[],active:null,expanded:new Set(),kind:'ProductSystem',query:''};
 const root=document.querySelector('#app');
 let nav,tabbar,stage,side,assistant=null,navSeq=0,timer,shownKind=null;
 
-export async function refresh(){app.state=await call('state');paintHeader();assistant?.paint();await paintNav();}
+let shownDatabase;
+export async function refresh(){
+  app.state=await call('state');
+  // Undo in a message belongs to the database it came from.
+  if(shownDatabase!==app.state.database){shownDatabase=app.state.database;document.querySelector('.toast')?.remove();}
+  paintHeader();assistant?.paint();await paintNav();
+}
 export function current(){
   const t=app.active;if(!t)return null;
   return {kind:t.kind,...(t.id&&{id:t.id}),title:t.title,...t.describe?.()};
@@ -48,7 +55,7 @@ async function relabelTabs(){
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
-  calculation,scenarios,sensitivity:sensitivityView,
+  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,
   history:async tab=>{
     const rows=await call('history');
     const who={person:L('You','你'),assistant:L('Assistant, confirmed by you','助手（经你确认）'),import:L('Import','导入')};
@@ -64,7 +71,7 @@ function paintHeader(){
   const s=app.state,header=root.querySelector('header');
   const list=select([...s.databases.map(n=>[n,n]),['^',L('Open a database file…','打开数据库文件…')],['+',L('New database…','新建数据库…')]],s.database,async e=>{
     const v=e.target.value;e.target.value=s.database;
-    if(v==='+')return create();if(v==='^')return choose(openFiles);
+    if(v==='+')return newDatabase();if(v==='^')return choose(openFiles);
     if(app.tabs.some(t=>t.dirty)&&!await ask(L('Unsaved changes','未保存的修改'),L('Switch the database and lose unsaved changes?','切换数据库并放弃未保存的修改？'),L('Switch','切换')))return;
     await attempt(async()=>{app.state=await call('db.open',{name:v});dropTabs();assistant.reset();await refresh();home();})();
   },{'aria-label':L('Database','数据库')});
@@ -73,6 +80,8 @@ function paintHeader(){
     E('span','grow'),
     s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),
     s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',()=>L('Scenarios','情景'))),
+    s.database&&tool('search',L('Search','搜索'),find),
+    tool('database',L('Database','数据库'),()=>open('database','',()=>L('Database','数据库'))),
     s.database&&tool('history',L('History','记录'),()=>open('history','',()=>L('History','记录'))),
     s.database&&tool('transfer',L('Import / export','导入 / 导出'),transfer),
     tool('settings',L('Settings','设置'),settings),
@@ -133,7 +142,7 @@ export function home(){
     stage.replaceChildren(E('div','welcome',E('img',{src:'mark.svg',alt:'',class:'logo'}),E('h1',{},L('Start with a database','从数据库开始')),
       E('p',{},L('Open your own database file, look at a complete battery recycling model, or start empty.','打开自己的数据库文件，查看完整的电池回收示例，或从空库开始。')),
       E('button',{type:'button',class:'drop',onclick:()=>choose(openFiles)},icon('open'),E('strong',{},L('Open a database file','打开数据库文件')),E('span',{},L('Choose files or drop them here','选择文件，或拖放到此处')),E('small',{},readable())),
-      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),create)),
+      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),newDatabase)),
       s.databases.length?[E('h3',{},L('Your databases','已有数据库')),E('div','recent',s.databases.map(n=>E('div',{},button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();}),'link'))))]:null));
     enter(stage.firstChild,{y:8,duration:260});return;
   }
@@ -163,10 +172,11 @@ function folder(kind,path){
       toast(L(r.count+' data sets moved','已移动 '+r.count+' 个数据集'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});await refresh();reloadTabs();})});}),'primary')]);
   to.select();
 }
-function create(){
-  const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['demo',L('Demo battery recycling','示例 电池回收')]]);
-  const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content)],[button(L('Create','创建'),attempt(async()=>{
-    await call('db.create',{name:name.value,content:content.value});d.close();dropTabs();assistant.reset();await refresh();home();}),'primary')]);
+const find=()=>open('find','',()=>L('Search','搜索'));
+export function newDatabase(){
+  const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['flows',L('Units and the complete openLCA flow list (68,000 flows)','单位及完整 openLCA 流清单（68,000 个流）')],['demo',L('Demo battery recycling','示例 电池回收')]]);
+  const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content,L('The flow list is downloaded from GreenDelta on GitHub.','流清单从 GreenDelta 的 GitHub 下载。'))],[button(L('Create','创建'),attempt(async e=>{
+    const b=e.target;b.disabled=true;b.textContent=L('Working…','处理中…');try{await call('db.create',{name:name.value,content:content.value});}finally{b.disabled=false;b.textContent=L('Create','创建');}d.close();dropTabs();assistant.reset();await refresh();home();}),'primary')]);
   name.focus();
 }
 function transfer(){
@@ -217,6 +227,7 @@ function applyTheme(){
   if(root.dataset.theme&&root.dataset.theme!==next&&!still()&&document.startViewTransition)document.startViewTransition(set);else set();
 }
 matchMedia('(prefers-color-scheme: dark)').onchange=applyTheme;
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&app.state?.database&&!document.querySelector('dialog[open]')){e.preventDefault();find();}});
 addEventListener('beforeunload',e=>{if(app.tabs.some(t=>t.dirty))e.preventDefault();});
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!document.querySelector('dialog[open]'))app.active?.save?.();}});
 

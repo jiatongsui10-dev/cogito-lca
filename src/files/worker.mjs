@@ -63,7 +63,7 @@ async function write(){
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
     for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
-  await convert(job.folder,['write','objects.ndjson','work',job.result,job.format],tell,c=>{child=c;});
+  await convert(job.folder,['write','objects.ndjson','work',job.result,job.format,path.basename(job.database,'.sqlite')],tell,c=>{child=c;});
   rmSync(file,{force:true});return {open};
 }
 try{const result=await(job.format?write():read());say({result});}

@@ -5,7 +5,7 @@ import {Worker} from 'node:worker_threads';
 import path from 'node:path';
 import {invalid} from '../core/errors.mjs';
 
-const formats={jsonld:'.zip',zolca:'.zolca',ecospold1:'-ecospold1.zip',ilcd:'-ilcd.zip',simapro:'-simapro.zip',excel:'-excel.zip',study:'-study.zip'};
+const formats={jsonld:'.zip',zolca:'.zolca',library:'-library.zip',ecospold1:'-ecospold1.zip',ilcd:'-ilcd.zip',simapro:'-simapro.zip',excel:'-excel.zip',study:'-study.zip'};
 const remove=p=>rmSync(p,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 
 // Long file work, one at a time: receive the files, convert them, then show or save the result.
