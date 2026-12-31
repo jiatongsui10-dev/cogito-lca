@@ -6,6 +6,9 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^The (moisture|purity) of "(.+)" must lie between 0 and 100%$/,'「$2」的含水率和纯度须在 0 至 100% 之间'],[/^With a moisture of 100% "(.+)" holds no dry matter$/,'含水率为 100% 时「$1」不含干物质'],[/^The density of "(.+)" must be positive$/,'「$1」的密度必须为正数'],[/^The formula of "(.+)" cannot be read: (.*)$/,'无法识别「$1」的化学式：$2'],
+  [/^"(.*)" is not a chemical element$/,'「$1」不是化学元素'],[/^"(.+)" is listed twice in "(.+)"$/,'「$2」中重复列出了 $1'],[/^The content of (.*) in "(.+)" needs a number and a unit$/,'请填写「$2」中 $1 的含量数值和单位'],[/^The contents of "(.+)" add up to more than 100%$/,'「$1」的含量合计超过 100%'],
+  [/^Choose 1 to 30 elements$/,'请选择 1 至 30 个元素'],[/^A tolerance cannot be negative$/,'容差不能为负'],[/^The change of stock of "(.+)" needs a number$/,'请填写「$1」的库存变化数值'],[/^A flow in the stock is not in this database$/,'库存中的流不在当前数据库中'],
   [/^One of the databases was changed\. Compare them again$/,'其中一个数据库已更改，请重新比较'],[/^Compare the databases again$/,'请重新比较数据库'],[/^Choose at least one data set$/,'请至少选择一个数据集'],[/^Choose at least one changed data set$/,'请至少选择一个已修改的数据集'],[/^Describe the changes in a few words$/,'请简要说明修改内容'],
   [/^Wait until the exchange with the repository has finished$/,'请等待与仓库的交换完成'],[/^This database is already connected$/,'此数据库已连接'],[/^This database is not connected to a repository$/,'此数据库未连接仓库'],[/^Give the address of a repository or a shared folder$/,'请填写仓库地址或共享文件夹'],[/^Give the name that others will see$/,'请填写其他人可见的名字'],
   [/^Leave the password out of the address\..*$/,'地址中请勿包含密码，程序会另行询问'],[/^Only addresses with https:\/\/ and folders are supported$/,'仅支持 https:// 地址和文件夹'],[/^This is not a valid address$/,'地址无效'],[/^The local part of the repository is missing\..*$/,'仓库的本地部分缺失，请断开数据库后重新连接'],

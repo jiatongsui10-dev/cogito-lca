@@ -574,3 +574,5 @@ dialog.wide{max-width:none}.scroll.short{max-height:260px;overflow:auto}.checks{
 .board>.row,.board>.field{margin-top:12px}
 .conflict{border-left:3px solid var(--warn);padding:2px 0 2px 12px;margin:0 0 14px}
 .page>div>div>.row{margin-bottom:12px}
+.verdict{font-weight:600}.verdict.closed{color:var(--credit)}.verdict.open{color:var(--warn)}.verdict.unknown,.verdict.absent{color:var(--ink2);font-weight:400}
+.streams td small,.elements td small{display:block;color:var(--ink2)}td.num.open{color:var(--warn);font-weight:600}td.num.unknown{color:var(--ink3)}

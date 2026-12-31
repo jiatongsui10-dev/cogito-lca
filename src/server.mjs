@@ -33,6 +33,7 @@ import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
 import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
+import {balance,suggestion,checkComposition} from './core/balance.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
@@ -216,6 +217,13 @@ export async function startServer({dir,port=0}){
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
+    'balance.run':a=>{db();return balance(engine,a);},
+    // Compositions are written on the flows, so every balance uses the same ones.
+    'balance.flows'(a){
+      const writes=(a.items||[]).map(x=>{const f=db().need('Flow',x.id);if(x.suggested)f.composition=suggestion(f)||f.composition;else if(x.composition)f.composition=x.composition;else delete f.composition;checkComposition(f);f.version=nextVersion(f.version);return {type:'Flow',id:x.id,object:f};});
+      if(!writes.length)throw invalid('Choose at least one flow');
+      return {batch:store.commit(writes.length===1?'Composition of '+writes[0].object.name:'Composition of '+writes.length+' flows','person',writes)};
+    },
     'map.shape':a=>{const f=map(a.id).features[a.index];if(!f?.geometry)throw invalid('This file holds no shapes');return {geometry:f.geometry};},
     'map.drawing':a=>drawing(map(a.id).features.filter(f=>f.geometry).map(f=>({geometry:f.geometry,name:String(f.properties.name??f.properties.NAME??f.properties.code??''),...(a.property&&typeof f.properties[a.property]==='number'&&{value:f.properties[a.property]})}))),
     'map.draw':a=>{const g=geometry(a.geometry);if(!g)throw invalid('This is not a shape in GeoJSON');return {...drawing([{geometry:g}]),geometry:g};},

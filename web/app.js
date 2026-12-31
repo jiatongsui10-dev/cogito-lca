@@ -6,6 +6,7 @@ import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
 import {databasePage,findPage} from './database.js';
 import {toolsPage} from './tools.js';
+import {balancePage} from './balance.js';
 import {openShared} from './team.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
@@ -58,7 +59,7 @@ async function relabelTabs(){
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
-  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,tools:toolsPage,
+  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,tools:toolsPage,balance:balancePage,
   history:async tab=>{
     const rows=await call('history');
     const who={person:L('You','你'),assistant:L('Assistant, confirmed by you','助手（经你确认）'),import:L('Import','导入'),script:L('Script','脚本')};
