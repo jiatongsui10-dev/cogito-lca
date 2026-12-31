@@ -112,13 +112,14 @@ async function paintNav(){
   const tree={rows:[],sub:new Map()};
   for(const r of rows){let at=tree;for(const part of (r.category||'').split('/').filter(Boolean)){if(!at.sub.has(part))at.sub.set(part,{rows:[],sub:new Map(),path:(at.path||app.kind)+'/'+part});at=at.sub.get(part);}at.rows.push(r);}
   const count=n=>n.rows.length+[...n.sub.values()].reduce((a,x)=>a+count(x),0);
-  const small=rows.length<=60||!!app.query;
+  const searched=!!app.query,small=rows.length<=60||searched;
   function branch(node){
     const out=[];
     for(const [name,sub] of [...node.sub].sort((a,b)=>a[0].localeCompare(b[0]))){
       const path=sub.path.slice(app.kind.length+1),head=E('summary',{},E('span',{},name),E('small',{},count(sub)),E('button',{type:'button',class:'folder',title:L('Folder','文件夹'),'aria-label':L('Folder ','文件夹 ')+name,onclick:e=>{e.preventDefault();e.stopPropagation();folder(app.kind,path);}},'⋯')),d=E('details',{open:app.expanded.has(sub.path)||(small&&!app.expanded.has('-'+sub.path))},head);
       const fill=()=>{if(d.childNodes.length===1)d.append(E('div','branch',branch(sub)));};
-      d.ontoggle=()=>{app.expanded[d.open?'add':'delete'](sub.path);app.expanded[d.open?'delete':'add']('-'+sub.path);if(d.open)fill();};
+      // Folders that a search opened are not remembered, or all of them would stay open afterwards.
+      d.ontoggle=()=>{if(d.open)fill();if(searched)return;app.expanded[d.open?'add':'delete'](sub.path);app.expanded[d.open?'delete':'add']('-'+sub.path);};
       // Filled before it opens, so the height can move.
       head.onclick=fill;if(d.open)fill();out.push(d);
     }

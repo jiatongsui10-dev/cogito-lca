@@ -19,5 +19,5 @@ export class Runs{
   view(id){const r=this.need(id);return {state:r.state,done:r.done,total:r.total,error:r.error,result:r.result&&(r.kind==='uncertainty'?{...r.result,rows:r.result.rows.map(({values,...x})=>x)}:r.result)};}
   // A stopped simulation keeps the runs it has.
   stop(id){const r=this.need(id);if(r.state==='running')r.worker.postMessage('stop');}
-  close(){for(const r of this.all.values())if(r.state==='running')r.worker.terminate();}
+  close(){return Promise.all([...this.all.values()].filter(r=>r.state==='running').map(r=>r.worker.terminate()));}
 }
