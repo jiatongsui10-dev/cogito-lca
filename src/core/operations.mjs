@@ -1,3 +1,4 @@
+import {checkModel} from './dynamics.mjs';
 import {newId,ref,supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
@@ -261,6 +262,7 @@ export function check(store,o){
     if(o.targetAmount!==undefined&&!(o.targetAmount>0))throw invalid('The amount must be positive');
     checkSystem(store,o);
   }else if(type==='Project')checkProject(store,o);
+  else if(type==='SdModel')checkModel(o);
   else if(Object.hasOwn(checks,type))checks[type](store,o,old);
   else throw invalid(type+' cannot be edited here');
   return o;

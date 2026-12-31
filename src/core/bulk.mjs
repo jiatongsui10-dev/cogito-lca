@@ -154,10 +154,11 @@ export function renameParameter(store,{type,id,name,to,write=false,progress}){
       }
     }
     const sets=t==='ProductSystem'?(o.parameterSets||[]).map(s=>s.parameters):t==='Project'?(o.variants||[]).map(v=>v.parameterRedefs):[];
+    if(t==='SdModel')for(const b of [...o.lca?.parameters||[],...(o.lca?.systems||[]).flatMap(s=>s.parameters||[])])if(same(b.parameter,old)&&(global?!b.context:b.context?.['@id']===id)){b.parameter=to;n++;}
     for(const p of sets.flat())if(p&&same(p.name,old)&&(global?!p.context?.['@id']:p.context?.['@id']===id)){p.name=to;n++;}
     return n;
   };
-  const ids=global?[old]:[id],types=global?['Parameter','Process','ImpactCategory','ProductSystem','Project']:[type,'ProductSystem','Project'];
+  const ids=global?[old]:[id],types=global?['Parameter','Process','ImpactCategory','ProductSystem','Project','SdModel']:[type,'ProductSystem','Project','SdModel'];
   // Names in formulas are found by their text, in any spelling.
   const found=[];for(const t of types)for(const r of store.db.prepare('SELECT id,json FROM objects WHERE type=?').iterate(t))if(r.json.toLowerCase().includes(String(old).toLowerCase())&&(global||r.json.includes(id)))found.push(r.id);
   return apply(store,{ids:found,types,label:'Rename parameter "'+old+'" to "'+to+'"',change,write,progress});

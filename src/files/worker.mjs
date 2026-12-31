@@ -8,6 +8,7 @@ import {order,received,readPackage,importObjects,writePackage} from '../core/exc
 import {withLinks} from '../core/links.mjs';
 import {withEvidence} from '../core/manage.mjs';
 import {writeStudy} from './study.mjs';
+import {readXmile,writeXmile} from '../core/xmile.mjs';
 import {converter,convert} from './converter.mjs';
 
 // Runs next to the app, so that the window stays usable while millions of rows are read or written.
@@ -33,6 +34,7 @@ async function read(){
       copyFileSync(new URL('../core/reference.json',import.meta.url),path.join(job.folder,'units.json'));
       await convert(job.folder,['read','in','work','units.json'],(o,text)=>{
         if(o.problem)return result.problems.push([o.problem,o.count]);
+        if(o.dynamics){try{o={object:{...readXmile(o.xmile,o.name).object,'@id':o.dynamics}};text='';}catch(e){if(!e.statusCode)throw e;return result.problems.push(['A system dynamics model could not be read: '+o.name,1]);}}
         if(!o.object)return tell(o);
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
         if(exists&&job.mode!=='replace'){result.kept++;return;}
@@ -63,6 +65,7 @@ async function write(){
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
     for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
+  if(job.format==='zolca'){const s=new Store(job.database);try{const all=s.all('SdModel');if(all.length)writeFileSync(path.join(job.folder,'sd-models.ndjson'),all.map(m=>JSON.stringify({path:m['@id']+'/'+m.name.replace(/[<>:"/\\|?*]/g,'_').slice(0,200)+'.xmile',text:writeXmile(m)})).join('\n'));}finally{s.close();}}
   await convert(job.folder,['write','objects.ndjson','work',job.result,job.format,path.basename(job.database,'.sqlite')],tell,c=>{child=c;});
   rmSync(file,{force:true});return {open};
 }

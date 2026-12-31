@@ -36,6 +36,8 @@ import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {readFlowSheet,flowSheetWrites,oneClick} from './core/industry.mjs';
 import {readOpenEpd,openEpdWrites,pairsFor,exportTable,toOpenEpd,indicators,methods as openEpdMethods} from './core/openepd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
+import {problems,links as dynamicLinks,renameVariable,open as openParameters,resultSheets} from './core/dynamics.mjs';
+import {readXmile,writeXmile} from './core/xmile.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
@@ -46,10 +48,10 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','hsc.create','openepd.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
+const changes=['save','dynamics.create','hsc.create','openepd.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
-const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd','SdModel'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
 export async function startServer({dir,port=0}){
@@ -266,6 +268,18 @@ export async function startServer({dir,port=0}){
     'model.suppliers':a=>{db();engine.fresh();return suppliers(engine,a.flow,a.system);},
     'model.complete':a=>{db();return complete(engine,a.object,a.options);},
     'model.inspect':a=>{db();return inspect(engine,a.id);},
+    'dynamics.read':a=>readXmile(a.text,String(a.name||'')),
+    'dynamics.write':a=>({text:writeXmile(a.object)}),
+    // openLCA keeps the ID in the file. A second copy gets an ID and a name of its own.
+    'dynamics.create'(a){
+      const o=a.object;db();if(o?.['@type']!=='SdModel')throw invalid('This object cannot be edited here');
+      if(!o['@id'])o['@id']=newId();else if(store.get('SdModel',o['@id'])){o['@id']=newId();o.name=(o.name+' (copy)').slice(0,255);}
+      o.version='01.00.000';check(store,o);store.commit('Import '+o.name,'person',[{type:'SdModel',id:o['@id'],object:o}]);return {id:o['@id'],name:o.name};
+    },
+    'dynamics.check':a=>({problems:problems(db(),a.object),links:dynamicLinks(a.object)}),
+    'dynamics.rename':a=>({object:renameVariable(a.object,a.from,a.to)}),
+    'dynamics.parameters':a=>{db();return openParameters(store,engine,a.system,a.method);},
+    async 'dynamics.excel'(a){const r=runs.need(a.id).result;if(!r)throw invalid('This simulation is no longer in memory. Run it again.');return {data:(await workbook(resultSheets(r))).toString('base64')};},
     'project.system':a=>{db();return systemFacts(engine,a.id);},
     'project.run':a=>{db();return run(store,engine,a.object);},
     'project.record':a=>record(a.result,'Cogito LCA '+software),
@@ -336,7 +350,7 @@ export async function startServer({dir,port=0}){
     },
     'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
-    'runs.start':a=>{db();if(!['uncertainty','range','validate'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
+    'runs.start':a=>{db();if(!['uncertainty','range','validate','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},

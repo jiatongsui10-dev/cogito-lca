@@ -201,6 +201,12 @@ public class Convert{
       var libraries=List.copyOf(db.getLibraries());
       if(!libraries.isEmpty())resolve(db,libraries);
       write(db);
+      // System dynamics models lie as XMILE files next to the database.
+      var models=folder.resolve("_olca_").resolve("sd-models");
+      if(Files.isDirectory(models))for(var f:list(models)){
+        var n=f.getFileName().toString();var id=f.getParent().getFileName().toString();if(!n.matches("(?i).+\\.(xmile|xml)")||!f.getParent().getParent().equals(models))continue;
+        line("dynamics",id,"name",n.replaceFirst("\\.[^.]+$",""),"xmile",Files.readString(f));
+      }
     }
   }
 
@@ -584,7 +590,8 @@ public class Convert{
     }
     if(format.equals("zolca")){
       try{java.sql.DriverManager.getConnection("jdbc:derby:"+folder.toString().replace('\\','/')+";shutdown=true").close();}catch(java.sql.SQLException expected){}
-      pack(folder,result);
+      var models=objects.resolveSibling("sd-models.ndjson");
+      pack(folder,result,Files.exists(models)?Files.readAllLines(models):List.of());
     }
   }
   void other(IDatabase db,Path result,String format)throws Exception{
@@ -628,15 +635,16 @@ public class Convert{
       default->throw new Stop("Unknown format");
     }
     if(list(to).isEmpty())throw new Stop("This database has no processes to export");
-    pack(to,result);
+    pack(to,result,List.of());
   }
-  static void pack(Path from,Path to)throws IOException{
+  static void pack(Path from,Path to,List<String> models)throws IOException{
     var files=list(from).stream().filter(f->!f.toString().endsWith(".lck")).toList();int n=0;
     try(var z=new java.util.zip.ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(to)))){
       z.setLevel(3);
       // Empty folders belong to a database too.
       try(var s=Files.walk(from)){for(var d:s.filter(Files::isDirectory).filter(d->!d.equals(from)).toList()){z.putNextEntry(new java.util.zip.ZipEntry(from.relativize(d).toString().replace('\\','/')+"/"));z.closeEntry();}}
       for(var f:files){z.putNextEntry(new java.util.zip.ZipEntry(from.relativize(f).toString().replace('\\','/')));Files.copy(f,z);z.closeEntry();progress("pack",++n,files.size());}
+      for(var m:models){var o=JsonParser.parseString(m).getAsJsonObject();z.putNextEntry(new java.util.zip.ZipEntry("_olca_/sd-models/"+o.get("path").getAsString()));z.write(o.get("text").getAsString().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
     }
   }
 }

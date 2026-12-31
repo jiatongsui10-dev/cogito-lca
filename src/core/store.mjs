@@ -6,6 +6,8 @@ import {invalid} from './errors.mjs';
 export const folders={UnitGroup:'unit_groups',FlowProperty:'flow_properties',Flow:'flows',Process:'processes',ProductSystem:'product_systems',
   ImpactMethod:'lcia_methods',ImpactCategory:'lcia_categories',Parameter:'parameters',Location:'locations',Source:'sources',Actor:'actors',
   Currency:'currencies',DQSystem:'dq_systems',SocialIndicator:'social_indicators',Project:'projects',Result:'results',Epd:'epds'};
+// Kept in the database like the others. openLCA has them as files next to its database, not in its packages.
+export const beside={SdModel:'sd_models'};
 export const newId=()=>randomUUID();
 export const ref=(o,type=o['@type'])=>({'@type':type,'@id':o['@id'],name:o.name});
 
@@ -109,7 +111,7 @@ export class Store{
   // Writes one object without history. Everything a person or the assistant edits goes through commit().
   write(o,text){
     const type=o?.['@type'],id=o?.['@id'];
-    if(!folders[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
+    if(!folders[type]&&!beside[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
     this.touched.add(type+'|'+id);
     this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),text||JSON.stringify(o));
     if(type==='Flow')this.bulk?.set(id,o.flowType||null);

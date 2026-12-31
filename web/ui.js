@@ -101,7 +101,20 @@ const zh=[
   [/^This address does not answer like a soda4LCA server$/,'该地址不是 soda4LCA 服务器'],[/^This data stock does not exist$/,'该数据集库不存在'],[/^A password is only sent to an address with https$/,'密码只会发送到 https 地址'],[/^The server did not accept this name and password$/,'服务器不接受该用户名和密码'],
   [/^Choose between 1 and 500 data sets$/,'请选择 1 至 500 个数据集'],[/^Too many data sets at once$/,'一次加载的数据集过多'],[/^The server sent no data set$/,'服务器未返回数据集'],[/^Choose a kind of data$/,'请选择数据类型'],
   [/^This file is not an openEPD declaration$/,'该文件不是 openEPD 声明'],[/^This declaration holds no results$/,'该声明没有结果'],[/^This declaration has no declared unit$/,'该声明没有声明单位'],[/^This declaration is already in the database$/,'该声明已在数据库中'],[/^"(.+)" has values in different units$/,'「$1」的数值单位不一致'],
-  [/^The declared product needs a flow, an amount and a unit$/,'声明产品需要流、数量和单位'],[/^Two impact categories have the same openEPD indicator$/,'两个影响类别对应同一 openEPD 指标'],[/^No impact category has an openEPD indicator$/,'没有影响类别对应 openEPD 指标']
+  [/^The declared product needs a flow, an amount and a unit$/,'声明产品需要流、数量和单位'],[/^Two impact categories have the same openEPD indicator$/,'两个影响类别对应同一 openEPD 指标'],[/^No impact category has an openEPD indicator$/,'没有影响类别对应 openEPD 指标'],
+  // System dynamics models
+  [/^"([^"]+)" at ([-\d.e+]+): (.+)$/,(_,n,t,m)=>'「'+n+'」在时间 '+t+'：'+say(m)],[/^"([^"]+)": (.+)$/,(_,n,m)=>'「'+n+'」：'+say(m)],
+  [/^There is no dimension "(.*)"$/,'没有维度「$1」'],[/^"(.*)" does not name one element of (.+)$/,'「$1」未指明 $2 的一个元素'],[/^There is no variable or function "(.*)"$/,'没有变量或函数「$1」'],[/^There is no variable "(.*)"$/,'没有变量「$1」'],[/^There is no function "(.*)"$/,'没有函数「$1」'],[/^There is no flow "(.*)"$/,'没有流量「$1」'],
+  [/^These variables need each other: (.+)$/,'以下变量相互依赖：$1'],[/^The start of the simulation needs a number$/,'开始时间需要数值'],[/^The end of the simulation needs a number$/,'结束时间需要数值'],[/^The time step must be above 0$/,'时间步长必须大于 0'],[/^The simulation ends before it starts$/,'结束时间早于开始时间'],[/^This simulation has more than 200,000 time steps$/,'该模拟超过 200,000 个时间步'],
+  [/^This model has no variables$/,'该模型没有变量'],[/^A variable needs a name$/,'变量需要名称'],[/^Variable "(.*)" is listed twice$/,'变量「$1」重复'],[/^An equation is missing$/,'缺少方程'],[/^"(.*)" is a word of the equation language$/,'「$1」是方程语言的保留字'],[/^The table needs pairs of numbers$/,'表格需要成对的数值'],[/^The x values of the table must rise$/,'表格的 x 值必须递增'],
+  [/^The equation gives no number$/,'方程未得出数值'],[/^The equation gives an array with other dimensions$/,'方程得出的数组维度不符'],[/^An element of an array needs one number$/,'数组元素需要单个数值'],[/^A table needs a number$/,'表格需要数值'],[/^The dimensions of flow "(.*)" do not fit$/,'流量「$1」的维度不匹配'],[/^Variable "(.*)" is not a single number$/,'变量「$1」不是单个数值'],[/^This simulation gives more numbers than fit into memory\. Use longer time steps$/,'该模拟的数值超出内存容量，请使用更长的时间步长'],
+  [/^ImpactMethod (.+) is not in this database$/,'评价方法 $1 不在当前数据库中'],[/^ProductSystem (.+) is not in this database$/,'产品系统 $1 不在当前数据库中'],[/^The amount of "(.*)" needs a number$/,'「$1」的数量需要数值'],[/^Choose an impact method or switch on costs, or the product systems are not calculated$/,'请选择评价方法或启用成本，否则不会计算产品系统'],
+  [/^A dimension needs a name$/,'维度需要名称'],[/^Dimension "(.*)" is listed twice$/,'维度「$1」重复'],[/^Dimension "(.*)" needs elements$/,'维度「$1」需要元素'],[/^An element of "(.*)" is listed twice$/,'维度「$1」的元素重复'],[/^Dimension "(.*)" has no element (.+)$/,'维度「$1」没有元素 $2'],[/^An array has (\d+) dimensions, not (\d+)$/,'数组有 $1 个维度，而不是 $2 个'],[/^Unknown kind of variable$/,'未知的变量类型'],
+  [/^A closing quote is missing$/,'缺少右引号'],[/^The end of a comment is missing$/,'注释没有结束'],[/^"(.*)" cannot stand here$/,'此处不能使用「$1」'],[/^The equation is not complete$/,'方程不完整'],[/^This equation is too long$/,'方程过长'],[/^The number of an element must be 1 or more$/,'元素序号必须不小于 1'],[/^Two arrays have different sizes: (.+) and (.+)$/,'两个数组大小不同：$1 与 $2'],
+  [/^"?([^"]+)"? cannot use (nothing|a table|an array|[-\d.e+]+)(?: and (nothing|a table|an array|[-\d.e+]+))?$/,(_,w,a,b)=>'「'+say(w)+'」不能用于'+[a,b].filter(Boolean).map(say).join('和')],[/^nothing$/,'空值'],[/^a table$/i,'表格'],[/^an array$/,'数组'],[/^Division by zero$/,'除数为零'],[/^"(.*)" needs a number, not (.+)$/,(_,w,a)=>'「'+w+'」需要数值，而不是'+say(a)],[/^(\w+) needs a number above 0$/,'$1 需要大于 0 的数值'],[/^(\w+) needs a number of 0 or more$/,'$1 需要不小于 0 的数值'],[/^(\w+) needs a number from -1 to 1$/,'$1 需要 -1 到 1 之间的数值'],
+  [/^The first limit of RANDOM must be below the second$/,'RANDOM 的下限必须小于上限'],[/^"(.*)" is not an array$/,'「$1」不是数组'],[/^INIT needs the name of one variable$/,'INIT 需要一个变量名称'],[/^(\w+) needs (at least )?(\d+) values?$/,(_,f,m,n)=>f+' 需要'+(m?'至少 ':' ')+n+' 个数值'],[/^This equation cannot be calculated$/,'无法计算该方程'],
+  [/^No process of these product systems has costs$/,'这些产品系统的过程均无成本数据'],[/^A table has no ([xy]) values$/,'表格没有 $1 值'],[/^This file is not a system dynamics model in XMILE$/,'该文件不是 XMILE 格式的系统动力学模型'],[/^This file holds no model$/,'该文件不含模型'],[/^This file holds (\d+) models\. Only the first is read$/,'该文件含 $1 个模型，仅读取第一个'],[/^The file asks for the method (.+)\. Euler is used, as in openLCA$/,'文件指定的积分方法为 $1。与 openLCA 相同，此处使用 Euler 法'],[/^Elements of the kind "(.*)" are left out$/,'未读取类型为「$1」的元素'],[/^This file is not valid XML$/,'该文件不是有效的 XML'],
+  [/^Parameter "(.*)" belongs to a process and is linked at a product system\. Its link is left out$/,'参数「$1」属于过程，应在产品系统中链接，此链接未使用'],[/^"(.*)" has no parameter "(.*)"\. Its link is left out$/,'「$1」没有参数「$2」，此链接未使用'],[/^No system uses parameter "(.*)"\. Its link is left out$/,'没有产品系统使用参数「$1」，此链接未使用'],[/^This model uses random numbers\. Each run gives other results$/,'该模型使用随机数，每次运行的结果不同'],[/^"(.*)" is not a finite number from (.+) on$/,'「$1」自 $2 起不是有限数值'],[/^This simulation is no longer in memory\. Run it again\.$/,'该模拟已不在内存中，请重新运行']
 ];
 export function say(message){
   if(ui.language!=='zh')return message;
@@ -157,6 +170,7 @@ const shapes={
   Currency:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM10 5.8H7.3a1.3 1.3 0 0 0 0 2.4h1.4a1.3 1.3 0 0 1 0 2.4H6M8 4.5v7',
   DQSystem:'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
   Result:'M3 13.5V8.5M8 13.5v-11M13 13.5v-7',Epd:'M4 1.8h5.5L12.5 5v9.2H4zM6.3 9.3l1.4 1.5 2.6-3.1',
+  SdModel:'M2 5.5h5v5H2zM9 8h5M12 6l2 2-2 2M4.5 5.5c0-3 6-3.5 7-.2',
   SocialIndicator:'M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 8a1.7 1.7 0 1 0 0-3.4A1.7 1.7 0 0 0 11 8zM1.8 13a3.7 3.7 0 0 1 7.4 0M10.5 10a3.2 3.2 0 0 1 3.7 3',
   tools:'M2.5 3.5h11v9h-11zM5 6.5l2 1.75L5 10M8.5 10.5H11',
   database:'M13 4c0 1.1-2.2 2-5 2S3 5.1 3 4s2.2-2 5-2 5 .9 5 2zM3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2',
@@ -213,7 +227,8 @@ export const csv=rows=>rows.map(r=>r.map(v=>{
 export const kinds={Project:['Projects','项目'],ProductSystem:['Product systems','产品系统'],Process:['Processes','过程'],Flow:['Flows','流'],ImpactMethod:['Impact methods','评价方法'],Parameter:['Global parameters','全局参数']};
 // Data sets that processes, flows and methods refer to.
 export const basics={ImpactCategory:['Impact categories','影响类别'],FlowProperty:['Flow properties','流属性'],UnitGroup:['Unit groups','单位组'],Location:['Locations','地点'],Source:['Sources','来源'],Actor:['Actors','人员与机构'],
-  Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标'],Result:['Stored results','已保存的结果'],Epd:['EPDs','EPD']};
+  Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标'],Result:['Stored results','已保存的结果'],Epd:['EPDs','EPD'],
+  SdModel:['System dynamics models','系统动力学模型']};
 export const kindName=k=>two(kinds[k]||basics[k])||k;
 export const flowTypes={PRODUCT_FLOW:['Product','产品'],WASTE_FLOW:['Waste','废物'],ELEMENTARY_FLOW:['Elementary','基本流']};
 export const two=p=>p?L(...p):'';

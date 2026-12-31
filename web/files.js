@@ -1,6 +1,7 @@
 import {L,E,say,call,send,openMap,attempt,dialog,button,select,field,toast,ask,downloadJob} from './ui.js';
 import {flowSheet} from './industry.js';
 import {openEpd} from './openepd.js';
+import {openModel} from './dynamics.js';
 import {placesFrom} from './maps.js';
 import {app,refresh,dropTabs,reloadTabs,home,resetAssistant} from './app.js';
 
@@ -81,6 +82,7 @@ export async function exportFile(format){
 export function offer(files){
   if(document.querySelector('dialog[open]'))return;
   if(app.state?.database&&files.length===1&&/\.(geojson|kml)$/i.test(files[0].name))return attempt(async()=>placesFrom(await openMap(files[0])))();
+  if(app.state?.database&&files.length===1&&/\.(xmile|stmx|itmx)$/i.test(files[0].name))return attempt(openModel)(files[0]);
   if(app.state?.database&&files.length===1&&/\.json$/i.test(files[0].name))return attempt(async()=>((await files[0].text()).includes('HSCSimFlowsheet')?flowSheet:openEpd)(files[0]))();
   if(!app.state?.database)return openFiles(files);
   const mode=modes(),d=dialog(files.length===1?files[0].name:L(files.length+' files',files.length+' 个文件'),[E('p',{},L('Open as a database of its own, or add the data to "'+app.state.database+'"?','作为单独的数据库打开，还是添加到「'+app.state.database+'」？')),field(L('When adding, if an object already exists','添加时，若对象已存在'),mode)],

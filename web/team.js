@@ -2,7 +2,7 @@ import {L,E,call,button,field,select,toast,attempt,dialog,ask,kinds,basics,kindN
 import {app,open,refresh,reloadTabs,dropTabs,resetAssistant} from './app.js';
 
 // Comparing databases, and working on one database with others.
-const all=()=>Object.keys({...kinds,...basics}),n=x=>x.toLocaleString(),link=(type,id,name)=>button(name||id,()=>open(type,id,name),'link');
+const all=()=>Object.keys({...kinds,...basics}).filter(k=>k!=='SdModel'),n=x=>x.toLocaleString(),link=(type,id,name)=>button(name||id,()=>open(type,id,name),'link');
 const clean=()=>{if(app.tabs.some(t=>t.dirty))throw Error(L('Save or close the open changes first','请先保存或关闭未保存的修改'));};
 const table=(heads,rows,name='')=>E('div','scroll',E('table',name,E('thead',{},E('tr',{},heads.map(h=>E('th',{},h)))),E('tbody',{},rows)));
 const working=(label,run,style='',props)=>{const b=button(label,async()=>{const old=[...b.childNodes];b.disabled=true;b.replaceChildren(L('Working…','处理中…'));try{await run();}catch(e){toast(e.message);}finally{b.disabled=false;b.replaceChildren(...old);}},style,props);return b;};
