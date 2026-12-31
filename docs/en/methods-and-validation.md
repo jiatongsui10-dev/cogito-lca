@@ -35,7 +35,7 @@ The 100 models are 20 small ones (units, signs, waste, credits, zeros), 15 with 
 
 The program is also tested with damaged and locked databases, with recovery from its backups, and with a study handed over to a second installation, which gives the same values.
 
-In a load test of one hour on Linux (version 0.17.1), 2,880 steps ran in random order: edits, calculations, simulations, imports, exports, backups, idle time, sleep and sudden ends. The program did not crash, no confirmed change was lost, and its memory stayed below 120 MB. A second run of 40 minutes on a busy disk gave the same result.
+In a load test of one hour on Linux (version 0.17.2), 2,776 steps ran in random order: edits, calculations, simulations, imports, exports, backups, idle time, sleep and sudden ends. The program did not crash, no confirmed change was lost, and its memory stayed below 120 MB. A run of 40 minutes on a busy disk gave the same result. The same hour on a Windows laptop also lost no confirmed change, but there the calculation service crashed once during a simulation and failed to start once. The cause was not found; that laptop also crashes other programs. Since version 0.17.3 the program starts the service again by itself.
 
 The comparison with ecoinvent was made with versions 0.8.1, 0.9.0 and 0.16.0. In normal use no result depends on a connection to openLCA.
 
