@@ -465,7 +465,8 @@ public class Convert{
     }
     missing(db,before,total);
   }
-  static int processes(IDatabase db){return db.getDescriptors(org.openlca.core.model.Process.class).size();}
+  // ILCD keeps product declarations as processes too.
+  static int processes(IDatabase db){return db.getDescriptors(org.openlca.core.model.Process.class).size()+db.getDescriptors(org.openlca.core.model.Epd.class).size();}
   // The readers skip a data set that they cannot read. The person must know.
   void missing(IDatabase db,int before,int total){
     int n=total-(processes(db)-before);if(n>0)problems.merge("Process data sets in the file that could not be imported",n,Integer::sum);
@@ -611,6 +612,7 @@ public class Convert{
           for(var d:processes){e.write(db.get(org.openlca.core.model.Process.class,d.id));progress("write",++n,total);}
           for(var d:methods){e.write(db.get(org.openlca.core.model.ImpactMethod.class,d.id));progress("write",++n,total);}
           for(var d:db.getDescriptors(org.openlca.core.model.ProductSystem.class))e.write(db.get(org.openlca.core.model.ProductSystem.class,d.id));
+          for(var d:db.getDescriptors(org.openlca.core.model.Epd.class))e.write(db.get(org.openlca.core.model.Epd.class,d.id));
         }
         return;
       }

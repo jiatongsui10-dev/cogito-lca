@@ -1,4 +1,6 @@
 import {L,E,say,call,send,openMap,attempt,dialog,button,select,field,toast,ask,downloadJob} from './ui.js';
+import {flowSheet} from './industry.js';
+import {openEpd} from './openepd.js';
 import {placesFrom} from './maps.js';
 import {app,refresh,dropTabs,reloadTabs,home,resetAssistant} from './app.js';
 
@@ -7,7 +9,7 @@ export const accept='.zolca,.zip,.7z,.spold,.xml,.csv,.xlsx';
 export const readable=()=>L('openLCA (.zolca, JSON-LD), ecoSpold 1 and 2, ILCD, SimaPro CSV and Excel process files','openLCA（.zolca、JSON-LD）、ecoSpold 1 和 2、ILCD、SimaPro CSV 及 Excel 过程文件');
 export const exportFormats=()=>[['zolca',L('openLCA database (.zolca)','openLCA 数据库（.zolca）')],['jsonld','openLCA JSON-LD (.zip)'],['library',L('openLCA library (.zip)','openLCA 库（.zip）')],['ilcd','ILCD (.zip)'],['ecospold1','ecoSpold 1 (.zip)'],['simapro','SimaPro CSV (.zip)'],['excel',L('Excel process files (.zip)','Excel 过程文件（.zip）')]];
 const names={zolca:'openLCA',library:'openLCA library',jsonld:'openLCA JSON-LD',ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro CSV',excel:'Excel'};
-const stages=()=>({library:L('Reading the libraries','正在读取库'),receive:L('Copying the file','正在复制文件'),start:L('Starting','正在启动'),read:L('Reading the file','正在读取文件'),unpack:L('Unpacking','正在解压'),open:L('Opening the openLCA database','正在打开 openLCA 数据库'),
+const stages=()=>({library:L('Reading the libraries','正在读取库'),receive:L('Copying the file','正在复制文件'),download:L('Loading from the server','正在从服务器加载'),start:L('Starting','正在启动'),read:L('Reading the file','正在读取文件'),unpack:L('Unpacking','正在解压'),open:L('Opening the openLCA database','正在打开 openLCA 数据库'),
   upgrade:L('Updating data from an older openLCA version','正在更新旧版 openLCA 数据'),import:L('Reading the data sets','正在读取数据集'),write:L('Saving the data','正在保存数据'),pack:L('Packing the file','正在打包文件'),collect:L('Collecting the data','正在收集数据'),finish:L('Finishing','即将完成')});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -51,12 +53,18 @@ export async function resume(job){
   const p=progress(job.names.join(', '));p.state.id=job.id;
   try{if(job.format)await take(p);else await finish(p,job.into);}catch(e){if(!p.state.cancelled)failed(L('The file could not be opened','无法打开文件'),e);}finally{p.close();}
 }
-async function finish(p,into){
+// Data from a server: the service loads the files itself. The page stays where it is.
+export async function download(name,args){
+  const p=progress(name);
+  try{p.show({stage:'download'});p.state.id=(await call('soda.fetch',{...args,name})).id;return await finish(p,true,true);}
+  catch(e){if(!p.state.cancelled)failed(L('The data could not be loaded','无法加载数据'),e);}finally{p.close();}
+}
+async function finish(p,into,stay){
   const v=await p.follow();if(!v)return;
   if(!into){dropTabs();resetAssistant();}
-  await refresh();if(into)reloadTabs();home();p.close();
+  await refresh();if(into&&!stay)reloadTabs();if(!stay)home();p.close();
   const r=v.result,done=into?L(r.added+' added, '+r.updated+' updated, '+r.kept+' kept','新增 '+r.added+'，更新 '+r.updated+'，保留 '+r.kept):L('"'+r.database+'" is open: '+r.added.toLocaleString()+' objects from '+names[v.found],'已打开「'+r.database+'」：来自 '+names[v.found]+' 的 '+r.added.toLocaleString()+' 个对象');
-  if(!r.problems.length)return toast(done);
+  if(!r.problems.length){toast(done);return v;}
   const d=dialog(L('Opened, with remarks','已打开，但有提示'),[E('p',{},done),E('p','note',L('The reader reported the following. Check these points before you rely on results.','读取时出现以下提示，使用结果前请核对。')),
     E('ul','problems',r.problems.slice(0,100).map(([t,n])=>E('li',{},say(t)+(n>1?' ('+n.toLocaleString()+'×)':'')))),r.problems.length>100&&E('p','note',L((r.problems.length-100)+' more','另有 '+(r.problems.length-100)+' 条'))],[button(L('Close','关闭'),()=>d.close(),'primary')]);
 }
@@ -73,6 +81,7 @@ export async function exportFile(format){
 export function offer(files){
   if(document.querySelector('dialog[open]'))return;
   if(app.state?.database&&files.length===1&&/\.(geojson|kml)$/i.test(files[0].name))return attempt(async()=>placesFrom(await openMap(files[0])))();
+  if(app.state?.database&&files.length===1&&/\.json$/i.test(files[0].name))return attempt(async()=>((await files[0].text()).includes('HSCSimFlowsheet')?flowSheet:openEpd)(files[0]))();
   if(!app.state?.database)return openFiles(files);
   const mode=modes(),d=dialog(files.length===1?files[0].name:L(files.length+' files',files.length+' 个文件'),[E('p',{},L('Open as a database of its own, or add the data to "'+app.state.database+'"?','作为单独的数据库打开，还是添加到「'+app.state.database+'」？')),field(L('When adding, if an object already exists','添加时，若对象已存在'),mode)],
     [button(L('Add to this database','添加到当前数据库'),()=>{d.close();openFiles(files,{into:true,mode:mode.value});}),button(L('Open as a database','作为数据库打开'),()=>{d.close();openFiles(files);},'primary')]);

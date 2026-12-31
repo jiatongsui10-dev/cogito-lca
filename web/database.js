@@ -1,4 +1,5 @@
 import {L,E,call,sheet,button,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
+import {online} from './online.js';
 import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase} from './app.js';
 import {glide} from './motion.js';
 import {follow} from './analysis.js';
@@ -21,7 +22,7 @@ const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows}
 
 const parts={
   databases:[['Databases','数据库'],databases],tables:[['Tables','数据表'],tables],check:[['Check','检查'],check],
-  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move],compare:[['Compare','比较'],compare],team:[['Team','协作'],team]
+  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move],compare:[['Compare','比较'],compare],online:[['Online data','在线数据'],online],team:[['Team','协作'],team]
 };
 export function databasePage(tab,{part}={}){
   const s=tab.state??={part:part||'databases'},body=E('div',{}),any=!!app.state.database,shown=any?Object.entries(parts):[];if(!any)s.part='databases';
