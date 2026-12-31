@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import path from 'node:path';
+import path from 'node:path';import {fileURLToPath} from 'node:url';
 import http from 'node:http';
 import {execFileSync,spawn} from 'node:child_process';
 import {Store} from '../src/core/store.mjs';
@@ -104,6 +104,6 @@ test('two people share a server',async t=>{
 });
 test('addresses that cannot be used',async t=>{
   const {dir,person}=await pair(t);await assert.rejects(person('A').then(p=>p.team.connect({address:'x',name:'y'})),/already connected/);const s=new Store(path.join(dir,'z')),team=new Team(s,path.join(dir,'q'));t.after(()=>s.close());
-  for(const [address,error] of [['https://a:b@x.org/r',/password/],['git@github.com:a/b',/https/],['relative/folder',/full path/],['/nowhere/at/all',/cannot be reached/],[path.dirname(new URL(import.meta.url).pathname),/other files/]])await assert.rejects(team.connect({address,name:'n'}),error);
+  for(const [address,error] of [['https://a:b@x.org/r',/password/],['git@github.com:a/b',/https/],['relative/folder',/full path/],['/nowhere/at/all',/cannot be reached/],[path.dirname(fileURLToPath(import.meta.url)),/other files/]])await assert.rejects(team.connect({address,name:'n'}),error);
   await assert.rejects(team.connect({address:dir+'/n',name:' '}),/name/);
 });

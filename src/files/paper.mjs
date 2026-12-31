@@ -8,13 +8,15 @@ import {readSheet} from './sheet.mjs';
 // Everything happens on this computer.
 const home=path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 export const readerFile=name=>({'pdf.min.mjs':path.join(home,'build/pdf.min.mjs'),'pdf.worker.min.mjs':path.join(home,'build/pdf.worker.min.mjs')}[name]||(/^(cmaps|standard_fonts)\/[\w.-]+$/.test(name)&&!name.includes('..')?path.join(home,name):null));
+// The reader wants a slash at the end, also on Windows.
+const folder=name=>path.join(home,name).replaceAll('\\','/')+'/';
 export const readable=name=>/\.(pdf|txt|md|csv|tsv|xlsx)$/i.test(name||'');
 
 async function pdf(data){
   // Without a drawing library the reader warns about pictures, which are not needed for the text.
   const warn=console.warn;console.warn=()=>{};let lib;try{lib=await import('pdfjs-dist/legacy/build/pdf.mjs');}finally{console.warn=warn;}
   let doc;
-  try{doc=await lib.getDocument({data:new Uint8Array(data),cMapUrl:path.join(home,'cmaps')+path.sep,cMapPacked:true,standardFontDataUrl:path.join(home,'standard_fonts')+path.sep,isEvalSupported:false,verbosity:0}).promise;}
+  try{doc=await lib.getDocument({data:new Uint8Array(data),cMapUrl:folder('cmaps'),cMapPacked:true,standardFontDataUrl:folder('standard_fonts'),isEvalSupported:false,verbosity:0}).promise;}
   catch(e){throw invalid(e?.name==='PasswordException'?'This PDF is protected by a password':'This PDF cannot be read');}
   try{
     if(doc.numPages>2000)throw invalid('This PDF has more than 2,000 pages');
