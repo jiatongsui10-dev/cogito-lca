@@ -59,7 +59,7 @@ async function write(){
   if(job.format==='study'){const store=new Store(job.database);try{const {data,left}=await writeStudy(store,job.study);writeFileSync(path.join(job.folder,job.result),data);return {left};}finally{store.close();}}
   if(job.format==='jsonld'&&!converter()){const store=new Store(job.database);try{writeFileSync(path.join(job.folder,job.result),await writePackage(store));}finally{store.close();}return {};}
   const model=new Store(job.database),{complete,open}=withLinks(model);
-  const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');
+  const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');db.exec('PRAGMA busy_timeout=5000');
   db.exec('BEGIN');
   try{
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;

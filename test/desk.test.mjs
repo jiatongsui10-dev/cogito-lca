@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {tmpdir} from 'node:os';import {once} from 'node:events';import {Worker} from 'node:worker_threads';
 import path from 'node:path';
 import {startServer} from '../src/server.mjs';
 import {Store} from '../src/core/store.mjs';
@@ -42,4 +42,9 @@ test('a change in the middle of a question is answered from the new state',async
     await answer;const r=await desk.ask('calculate',args);assert.equal(r.revision,s.revision);
     const alone=new Desk(s),fresh=await alone.ask('calculate',args);await alone.close();assert.deepEqual(r.impacts,fresh.impacts);
   }
+});
+test('opening waits for a moment when the file is still being closed',async t=>{
+  const file=path.join(mkdtempSync(path.join(tmpdir(),'lca-desk-')),'x.sqlite');new Store(file).close();
+  const holder=new Worker(`const {parentPort,workerData}=require('node:worker_threads'),db=new (require('node:sqlite').DatabaseSync)(workerData);db.exec('PRAGMA locking_mode=EXCLUSIVE;BEGIN EXCLUSIVE');parentPort.postMessage('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,600);db.exec('COMMIT');db.close();`,{eval:true,workerData:file});
+  t.after(()=>holder.terminate());await once(holder,'message');const from=performance.now();new Store(file).close();assert.ok(performance.now()-from>200);
 });

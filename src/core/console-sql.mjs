@@ -14,7 +14,7 @@ export const views={
 const limit=5000;
 let input='';for await(const d of process.stdin)input+=d;
 if(input)try{
-  const {file,text}=JSON.parse(input),started=performance.now(),db=new DatabaseSync(file,{readOnly:true});
+  const {file,text}=JSON.parse(input),started=performance.now(),db=new DatabaseSync(file,{readOnly:true});db.exec('PRAGMA busy_timeout=5000');
   for(const [name,sql] of Object.entries(views))db.exec('CREATE TEMP VIEW '+name+' AS '+sql);
   db.exec('PRAGMA query_only=ON');
   const q=db.prepare(text),columns=q.columns().map(c=>c.name),rows=[];q.setReturnArrays?.(true);let more=false;

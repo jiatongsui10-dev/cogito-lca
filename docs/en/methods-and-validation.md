@@ -25,14 +25,17 @@ The rules follow openLCA's calculation library `olca-core` 2.7.1, so that existi
 | Random product systems, all allocation methods, with and without places | `olca-core` 2.7.1 | impacts, flows, costs, normalised and weighted values, data quality, contributions and Sankey links the same, apart from the differences below |
 | Monte Carlo simulation of random systems | `olca-core` 2.7.1 | same distributions within the scatter of random numbers |
 | Three invented research cases (black mass, salt lake, spodumene) | `olca-core` 2.7.1 | 948 values the same. They also match plain arithmetic by hand-written formulas |
+| 100 comparison models in six groups, see below | `olca-core` 2.7.1 | 100 of 100 the same in demand, scaling of every process, inventory, impacts and the direct share of every process: 3,157 values, largest relative difference 5 in 10 trillion |
 | File formats, read and written | `olca-io` 2.7.1 | same totals after the exchange |
 | Factors from maps | openLCA's own code | the same, except for shapes that openLCA leaves out |
 | System dynamics models: 1,000 random ones | `olca-sd` | the same, apart from rounding that some models magnify |
 | Team repositories, in both directions | `olca-git` 2.7.1 | no differences |
 
+The 100 models are 20 small ones (units, signs, waste, credits, zeros), 15 with several products, 15 with supplier choices and loops, 15 with parameters and units, 15 with places and method versions, and 20 variants of the research cases. The first 80 were also calculated by hand. The permitted difference, 1 in a million, was set before the first run. A model with several indicators counts once.
+
 The program is also tested with damaged and locked databases, with recovery from its backups, and with a study handed over to a second installation, which gives the same values.
 
-The comparison with ecoinvent was made with versions 0.8.1 and 0.9.0. In normal use no result depends on a connection to openLCA.
+The comparison with ecoinvent was made with versions 0.8.1, 0.9.0 and 0.16.0. In normal use no result depends on a connection to openLCA.
 
 ## Known differences
 
@@ -53,7 +56,7 @@ The comparison with ecoinvent was made with versions 0.8.1 and 0.9.0. In normal 
 
 ## Repeat the checks
 
-The comparisons are in the folder `test` of the source code. `npm test` runs the program's own tests. `test/parity` compares with `olca-core`, including a whole database of your own, such as ecoinvent (`test/parity/database.mjs`). All test data in the repository are generated, so no licensed data are needed.
+The comparisons are in the folder `test` of the source code. `npm test` runs the program's own tests. `test/parity` compares with `olca-core`, including the 100 models (`test/parity/hundred.mjs`) and a whole database of your own, such as ecoinvent (`test/parity/database.mjs`). All test data in the repository are generated, so no licensed data are needed.
 
 ## What to report in a study
 
