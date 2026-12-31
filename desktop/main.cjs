@@ -8,7 +8,7 @@ function open(url){
   origin=new URL(url).origin;
   win=new BrowserWindow({width:1440,height:920,minWidth:980,minHeight:620,show:false,title:'Cogito LCA',autoHideMenuBar:true,
     icon:path.join(__dirname,'Cogito.ico'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
-  win.webContents.setWindowOpenHandler(({url})=>{if(/^https:/.test(url))shell.openExternal(url);return {action:'deny'};});
+  win.webContents.setWindowOpenHandler(({url})=>{if(/^https:/.test(url)||/^zotero:\/\/(select|open-pdf)\/(library|groups\/\d+)\/items\/[A-Z0-9]{8}(\?page=\d+)?$/.test(url))shell.openExternal(url);return {action:'deny'};});
   win.webContents.on('will-navigate',(e,url)=>{if(new URL(url).origin!==origin)e.preventDefault();});
   win.webContents.on('context-menu',(_,p)=>{const roles=p.isEditable?['undo','redo','cut','copy','paste','selectAll']:p.selectionText?['copy']:[];if(roles.length)Menu.buildFromTemplate(roles.map(role=>({role}))).popup({window:win});});
   // The page asks before it is left with unsaved edits.

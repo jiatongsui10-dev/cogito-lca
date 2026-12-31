@@ -1,6 +1,7 @@
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
 import {epdTypes} from './epd.mjs';
+import {checkComposition} from './balance.mjs';
 
 // Checks of data sets edited by hand, one per type. They keep out what a calculation or an openLCA file could not use.
 const text=(v,max=255)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -59,6 +60,7 @@ export function checkProcessDetails(store,o){
   for(const a of o.socialAspects||[])if(a.activityValue!==undefined&&a.activityValue!==null)finite(a.activityValue,'The activity value of "'+(a.socialIndicator?.name||'?')+'"');
 }
 export function checkFlow(store,o,old){
+  checkComposition(o);
   const list=o.flowProperties||[];
   unique(list,p=>p.flowProperty['@id'],'Flow property');
   if(list.find(p=>p.isRefFlowProperty).conversionFactor!==1)throw invalid('The conversion factor of the reference property must be 1');

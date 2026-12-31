@@ -4,13 +4,14 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {Rpc} from './rpc.mjs';
 import {toolServer} from '../ai/mcp-server.mjs';
 import {callTool} from '../ai/tools.mjs';
+import {cogito} from './cogito.mjs';
 import {invalid} from '../core/errors.mjs';
 
 // The door for other programs on this computer: scripts written for openLCA (JSON-RPC at /) and AI programs (MCP at /mcp, or /tool for the stdio bridge).
 // Closed until the user opens it. Web pages are always refused, like in openLCA.
 export class Connections{
   constructor({context,aiAllowed,changed,note,software,remember=()=>{}}){
-    Object.assign(this,{context,aiAllowed,note,software,remember});this.options={port:8080,scripts:true,ai:false,write:false};
+    Object.assign(this,{context,aiAllowed,note,software,remember});this.options={port:8080,scripts:true,ai:false,cogito:false,write:false};
     this.rpc=new Rpc({context,changed,software,stop:()=>this.stop()});this.run=null;
   }
   // The proposals and results of AI programs. They belong to one database, like a conversation in the app.
@@ -23,16 +24,16 @@ export class Connections{
     const {store,engine}=this.context();
     if(!this.aiAllowed())throw invalid('Allow AI programs to read this database in Cogito LCA first');
     const run=this.outside(),kept=engine.results,started=Date.now();engine.results=run.kept;
-    try{const r=callTool({store,engine,run},tool,args);this.note('ai',tool,Date.now()-started);return r;}
+    try{const r=callTool({store,engine,run},tool,args);if(r instanceof Promise)return r.then(v=>{this.note('ai',tool,Date.now()-started);return v;},e=>{this.note('ai',tool,Date.now()-started,e.message);throw e;});this.note('ai',tool,Date.now()-started);return r;}
     catch(e){this.note('ai',tool,Date.now()-started,e.message);throw e;}
     finally{run.kept=engine.results;engine.results=kept;}
   }
   reset(){this.rpc.forget();this.run=null;}
-  view(){return {...this.options,open:!!this.server,used:this.used||null,proposals:(this.run?.proposals||[]).map(({plan,...p})=>p)};}
+  view(){return {...this.options,open:!!this.server,used:this.used||null,proposals:(this.run?.proposals||[]).map(({plan,operations,...p})=>p)};}
   async start(options={}){
-    const next={port:Math.round(+options.port||8080),scripts:!!options.scripts,ai:!!options.ai,write:!!options.write};
+    const next={port:Math.round(+options.port||8080),scripts:!!options.scripts,ai:!!options.ai,cogito:!!options.cogito,write:!!options.write};
     if(!(next.port>=1024&&next.port<=65535))throw invalid('Choose a port from 1024 to 65535');
-    if(!next.scripts&&!next.ai)throw invalid('Choose who may connect');
+    if(!next.scripts&&!next.ai&&!next.cogito)throw invalid('Choose who may connect');
     this.stop();
     const server=createServer((req,res)=>this.answer(req,res).catch(e=>{console.error(e);if(!res.headersSent)res.writeHead(500);res.end();}));
     await new Promise((resolve,reject)=>{server.once('error',e=>reject(e.code==='EADDRINUSE'?invalid('Port '+next.port+' is already in use, perhaps by openLCA. Choose another one'):e));server.listen(next.port,'127.0.0.1',resolve);});
@@ -56,6 +57,13 @@ export class Connections{
       const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true}),mcp=toolServer(async(name,args)=>this.use(name,args),this.software);
       res.on('close',()=>{transport.close();mcp.close();});
       await mcp.connect(transport);return transport.handleRequest(req,res,body);
+    }
+    if(pathname.startsWith('/cogito/v1/')){
+      if(!this.options.cogito)return send(403,{error:'Cogito is not allowed to connect. Allow it in Cogito LCA on the page "Tools"'});
+      const ask=pathname.slice(11),started=Date.now();
+      // Cogito works with AI models, so a database needs the same consent as for the assistant.
+      try{const c=this.context();if(!this.aiAllowed())throw invalid('Allow AI programs to read this database in Cogito LCA first');const r=cogito({...c,software:this.software},ask,body||{});this.note('cogito',ask,Date.now()-started);return send(200,r);}
+      catch(e){if(!e.statusCode)console.error(e);this.note('cogito',ask.slice(0,40),Date.now()-started,e.message);return send(e.statusCode||500,{error:e.statusCode?e.message:'Unexpected error'});}
     }
     if(pathname!=='/')return send(404,{error:{code:404,message:'Not found'}});
     if(!this.options.scripts)return send(403,{error:{code:403,message:'Scripts are not allowed to connect. Allow them in Cogito LCA on the page "Tools"'}});

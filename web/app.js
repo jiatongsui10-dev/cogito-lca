@@ -6,6 +6,11 @@ import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
 import {databasePage,findPage} from './database.js';
 import {toolsPage} from './tools.js';
+import {balancePage} from './balance.js';
+import {optimisePage} from './optimise.js';
+import {updatePage} from './update.js';
+import {fromZotero} from './zotero.js';
+import {paperPage,reviewPage} from './paper.js';
 import {openShared} from './team.js';
 import {addOpenEpd} from './openepd.js';
 import {addModel} from './dynamics.js';
@@ -61,7 +66,7 @@ async function relabelTabs(){
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
-  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,tools:toolsPage,
+  calculation,scenarios,sensitivity:sensitivityView,database:databasePage,find:findPage,tools:toolsPage,balance:balancePage,optimise:optimisePage,update:updatePage,paper:paperPage,review:reviewPage,
   history:async tab=>{
     const rows=await call('history');
     const who={person:L('You','你'),assistant:L('Assistant, confirmed by you','助手（经你确认）'),import:L('Import','导入'),script:L('Script','脚本')};
@@ -126,7 +131,7 @@ async function paintNav(){
   const add=button(mark('plus',L('New','新建')),()=>fresh(app.kind),'small');
   const box=E('div','tree',branch(tree),!rows.length&&E('p','empty',app.query?L('Nothing found','没有找到'):L('Nothing here yet','暂无内容')));
   const top=nav.querySelector('.tree')?.scrollTop||0,focus=document.activeElement===search;
-  nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),add),box);box.scrollTop=top;if(focus)search.focus();
+  nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),app.kind==='Source'&&button('Zotero…',()=>fromZotero(),'small'),add),box);box.scrollTop=top;if(focus)search.focus();
   glide(nav,tabs.querySelector('[aria-pressed=true]'));if(shownKind!==app.kind)enter(box,{y:4,duration:160});shownKind=app.kind;
 }
 function paintTabs(){
@@ -213,6 +218,7 @@ function transfer(){
     E('h3',{},L('System dynamics model','系统动力学模型')),E('p','note',L('An XMILE file from Stella, Vensim, openLCA or another program.','来自 Stella、Vensim、openLCA 等软件的 XMILE 文件。')),button(L('Choose a model file','选择模型文件'),()=>{d.close();addModel();}),
     E('h3',{},L('Flow sheet of HSC Sim','HSC Sim 流程图')),E('p','note',L('Newer versions of HSC Sim export openLCA and ecoSpold files: add those above. This button reads the older JSON flow sheets.','新版 HSC Sim 可导出 openLCA 和 ecoSpold 文件，请在上方添加。此按钮用于读取旧版 JSON 流程图。')),button(L('Choose a flow sheet','选择流程图文件'),()=>{d.close();addFlowSheet();}),
     E('h3',{},L('From a running openLCA 2','从运行中的 openLCA 2 复制')),E('p','note',L('Open the database in openLCA and start Tools → Developer tools → IPC server.','在 openLCA 打开数据库，并启动 工具 → 开发者工具 → IPC 服务器。')),E('div','row',field(L('Port','端口'),port),connect),remote,
+    E('h3',{},L('Sources from Zotero','从 Zotero 添加来源')),E('p','note',L('Takes over references and PDFs from the Zotero on this computer.','从本机的 Zotero 取用文献条目和 PDF。')),button(L('Choose items','选择条目'),()=>{d.close();fromZotero();}),
     status,E('h3',{},L('Export','导出')),field(L('Format','格式'),format,L('ecoSpold, ILCD, SimaPro CSV and Excel cannot hold everything in a model, such as product systems. Use an openLCA format for a complete copy. System dynamics models are only in openLCA databases (.zolca) and XMILE files.','ecoSpold、ILCD、SimaPro CSV 和 Excel 无法保存模型的全部内容，例如产品系统。需要完整副本请使用 openLCA 格式。系统动力学模型仅保存在 openLCA 数据库（.zolca）和 XMILE 文件中。')),out]);
 }
 async function settings(){

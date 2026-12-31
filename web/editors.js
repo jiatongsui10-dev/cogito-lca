@@ -1,3 +1,4 @@
+import {compositionSection} from './balance.js';
 import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,two,kindName,mark as labelled} from './ui.js';
 import {open,close,refresh,reloadTabs,dropTabs} from './app.js';
 import {refOf as plain,line,text as textField,check,refField,grid,head,removeButton,numeric,section,uncertaintyFields} from './forms.js';
@@ -33,10 +34,10 @@ export async function editor(tab,{create,preset}={}){
     if(tab.dirty)throw Error(L('Save the changes first','请先保存修改'));
     const r=await call('copy',{type:tab.kind,id:o['@id']});await refresh();open(tab.kind,r.id,r.name);
   }));
-  actions.append(...[...(o['@id']&&['Process','ProductSystem'].includes(tab.kind)?[button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}}))]:[]),copy,remove,saveButton].filter(Boolean));
+  actions.append(...[...(o['@id']&&['Process','ProductSystem'].includes(tab.kind)?[button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}})),button(L('Balance','元素平衡'),()=>open('balance',o['@id'],()=>L('Balance: ','元素平衡：')+o.name,{type:tab.kind})),button(L('Optimise','优化'),()=>open('optimise',o['@id'],()=>L('Optimise: ','优化：')+o.name,{type:tab.kind}))]:[]),copy,remove,saveButton].filter(Boolean));
   const place=['Process','Flow'].includes(tab.kind);
   page.append(E('div','grid2',folderField(o,tab.kind,touch),place?refField(L('Location','地点'),o,'location','Location',touch):null));
-  if(tab.kind==='Flow')flowFields(page,o,touch,loaded);
+  if(tab.kind==='Flow')flowFields(page,o,touch,loaded,tab);
   if(tab.kind==='Process')processFields(page,o,touch,loaded,tab);
   records[tab.kind]?.(page,o,touch,loaded,tab);
   if(tab.kind==='Project')projectPage(page,o,touch,loaded,tab);
@@ -79,7 +80,7 @@ function blank(type,preset={}){
   if(type==='Parameter')Object.assign(o,{parameterScope:'GLOBAL_SCOPE',isInputParameter:true,value:0});
   return Object.assign(o,structuredClone(blanks[type]||{}),preset);
 }
-function flowFields(page,o,touch,{providers=[],usedBy=[]}){
+function flowFields(page,o,touch,{providers=[],usedBy=[]},tab){
   const table=E('div',{});
   const add=()=>picker('FlowProperty',L('Flow property','流属性'),r=>{
     if(o.flowProperties.some(p=>p.flowProperty['@id']===r.id))return;
@@ -107,7 +108,7 @@ function flowFields(page,o,touch,{providers=[],usedBy=[]}){
       o.cas||=r.cas;o.formula||=r.formula;o.synonyms=names.join('; ');if(r.inchikey)(o.otherProperties??={})['InChI-Key']??=r.inchikey;drawDetails();touch();
     }finally{look.disabled=false;}
   }),'small');
-  page.append(E('div','grid2',field(L('Type','类型'),select(Object.entries(flowTypes).map(([k,t])=>[k,two(t)]),o.flowType,e=>{o.flowType=e.target.value;touch();})),check(L('Infrastructure','基础设施'),o,'isInfrastructureFlow',touch)),table,head(L('Substance','物质'),undefined,look),details);
+  page.append(E('div','grid2',field(L('Type','类型'),select(Object.entries(flowTypes).map(([k,t])=>[k,two(t)]),o.flowType,e=>{o.flowType=e.target.value;touch();})),check(L('Infrastructure','基础设施'),o,'isInfrastructureFlow',touch)),table,head(L('Substance','物质'),undefined,look),details,compositionSection(o,touch,tab));
   const list=(title,rows)=>rows.length?[E('h3',{},title),E('div','links',rows.map(r=>button([r.name,r.location].filter(Boolean).join(' · '),()=>open(r.type||'Process',r.id,r.name),'link')))]:[];
   page.append(...list(L('Supplied by','供应过程'),providers),...list(L('Used by','被引用'),usedBy.filter(u=>['Process'].includes(u.type))));
 }

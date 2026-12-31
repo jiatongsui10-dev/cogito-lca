@@ -14,7 +14,7 @@ const names=Object.fromEntries(Object.keys(folders).map(t=>[t,t==='DQSystem'?'DQ
 const codes={'<':'%3C','>':'%3E',':':'%3A','"':'%22','\\':'%5C','|':'%7C','?':'%3F','*':'%2A'};
 export const encode=s=>s.split('/').map(p=>p.replace(/[<>:"\\|?*]/g,c=>codes[c]).replace(/^\.|\.$/g,'%2E')).join('/');
 export const decode=s=>s.split('/').map(p=>{for(const [a,b] of Object.entries(codes))p=p.replaceAll(b,a);return p.replace(/^%2E|%2E$/g,'.');}).join('/');
-const software='Cogito LCA',foreign=['linking','overrides','cutoffs','layout','evidence'];
+const software='Cogito LCA',foreign=['linking','overrides','cutoffs','layout','evidence','composition','balance','optimisation','zotero'];
 const pause=()=>new Promise(setImmediate),keyOf=(type,id)=>type+'|'+id,hash=t=>createHash('sha1').update(t).digest('base64');
 const goodId=id=>/^[\w.+-]{1,36}$/.test(id)&&!/(\.json|_bin|\.empty)$/i.test(id),goodFolder=c=>!c||c.split('/').every(s=>s.trim()&&!/(\.json|_bin|\.empty)$/.test(s));
 const place=(type,category,id)=>names[type]+'/'+(category?encode(category)+'/':'')+id;

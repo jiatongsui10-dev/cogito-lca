@@ -244,6 +244,7 @@ export class Engine{
         costs[j]+=sold?-c:c;
       };
       for(const x of list){
+        if(args.physical&&x.e.isAvoidedProduct)continue;
         const flow=x.flow['@id'],loc=x.loc,sign=x.e.isInput?-1:1;
         if(x.supply){
           if(flow===product||allocation==='NONE')pay(x,1);
@@ -271,7 +272,7 @@ export class Engine{
     const reference=this.object('Flow',rootFlow);
     const demand=args.amount===undefined||args.amount===null?this.defaultAmount(root,rootFlow,system):args.amount;
     if(!Number.isFinite(demand)||demand<=0)throw invalid('The amount must be a positive number');
-    return {name,root,system,reference,demand,unit:this.unitName(reference),nodes,columns,bio,costs,warnings,allocation,regional,globals,redefs,links:written};
+    return {name,root,system,reference,demand,unit:this.unitName(reference),nodes,columns,bio,costs,warnings,allocation,regional,globals,redefs,links:written,...(args.physical&&{amounts})};
   }
   // A product system used as a supplier: its own inventory per unit of its product. openLCA solves it as a model of its own.
   inner(id,args,redefs,random,nest,put,at,warnings){

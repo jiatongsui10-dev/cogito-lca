@@ -26,6 +26,7 @@ import {compareStores,takeOver,differences} from './core/compare.mjs';
 import {Team} from './team/team.mjs';
 import {sourceFolders,planMigration,migrate,compareVersions} from './core/migrate.mjs';
 import {invalid} from './core/errors.mjs';
+import {Zotero,source as zoteroSource,doi as zoteroDoi,describe as zoteroItem,digest as zoteroDigest} from './bridge/zotero.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
 import {Assistant} from './ai/assistant.mjs';
@@ -38,29 +39,36 @@ import {readOpenEpd,openEpdWrites,pairsFor,exportTable,toOpenEpd,indicators,meth
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {problems,links as dynamicLinks,renameVariable,open as openParameters,resultSheets} from './core/dynamics.mjs';
 import {readXmile,writeXmile} from './core/xmile.mjs';
+import {parse as parseFormula} from './core/formula.mjs';
+import {freeze,frozen,stale} from './core/frozen.mjs';
+import {settle as settleStudy} from './core/optimise.mjs';
+import {balance,suggestion,checkComposition} from './core/balance.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
 import {readSheet} from './files/sheet.mjs';
+import {readPaper,readerFile,readable} from './files/paper.mjs';
+import {judged,amended,shared} from './ai/evidence.mjs';
 import {Soda,servers} from './bridge/soda.mjs';
 import {lookUp} from './bridge/pubchem.mjs';
 
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','dynamics.create','hsc.create','openepd.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
+const changes=['save','dynamics.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','zotero.add','zotero.follow','optimise.vary','optimise.keep','optimise.adopt','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore','hsc.create','openepd.create','soda.fetch'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd','SdModel'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
-export async function startServer({dir,port=0}){
+export async function startServer({dir,port=0,zoteroPort}){
   const home=path.join(dir,'databases');fs.mkdirSync(home,{recursive:true});
   const settingsFile=path.join(dir,'settings.json');
   let settings={};try{settings=JSON.parse(fs.readFileSync(settingsFile,'utf8'));}catch{}
   const saveSettings=next=>{settings={...settings,...next};const tmp=settingsFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,1));fs.renameSync(tmp,settingsFile);};
   const secret=randomBytes(32).toString('hex');
   let team=null,teamwork=0,line=Promise.resolve(),compared=null;const logins=new Map();
+  const zotero=new Zotero(zoteroPort);
   let store=null,engine=null,name='',copying=null,address=0;
   const file=n=>path.join(home,n+'.sqlite');
   const valid=n=>{
@@ -140,7 +148,7 @@ export async function startServer({dir,port=0}){
     list:a=>db().list(a.type,{query:a.query||'',limit:Math.min(a.limit||5000,100000),offset:a.offset||0}),
     get(a){
       const o=withNames(db(),db().need(a.type,a.id));
-      if(a.type==='Source')return {object:o,file:store.attached(a.id)};
+      if(a.type==='Source'){const file=store.attached(a.id);return {object:o,file:file&&{...file,readable:readable(file.name)}};}
       // Elementary flows with the same name differ only in their folder.
       const places=list=>{const q=store.db.prepare("SELECT category FROM objects WHERE type='Flow' AND id=?");return Object.fromEntries((list||[]).filter(e=>e.flow?.['@id']).map(e=>[e.flow['@id'],q.get(e.flow['@id'])?.category||'']));};
       if(a.type==='ImpactCategory')return {object:o,places:places(o.impactFactors)};
@@ -222,6 +230,48 @@ export async function startServer({dir,port=0}){
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
+    'optimise.view'(a){
+      const o=db().need(a.type,a.id),root=engine.target(a).process,kept=store.meta('optimum:'+a.id);
+      return {study:o.optimisation,lastChange:o.lastChange||'',result:kept?JSON.parse(kept):null,currencies:store.all('Currency').map(c=>({id:c['@id'],code:c.code||c.name})),process:{id:root['@id'],name:root.name},
+        inputs:(root.exchanges||[]).filter(e=>e.isInput&&!e.isQuantitativeReference).map(e=>({id:e.internalId,name:e.flow?.name,amount:e.amount,unit:e.unit?.name,formula:e.amountFormula||''}))};
+    },
+    // An amount becomes a parameter with the same value, so an optimisation or a scenario can change it.
+    'optimise.vary'(a){
+      const p=db().need('Process',a.process),taken=new Set([...(p.parameters||[]),...store.all('Parameter').filter(x=>x.parameterScope!=='PROCESS_SCOPE')].map(x=>x.name.toLowerCase())),made=[];p.parameters??=[];
+      for(const id of a.items||[]){
+        const e=p.exchanges?.find(e=>e.internalId===id);if(!e)throw invalid('This exchange no longer exists');if(e.amountFormula?.trim())continue;
+        let base=String(e.flow?.name||'').replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^[_\p{N}]+|_+$/gu,'').slice(0,40).replace(/_+$/,'').toLowerCase()||'amount',name,i=1;const free=n=>{if(taken.has(n))return false;try{return parseFormula(n).id===n;}catch{return false;}};
+        do name=i===1?base:base+'_'+i;while(!free(name)&&++i<1000);
+        taken.add(name);p.parameters.push({'@type':'Parameter','@id':newId(),name,parameterScope:'PROCESS_SCOPE',isInputParameter:true,value:e.amount,description:(e.flow?.name||'')+(e.unit?.name?', '+e.unit.name:'')});e.amountFormula=name;made.push({key:p['@id']+'::'+name,name,process:p.name,value:e.amount});
+      }
+      if(!made.length)throw invalid('Choose at least one amount without a formula');
+      p.version=nextVersion(p.version);check(store,p);return {batch:store.commit('Amounts as parameters: '+p.name,'person',[{type:'Process',id:p['@id'],object:p}]),made};
+    },
+    'optimise.keep'(a){const o=db().need(a.type,a.id),r=runs.need(a.run);if(r.kind!=='optimise'||!r.result)throw invalid('This simulation is no longer in memory. Run it again.');store.meta('optimum:'+o['@id'],JSON.stringify(r.result));return {};},
+    // A solution becomes a scenario of its own, calculated again now. In a product system it can also become a parameter set. The baseline stays.
+    'optimise.adopt'(a){
+      const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
+      const kept=JSON.parse(db().meta('optimum:'+a.id)||'null');if(!kept||kept.id!==a.result)throw invalid('This result was replaced by a newer one');
+      const point=kept.points[a.point];if(!point)throw invalid('This solution does not exist');
+      const x=a.x&&(point.others||[])[a.x-1]||point.x,setup={...kept.setup,parameters:{...kept.setup.parameters,...x}},r=engine.calculate(setup);engine.results.delete(r.id);
+      const change=point.impacts.map(i=>{const v=r.impacts.find(c=>c.id===i.id)?.amount;return {name:r.impacts.find(c=>c.id===i.id)?.name||i.id,before:i.amount,now:v??null};}).filter(c=>!(Math.abs(c.now-c.before)<=1e-6*Math.max(Math.abs(c.now),Math.abs(c.before))));
+      if(change.length&&!a.anyway)return {changed:change.slice(0,20)};
+      let batch=null;
+      if(a.set&&kept.setup.target.type==='ProductSystem'){
+        const s=store.need('ProductSystem',kept.setup.target.id),sets=s.parameterSets??=[];if(sets.some(q=>q.name===n))throw invalid('Parameter set "'+n+'" is listed twice');if(!sets.length)sets.push({name:'Baseline',isBaseline:true,parameters:[]});
+        const from=sets.find(q=>q.name===kept.setup.target.set)||sets.find(q=>q.isBaseline)||sets[0],same=(q,key)=>((q.context?.['@id']?q.context['@id']+'::':'')+q.name).toLowerCase()===key.toLowerCase();
+        sets.push({name:n,description:'Solution of an optimisation, '+kept.at.slice(0,10),isBaseline:false,parameters:[...structuredClone(from.parameters||[]).filter(q=>!Object.keys(setup.parameters).some(k=>same(q,k))),...Object.entries(setup.parameters).map(([k,value])=>{const i=k.indexOf('::'),p=i<0?null:store.get('Process',k.slice(0,i));return {name:i<0?k:k.slice(i+2),value,...(p&&{context:{'@type':'Process','@id':p['@id'],name:p.name}})};})]});
+        s.version=nextVersion(s.version);check(store,s);batch=store.commit('Parameter set '+n,'person',[{type:'ProductSystem',id:s['@id'],object:s}]);
+      }
+      return {...this['scenario.save']({setup,name:n}),batch};
+    },
+    'balance.run':a=>{db();return balance(engine,a);},
+    // Compositions are written on the flows, so every balance uses the same ones.
+    'balance.flows'(a){
+      const writes=(a.items||[]).map(x=>{const f=db().need('Flow',x.id);if(x.suggested)f.composition=suggestion(f)||f.composition;else if(x.composition)f.composition=x.composition;else delete f.composition;checkComposition(f);f.version=nextVersion(f.version);return {type:'Flow',id:x.id,object:f};});
+      if(!writes.length)throw invalid('Choose at least one flow');
+      return {batch:store.commit(writes.length===1?'Composition of '+writes[0].object.name:'Composition of '+writes.length+' flows','person',writes)};
+    },
     'hsc.read':a=>readFlowSheet(db(),a.text,a.mapping),
     'hsc.create'(a){const {process,flows}=flowSheetWrites(db(),a),o=process;return {batch:store.commit('Import flow sheet '+o.name,'person',[...flows,{type:'Process',id:o['@id'],object:o}]),id:o['@id'],name:o.name,flows:flows.filter(f=>f.type==='Flow').length};},
     'openepd.read':a=>readOpenEpd(db(),a.text),
@@ -301,6 +351,41 @@ export async function startServer({dir,port=0}){
     },
     // Leaves this computer: only the name or number typed by the user is sent.
     'pubchem':a=>lookUp(a.query),
+    'zotero.libraries':async()=>({libraries:await zotero.libraries()}),
+    async 'zotero.search'(a){
+      const rows=await zotero.search(a.library,a.query),known=new Map(db().all('Source').filter(s=>s.zotero).map(s=>[s.zotero.library+'|'+s.zotero.item,s['@id']]));
+      return {rows:rows.map(r=>({...r,source:known.get((a.library||'user')+'|'+r.key)}))};
+    },
+    // Items become sources with a copy of their file. An item that is already here is not added a second time.
+    async 'zotero.add'(a){
+      const library=a.library||'user',list=[];if(!Array.isArray(a.items)||!a.items.length||a.items.length>100)throw invalid('Choose 1 to 100 items');const s=db();
+      for(const k of a.items){const data=await zotero.item(library,k);if(!data)continue;const f=await zotero.best(library,data);list.push({data,file:f&&await zotero.read(library,f.key).then(r=>r&&{...r,key:f.key})});}
+      if(db()!==s)throw invalid('The database was changed in the meantime');
+      const all=s.all('Source'),writes=[],files=[],results=[];
+      for(const {data,file} of list){
+        const d=zoteroDoi(data),same=all.find(o=>o.zotero?.library===library&&o.zotero.item===data.key),old=a.source?s.need('Source',a.source):same||d&&all.find(o=>!o.zotero&&(o.url||'').toLowerCase().endsWith(d));
+        const link={library,item:data.key,title:zoteroItem(data).title.slice(0,300),...(d&&{doi:d}),...(file&&{attachment:file.key,sha256:file.sha256})},now=zoteroSource(data);
+        const kept=old&&s.attached(old['@id'],true),fits=kept&&file&&zoteroDigest(kept.data)===file.sha256;
+        // A file that is already attached stays. It is the one the evidence was taken from.
+        if(kept&&!fits){delete link.attachment;delete link.sha256;}
+        const o=old?{...now,...Object.fromEntries(Object.entries(old).filter(([,v])=>v!==''&&v!==null&&v!==undefined)),zotero:link}:{'@type':'Source','@id':newId(),version:'01.00.000',...now,zotero:link};
+        results.push({id:o['@id'],name:o.name,state:same&&!a.source?'known':old?'linked':'added',file:!!(file||kept)});
+        if(!same||a.source){if(old)o.version=nextVersion(o.version);writes.push({type:'Source',id:o['@id'],object:check(s,o)});}
+        if(file&&!kept)files.push([o['@id'],file]);
+      }
+      const batch=writes.length?s.commit(writes.length===1?'From Zotero: '+writes[0].object.name:writes.length+' sources from Zotero','person',writes):null;for(const [id,f] of files)s.attach(id,{name:f.name.slice(-200),data:f.data});
+      return {batch,results};
+    },
+    async 'zotero.check'(a){const o=db().need('Source',a.id);if(!o.zotero)throw invalid('This source is not linked to Zotero');return zotero.check(o.zotero);},
+    // Accepts the place that a check has found. With "file" the copy in this database is replaced by the changed one.
+    async 'zotero.follow'(a){
+      const s=db(),r=await zotero.check(s.need('Source',a.id).zotero||{}),o=s.need('Source',a.id);if(!r.found)throw invalid('Nothing new was found in Zotero');
+      const f=await zotero.read(r.found.library,r.found.attachment);if(!f)throw invalid('This file cannot be read');if(db()!==s)throw invalid('The database was changed in the meantime');
+      if(['changed','new-file'].includes(r.state)&&s.attached(a.id)&&!a.file)throw invalid('The file in Zotero differs from the copy here');
+      o.zotero={...o.zotero,library:r.found.library,item:r.found.item,attachment:r.found.attachment,sha256:f.sha256};o.version=nextVersion(o.version);const batch=s.commit('Zotero link of '+o.name,'person',[{type:'Source',id:a.id,object:check(s,o)}]);
+      if(a.file||!s.attached(a.id)){s.attach(a.id,{name:f.name.slice(-200),data:f.data});}
+      return {batch};
+    },
     detach:a=>{db().attach(a.id,null);return {};},
     operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes),choices=keepLinks(store,engine,batch,p.writes.map(w=>w.object).filter(Boolean));return {batch,choices,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
     'soda.servers':()=>servers,
@@ -350,7 +435,7 @@ export async function startServer({dir,port=0}){
     },
     'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
-    'runs.start':a=>{db();if(!['uncertainty','range','validate','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
+    'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
@@ -362,17 +447,8 @@ export async function startServer({dir,port=0}){
     sensitivity:a=>{db();return engine.sensitivity(a);},
     uncertainty:a=>{db();return engine.uncertainty(a);},
     'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
-    'scenario.save'(a){
-      const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
-      const r=engine?.calculate(a.setup);if(!r)throw invalid('Open a database first');
-      const {id,inventory,has,...kept}=r,key=randomUUID();
-      // Costs and the single score are compared like impact categories.
-      kept.method??={id:'',name:''};
-      if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[]}];
-      if(Number.isFinite(r.nw?.score))kept.impacts=[...kept.impacts,{id:'score:'+r.nw.id,name:'Single score: '+r.nw.name,unit:r.nw.unit,amount:r.nw.score,status:r.nw.complete?'valid':'partial',issues:[]}];
-      if(!kept.impacts.length)throw invalid('A calculation without a method and costs has nothing to compare');
-      store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(key,r.at,n,JSON.stringify(kept));return {id:key};
-    },
+    'scenario.save'(a){return {id:freeze(db(),engine,a.setup,a.name)};},
+    'scenario.stale'(a){if(!Array.isArray(a.pairs)||!a.pairs.length||a.pairs.length>50)throw invalid('Choose an older and a newer result');return stale(a.text,a.pairs.map(p=>({from:frozen(db(),p.from),to:frozen(db(),p.to)})));},
     'scenario.remove':a=>{db().db.prepare('DELETE FROM scenarios WHERE id=?').run(a.id);return {};},
     'olca.list':a=>remoteList(a.port),
     async 'olca.copy'(a){
@@ -419,6 +495,18 @@ export async function startServer({dir,port=0}){
     },
     'ai.view':a=>assistant.view(a.id),
     'ai.stop':a=>{assistant.stop(a.id);return {};},
+    // What the assistant may read of a paper, page by page. Nothing is shared before a person says so.
+    async 'paper.view'(a){const p=await readPaper(db(),a.id);return {name:p.name,digest:p.digest,pages:p.pages.map(({page,label,text})=>({page,label,length:text.length})),shared:shared(store,a.id),pdf:/\.pdf$/i.test(p.name),zotero:store.get('Source',a.id)?.zotero};},
+    async 'paper.page'(a){const p=(await readPaper(db(),a.id)).pages.find(p=>p.page===a.page);if(!p)throw invalid('This page does not exist');return p;},
+    async 'paper.share'(a){
+      const p=await readPaper(db(),a.id),last=p.pages.length,from=Math.round(a.from||1),to=Math.round(a.to||last);if(!a.off&&!(from>=1&&from<=to&&to<=last))throw invalid('Choose pages from 1 to '+last);
+      store.meta('paper:'+a.id,a.off?'':from+'-'+to);return {};
+    },
+    'ai.rows':a=>judged(db(),assistant.proposal(a.id).proposal),
+    async 'ai.amend'(a){
+      const {run,proposal:p}=assistant.proposal(a.id);if(p.state!=='open')throw invalid('This proposal was already answered');if(run.database!==name)throw invalid('This proposal belongs to the database "'+run.database+'"');
+      const operations=amended(p.operations,a.changes||{});p.plan=plan(store,operations);p.steps=p.plan.steps;p.operations=operations;run.notify?.();return judged(store,p);
+    },
     'ai.accept'(a){
       const {run,proposal:p}=assistant.proposal(a.id);
       if(p.state!=='open')throw invalid('This proposal was already answered');
@@ -454,7 +542,7 @@ export async function startServer({dir,port=0}){
         const run=assistant.byToken(req.headers['x-run']);
         if(!run||run.state!=='running'||run.database!==name)return send(403,{error:'This conversation has ended'});
         const {name:tool,args}=JSON.parse(await body(req,5e6));
-        return send(200,callTool({store:db(),engine,run},tool,args));
+        return send(200,await callTool({store:db(),engine,run},tool,args));
       }
       if(req.method==='POST'){
         if(!same(req.headers['x-key'],secret))return send(403,{error:'Reload the window'});
@@ -484,6 +572,10 @@ export async function startServer({dir,port=0}){
         if(!f)return send(404,{error:'Not found'});
         // Always saved, never shown: an attached page must not run with the rights of this program.
         res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name)});return res.end(f.data);
+      }
+      if(url.pathname.startsWith('/reader/')){
+        const from=readerFile(url.pathname.slice(8)),data=from&&await readFile(from).catch(()=>null);if(!data)return send(404,{error:'Not found'});
+        res.writeHead(200,{'Content-Type':from.endsWith('.mjs')?mime['.js']:'application/octet-stream','X-Content-Type-Options':'nosniff'});return res.end(data);
       }
       const asset=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if(!/^[\w-]+\.(html|js|css|svg)$/.test(asset))return send(404,{error:'Not found'});

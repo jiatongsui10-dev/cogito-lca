@@ -8,7 +8,7 @@ const signed=v=>(v>0?'+':'')+percent(v);
 // A supplier can be a process, another product system or a stored result. Results have no page of their own yet.
 const visit=(type,id,name)=>()=>open(type||'Process',id,name);
 const reach=(type,id,name)=>{const run=visit(type,id,name);return run?button(name,run,'link'):name;};
-const allocations=[['DEFAULT',['As set in each process','按各过程设置']],['NONE',['None','不分配']],['PHYSICAL',['Physical','物理']],['ECONOMIC',['Economic','经济']],['CAUSAL',['Causal','因果']]];
+export const allocations=[['DEFAULT',['As set in each process','按各过程设置']],['NONE',['None','不分配']],['PHYSICAL',['Physical','物理']],['ECONOMIC',['Economic','经济']],['CAUSAL',['Causal','因果']]];
 const states={valid:['Complete','完整'],partial:['Incomplete','不完整'],unavailable:['Not available','无结果'],failed:['Failed','计算失败']};
 const chip=s=>s&&s!=='valid'?E('span','state '+s,two(states[s])):'';
 const causes={
@@ -237,7 +237,7 @@ export async function scenarios(tab){
         E('td','num',Number.isFinite(v)?number(v)+' '+unit:'—',chip(state(s))),E('td','num',s===base||!b||!Number.isFinite(v)?'—':signed((v-b)/Math.abs(b))),E('td',{},E('small',{},[number(s.amount)+' '+s.unit,two(allocations.find(a=>a[0]===s.allocation)?.[1]),...(s.regionalized?[L('regionalised','区域化')]:[]),...(s.target?.set?[s.target.set]:[]),...Object.entries(s.parameters).map(([k,v])=>k.split('::').at(-1)+' = '+v)].join(' · '))),
         E('td',{},button('×',attempt(async()=>{await call('scenario.remove',{id:s.id});tab.load();}),'icon',{'aria-label':L('Remove ','移除 ')+s.name})));})));
     }
-    fill(page,E('div','result-head',E('h1',{},L('Scenarios','情景')),button(L('Export CSV','导出 CSV'),()=>save('scenarios.csv',csv([['Scenario','Date','Product','Amount','Unit','Allocation','Regionalised','Parameters',...cats.flatMap(c=>[c.name+' ('+c.unit+')',c.name+': status'])],...list.map(s=>[s.name,s.at,s.product,s.amount,s.unit,s.allocation,s.regionalized?'yes':'no',Object.entries(s.parameters).map(([k,v])=>k.split('::').at(-1)+'='+v).join('; '),...cats.flatMap(c=>{const i=s.impacts.find(i=>i.id===c.id);return [i?.amount??'',i?i.status||'not checked':'unavailable'];})])])))),
+    fill(page,E('div','result-head',E('h1',{},L('Scenarios','情景')),all.length>1&&button(L('Update a paper…','更新论文…'),()=>open('update','',()=>L('Update a paper','更新论文'))),button(L('Export CSV','导出 CSV'),()=>save('scenarios.csv',csv([['Scenario','Date','Product','Amount','Unit','Allocation','Regionalised','Parameters',...cats.flatMap(c=>[c.name+' ('+c.unit+')',c.name+': status'])],...list.map(s=>[s.name,s.at,s.product,s.amount,s.unit,s.allocation,s.regionalized?'yes':'no',Object.entries(s.parameters).map(([k,v])=>k.split('::').at(-1)+'='+v).join('; '),...cats.flatMap(c=>{const i=s.impacts.find(i=>i.id===c.id);return [i?.amount??'',i?i.status||'not checked':'unavailable'];})])])))),
       methods.size>1&&field(L('Impact method','评价方法'),select([...methods],method,e=>paint(e.target.value))),box);
     draw(cats.some(c=>c.id===shown)?shown:cats[0].id);
   };

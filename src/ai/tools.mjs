@@ -1,6 +1,7 @@
 import {plan,review} from '../core/operations.mjs';
 import {grouped} from '../core/analysis.mjs';
 import {invalid} from '../core/errors.mjs';
+import {judged,shared,read} from './evidence.mjs';
 
 const str={type:'string'},num={type:'number'};
 const kinds=['Flow','Process','ProductSystem','ImpactMethod','ImpactCategory','Parameter','FlowProperty','Location'];
@@ -21,15 +22,17 @@ export const tools=[
   {name:'lca_upstream',description:'One step of the supply chain behind an impact category or cost of a calculated result: the product at the path and what it needs, largest first. path holds the node numbers returned before, and starts as [0].',
     inputSchema:obj({result_id:str,category_id:{type:'string',description:'As in lca_contributions'},path:{type:'array',items:{type:'integer',minimum:0},maxItems:60},limit:{type:'integer',minimum:1,maximum:60}},['result_id','category_id'])},
   {name:'lca_usage',description:'Everything that uses one object, for example the processes with a flow. Read it before proposing to change or replace something.',inputSchema:obj({type:{enum:kinds},id:str},['type','id'])},
+  {name:'lca_papers',description:'Papers and tables attached to the database that the user has shared with you, with the pages you may read.',inputSchema:obj({})},
+  {name:'lca_read_paper',description:'The text of shared pages of a paper. Columns of a table are separated by tabs. With find, only pages with these words are returned.',inputSchema:obj({source_id:str,from:{type:'integer',minimum:1},to:{type:'integer',minimum:1},find:str},['source_id'])},
   {name:'lca_propose',description:'Draft changes for the user to review. Nothing is saved until the user confirms in the app. Put related steps in one call and refer to new objects as "$key".',
     inputSchema:obj({title:str,reason:str,operations:{type:'array',minItems:1,maxItems:100,items:{type:'object',required:['op'],properties:{
       op:{enum:['create_flow','create_process','add_exchange','update_exchange','remove_exchange','set_parameter','create_system','set_factor']},
       key:{type:'string',description:'Name for a new object, used later as "$key"'},name:str,category:str,location:str,description:str,
       flowType:{enum:['product','waste','elementary']},property:{type:'string',description:'Flow property such as Mass, Energy, Volume'},
       process:str,flow:{type:'string',description:'ID, "$key" or exact name'},internalId:{type:'integer'},amount:num,value:num,unit:str,input:{type:'boolean'},avoided:{type:'boolean',description:'Credit for a substituted product'},
-      provider:str,formula:str,source:{enum:['user','database','document','estimate'],description:'Where the number comes from. Use estimate for anything you supply yourself.'},
-      reference:{type:'object',properties:{flow:str,amount:num,unit:str}},
-      exchanges:{type:'array',items:{type:'object',properties:{flow:str,amount:num,unit:str,input:{type:'boolean'},avoided:{type:'boolean'},provider:str,formula:str,description:str,source:{enum:['user','database','document','estimate']}},required:['flow','amount','source']}},
+      provider:str,formula:str,source:{enum:['user','database','document','estimate'],description:'Where the number comes from. Use estimate for anything you supply yourself.'},evidence:{type:'object',description:'Where a number from a paper stands. Give it for every number with the source "document" that comes from lca_read_paper.',properties:{source_id:str,page:{type:'integer',description:'Page number as given by lca_read_paper'},table:str,quote:{type:'string',description:'The sentence or table row, copied word for word, with the number in it'},original:{type:'object',properties:{amount:num,unit:str,factor:{type:'number',description:'amount = original amount × factor'},note:{type:'string',description:'How the factor comes about, for example "per t to per kg"'}},required:['amount','unit']}},required:['source_id','page','quote','original']},
+      reference:{type:'object',properties:{flow:str,amount:num,unit:str,source:{enum:['user','database','document','estimate']}}},
+      exchanges:{type:'array',items:{type:'object',properties:{flow:str,amount:num,unit:str,input:{type:'boolean'},avoided:{type:'boolean'},provider:str,formula:str,description:str,source:{enum:['user','database','document','estimate']},evidence:{type:'object',description:'As above',properties:{source_id:str,page:{type:'integer'},table:str,quote:str,original:{type:'object',properties:{amount:num,unit:str,factor:num,note:str},required:['amount','unit']}},required:['source_id','page','quote','original']}},required:['flow','amount','source']}},
       parameters:{type:'array',items:{type:'object',properties:{name:str,value:num,formula:str,description:str,source:{enum:['user','database','document','estimate']}},required:['name']}}
     }}}},['title','operations'])}
 ];
@@ -81,12 +84,18 @@ export function callTool({store,engine,run},name,a={}){
     return {unit:t.unit,total:round(t.total),self:row(t.self),inputs:t.children.slice(0,limit).map(row),more:Math.max(0,t.children.length-limit)};
   }
   if(name==='lca_usage'){if(!kinds.includes(a.type))throw invalid('Unknown type');store.need(a.type,a.id);const u=store.usedBy(a.type,a.id,201);return {used_by:u.slice(0,200),more:u.length>200};}
+  if(name==='lca_papers')return {papers:store.all('Source').filter(s=>shared(store,s['@id'])).map(s=>({source_id:s['@id'],name:s.name,reference:s.textReference,file:store.attached(s['@id'])?.name,pages:shared(store,s['@id'])}))};
+  if(name==='lca_read_paper')return read(store,a);
   if(name==='lca_propose'){
     if(run.proposals.filter(p=>p.state==='open').length>=10)throw invalid('Too many open proposals. The user has to answer some of them first');
-    const p=plan(store,a.operations),id=run.id+'-'+(run.proposals.length+1);
-    run.proposals.push({id,title:String(a.title||'Changes').slice(0,200),reason:String(a.reason||'').slice(0,2000),steps:p.steps,plan:p,state:'open'});
-    run.notify?.();
-    return {proposal:id,status:'Shown to the user for review. Nothing is saved yet.',steps:p.steps.length};
+    const p=plan(store,a.operations);
+    const draft={title:String(a.title||'Changes').slice(0,200),reason:String(a.reason||'').slice(0,2000),steps:p.steps,plan:p,operations:structuredClone(a.operations),state:'open'};
+    const show=()=>{draft.id=run.id+'-'+(run.proposals.length+1);run.proposals.push(draft);run.notify?.();return {proposal:draft.id,status:'Shown to the user for review. Nothing is saved yet.',steps:p.steps.length};};
+    if(!p.steps.some(s=>s.lines.some(l=>l.evidence)))return show();
+    // The assistant and the person hear at once which numbers cannot be found where they are said to stand.
+    return judged(store,draft).then(rows=>{
+      draft.unverified=rows.filter(r=>r.verdict&&r.verdict.state!=='verified').length;const doubtful=rows.filter(r=>r.verdict?.state==='doubtful'),done=show();
+      return doubtful.length?{...done,not_verified:doubtful.slice(0,40).map(r=>({line:r.after,problems:r.verdict.problems})),advice:'These numbers were not found as given. Read the page again. If you were wrong, say so and draft a corrected proposal.'}:done;});
   }
   throw invalid('Unknown tool');
 }
