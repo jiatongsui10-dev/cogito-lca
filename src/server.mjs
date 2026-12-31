@@ -35,6 +35,7 @@ import {Log} from './core/log.mjs';
 import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {parse as parseFormula} from './core/formula.mjs';
+import {freeze,frozen,stale} from './core/frozen.mjs';
 import {settle as settleStudy} from './core/optimise.mjs';
 import {balance,suggestion,checkComposition} from './core/balance.mjs';
 import {Consoles} from './core/console.mjs';
@@ -402,17 +403,8 @@ export async function startServer({dir,port=0,zoteroPort}){
     sensitivity:a=>{db();return engine.sensitivity(a);},
     uncertainty:a=>{db();return engine.uncertainty(a);},
     'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
-    'scenario.save'(a){
-      const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
-      const r=engine?.calculate(a.setup);if(!r)throw invalid('Open a database first');
-      const {id,inventory,has,...kept}=r,key=randomUUID();
-      // Costs and the single score are compared like impact categories.
-      kept.method??={id:'',name:''};
-      if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[]}];
-      if(Number.isFinite(r.nw?.score))kept.impacts=[...kept.impacts,{id:'score:'+r.nw.id,name:'Single score: '+r.nw.name,unit:r.nw.unit,amount:r.nw.score,status:r.nw.complete?'valid':'partial',issues:[]}];
-      if(!kept.impacts.length)throw invalid('A calculation without a method and costs has nothing to compare');
-      store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(key,r.at,n,JSON.stringify(kept));return {id:key};
-    },
+    'scenario.save'(a){return {id:freeze(db(),engine,a.setup,a.name)};},
+    'scenario.stale'(a){if(!Array.isArray(a.pairs)||!a.pairs.length||a.pairs.length>50)throw invalid('Choose an older and a newer result');return stale(a.text,a.pairs.map(p=>({from:frozen(db(),p.from),to:frozen(db(),p.to)})));},
     'scenario.remove':a=>{db().db.prepare('DELETE FROM scenarios WHERE id=?').run(a.id);return {};},
     'olca.list':a=>remoteList(a.port),
     async 'olca.copy'(a){

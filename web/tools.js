@@ -31,14 +31,14 @@ const every=(tab,at,ms,run)=>{clearInterval(tab.timer);tab.timer=setInterval(()=
 
 async function connections(at,s,tab){
   const v=await call('connections.view'),port=E('input',{type:'number',min:1024,max:65535,value:v.port}),check=on=>E('input',{type:'checkbox',checked:on});
-  const scripts=check(v.scripts),write=check(v.write),ai=check(v.ai),proposals=E('div',{}),used=E('p','note'),box=(input,title,text)=>E('label','check choice',input,E('span',{},E('strong',{},title),E('small',{},text)));
+  const scripts=check(v.scripts),write=check(v.write),ai=check(v.ai),cogito=check(v.cogito),proposals=E('div',{}),used=E('p','note'),box=(input,title,text)=>E('label','check choice',input,E('span',{},E('strong',{},title),E('small',{},text)));
   const apply=async()=>{
     // Reading by an AI program leaves this computer, so the database needs the same consent as for the assistant.
-    if(ai.checked&&app.state.database&&!app.state.aiAllowed){
+    if((ai.checked||cogito.checked)&&app.state.database&&!app.state.aiAllowed){
       if(!await ask(L('Let AI programs read this database?','允许 AI 程序读取此数据库？'),L('What an AI program reads in "'+app.state.database+'" (names, amounts, results) is sent to its provider. Check the licence of the data first, for example for ecoinvent.','AI 程序在「'+app.state.database+'」中读取的内容（名称、数量、结果）会发送给其服务商。请先确认数据许可是否允许，例如 ecoinvent。'),L('Allow','允许')))return;
       app.state=await call('db.allowAi',{allow:true});
     }
-    await call('connections.start',{port:+port.value,scripts:scripts.checked,write:write.checked,ai:ai.checked});await refresh();await tab.load();
+    await call('connections.start',{port:+port.value,scripts:scripts.checked,write:write.checked,ai:ai.checked,cogito:cogito.checked});await refresh();await tab.load();
   };
   write.disabled=!scripts.checked;scripts.onchange=()=>{write.disabled=!scripts.checked;if(!scripts.checked)write.checked=false;};
   const url='http://127.0.0.1:'+v.port,b=v.bridge,file=JSON.stringify({mcpServers:{'cogito-lca':{command:b.command,args:[b.script],env:{COGITO_LCA_PORT:String(v.port),...(b.electron&&{ELECTRON_RUN_AS_NODE:'1'})}}}},null,2);
@@ -46,7 +46,8 @@ async function connections(at,s,tab){
     E('div',{class:'status '+(v.open?'on':'off'),role:'status'},E('span','dot'),v.open?L('On, at port '+v.port,'已开启，端口 '+v.port):L('Off','已关闭')),
     E('div','choices',box(scripts,L('Scripts','脚本'),L('Python and other scripts written for the IPC server of openLCA run without changes.','为 openLCA 的 IPC 服务编写的 Python 等脚本无需修改即可运行。')),
       box(write,L('Scripts may change the database','脚本可以修改数据库'),L('Each change appears in the history and can be undone.','每次修改都会出现在修改记录中，可以撤销。')),
-      box(ai,L('AI programs','AI 程序'),L('Claude Code, Claude Desktop, Codex and others can search, read and calculate. They can only draft changes, and you confirm them here.','Claude Code、Claude Desktop、Codex 等可以搜索、读取和计算；修改只能起草，由您在此确认。'))),
+      box(ai,L('AI programs','AI 程序'),L('Claude Code, Claude Desktop, Codex and others can search, read and calculate. They can only draft changes, and you confirm them here.','Claude Code、Claude Desktop、Codex 等可以搜索、读取和计算；修改只能起草，由您在此确认。')),
+      box(cogito,'Cogito',L('The research client can start calculations, read saved results and sources, and preview which numbers of a paper are out of date. It cannot change the model.','科研客户端可以发起计算、读取已保存的结果和来源，并预览论文中哪些数值已过期；不能修改模型。'))),
     E('div','row end',field(L('Port','端口'),port),button(v.open?L('Apply','应用'):L('Switch on','开启'),attempt(apply),'primary'),v.open&&button(L('Switch off','关闭'),attempt(async()=>{await call('connections.stop');await refresh();await tab.load();}))),
     v.open&&used,proposals,
     v.open&&v.scripts&&E('details',{},E('summary',{},L('How a script connects','脚本如何连接')),E('p',{},L('With the package of openLCA (pip install olca-ipc):','使用 openLCA 的程序包（pip install olca-ipc）：')),copyable('import olca_ipc as ipc\nclient = ipc.Client('+v.port+')')),
@@ -71,7 +72,7 @@ async function scripts(at,s,tab){
     const fresh=!chosen||name.value!==chosen.name;s.script=await store();
     const {connection}=app.state;if(!connection?.scripts){
       if(!await ask(L('Switch on the connection for scripts?','开启脚本连接？'),L('Scripts reach the open database through a port that only programs on this computer can use. It stays on until you switch it off.','脚本通过仅限本机程序使用的端口访问当前数据库。该连接会保持开启，直到您将其关闭。'),L('Switch on','开启')))return;
-      await call('connections.start',{port:connection?.port||(await call('connections.view')).port,scripts:true,write:false,ai:!!connection?.ai});await refresh();
+      await call('connections.start',{port:connection?.port||(await call('connections.view')).port,scripts:true,write:false,ai:!!connection?.ai,cogito:!!connection?.cogito});await refresh();
     }
     const r=await call('scripts.run',{name:s.script});s.run=r.id;if(fresh)return tab.load();follow();
   });
@@ -116,7 +117,7 @@ async function formulas(at,s){
 
 async function log(at,s,tab){
   const rows=[],only=select([['',L('Everything','全部')],['warning',L('Problems only','仅问题')]],s.level||'',e=>{s.level=e.target.value;paint();},{'aria-label':L('Show','显示')}),body=E('tbody',{}),empty=E('p','empty',L('Nothing has been recorded yet','暂无记录'));let last=0;
-  const who={program:L('Program','程序'),script:L('Script','脚本'),ai:L('AI program','AI 程序')},levels={info:'',warning:L('Problem','问题'),error:L('Error','错误')};
+  const who={program:L('Program','程序'),script:L('Script','脚本'),ai:L('AI program','AI 程序'),cogito:'Cogito'},levels={info:'',warning:L('Problem','问题'),error:L('Error','错误')};
   const paint=()=>{const list=rows.filter(r=>!s.level||r.level!=='info').slice(-500).reverse();body.replaceChildren(...list.map(r=>E('tr',{class:r.level},E('td',{},new Date(r.at).toLocaleTimeString()),E('td',{},who[r.from]||r.from),E('td',{},levels[r.level]),E('td','message',r.text),E('td','num',r.ms===undefined?'':seconds(r.ms)))));grid.hidden=!list.length;empty.hidden=!!list.length;};
   const grid=table([L('Time','时间'),L('From','来源'),'',L('What happened','内容'),L('Duration','用时')],[],'log-rows');grid.querySelector('tbody').replaceWith(body);
   const more=async()=>{const r=await call('log',{after:last});if(r.last===last)return;last=r.last;rows.push(...r.rows);paint();};

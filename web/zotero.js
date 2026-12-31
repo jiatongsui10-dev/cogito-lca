@@ -29,7 +29,7 @@ const words={same:['The item and its file are where they were.','条目及附件
 export function zoteroSection(o,file,tab){
   const z=o.zotero,out=E('div',{});if(!z)return E('div','row',button(L('Link to Zotero…','关联 Zotero…'),()=>fromZotero(o['@id']),'small'));
   const follow=(replace)=>attempt(async()=>{await call('zotero.follow',{id:o['@id'],file:replace});await refresh();toast(L('Saved','已保存'));tab.load();});
-  return E('div',{},E('div','row',E('a',{class:'btn small',href:address('select',z,z.item),target:'_blank',rel:'noreferrer'},L('Show in Zotero','在 Zotero 中显示')),pageLink(z),button(labelled('search',L('Check the link','检查关联')),attempt(async()=>{
+  return E('div','zotero',E('div','row',E('a',{class:'btn small',href:address('select',z,z.item),target:'_blank',rel:'noreferrer'},L('Show in Zotero','在 Zotero 中显示')),pageLink(z),button(labelled('search',L('Check the link','检查关联')),attempt(async()=>{
     const r=await call('zotero.check',{id:o['@id']});fill(out,E('p','finding '+(r.state==='same'?'note':'warning'),L(...words[r.state])+(r.found?' '+r.found.name:'')),r.found&&!tab.dirty&&E('div','row',r.state==='moved'?button(L('Use the new place','采用新位置'),follow(false),'small'):button(file?L('Replace the copy here','替换此处的副本'):L('Take over the file','取用该文件'),follow(true),'small')));
   }),'small')),out);
 }

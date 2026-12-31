@@ -25,6 +25,9 @@ try{
   await b('Save').click();await page.locator('.toast').getByText('Saved',{exact:true}).waitFor();assert.equal((await call('get',{type:'ProductSystem',id:sys})).object.optimisation.variables.length,3);
   await view.getByLabel('Value or formula',{exact:true}).last().fill('500');await b('Find solutions').click();await view.getByText('Nothing keeps every limit.').waitFor();await view.getByText(/missed by/).waitFor();await shot('none');
   await view.getByLabel('Value or formula',{exact:true}).last().fill('100');await b('Find solutions').click();await view.getByText('11 solutions that no other one beats').waitFor();
+  // A paper with numbers of an older scenario.
+  await call('scenario.save',{setup:{target:{type:'ProductSystem',id:sys},method:(await call('list',{type:'ImpactMethod'}))[0].id},name:'Newer'});const [old]=await call('scenario.list'),value=old.impacts[0].amount.toFixed(1);await b('Scenarios',page).click();await b('Update a paper…').click();
+  await view.getByLabel('Text',{exact:true}).fill('Climate change is '+value+' kg CO2 eq for 100 kg of lithium.');await b('Find old values').click();await view.getByText('1 place holds').waitFor();await view.locator('ins').getByText('820.0').waitFor();await shot('paper');
   await page.evaluate(async([id,name])=>{(await import('/ui.js')).ui.language='zh';(await import('/app.js')).open('optimise',id,name,{type:'ProductSystem',key:'zh'});},[sys,'锂供应']);await view.getByText('互不支配的方案共 11 个').waitFor();await shot('zh');
   assert.deepEqual(errors,[]);console.log('Optimisation page works');
 }catch(e){await shot('failed');console.log(errors);console.error(e);process.exitCode=1;}finally{await browser.close();app.close();}
