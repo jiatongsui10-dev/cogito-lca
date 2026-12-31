@@ -217,6 +217,7 @@ export class Engine{
     };
     if(node(root['@id'],rootFlow)<0)throw invalid('"'+root.name+'" does not produce "'+(this.object('Flow',rootFlow)?.name||rootFlow)+'"');
     for(let j=0;j<nodes.length;j++){
+      if(j%256===255)this.halt?.();
       const {process:pid,type,flow:product}=nodes[j],col=new Map(),env=new Map();costs.push(0);
       const put=(flow,loc,input,value,k=this.numbered(flow,loc))=>{
         const at=env.get(k);
@@ -406,7 +407,7 @@ export class Engine{
   calculate(args){
     const started=performance.now(),b=this.build(args),n=b.nodes.length;
     const {method,categories}=this.factors(args.method,b);
-    const matrix=new Matrix(n,b.columns),d=new Float64Array(n);d[0]=b.demand;
+    const matrix=new Matrix(n,b.columns,this.halt),d=new Float64Array(n);d[0]=b.demand;
     const forward=matrix.solve(d);
     const direction=this.directions(b),intensity=categories.map(c=>this.intensity(c,b,direction));
     const upstream=intensity.map(g=>matrix.solve(g,true).x);
@@ -595,10 +596,13 @@ export class Engine{
     return {parameters:list.map(p=>({...p,name:known.get(p.key).name,process:known.get(p.key).process})),series,rows};
   }
   // Without a longer limit it stops after a minute. A separate worker passes its own limit and hears of the progress.
-  uncertainty(args,{limit=60000,progress=()=>{},raw=false}={}){
+  uncertainty(args,options){try{return this.simulate(args,options);}finally{this.halt=undefined;}}
+  simulate(args,{limit=60000,progress=()=>{},raw=false}={}){
     const runs=Math.round(args.runs??500);
     if(!(runs>=10&&runs<=100000))throw invalid('Choose 10 to 100,000 runs');
-    let seed=(args.seed??1)>>>0;
+    let seed=(args.seed??1)>>>0,failed=0,done=0;
+    // A run of a large system takes seconds, so a stop also counts inside of a run. That run is dropped.
+    const halted=invalid('Cancelled');this.halt=()=>{if(progress(done,runs)===false)throw halted;};
     const random=()=>{seed=seed+0x6D2B79F5>>>0;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
     const plain=this.calculate(args),still=this.results.get(plain.id),usable=new Set(plain.impacts.filter(i=>i.amount!==null).map(i=>i.id));this.results.delete(plain.id);
     if(!usable.size&&!plain.costs)throw invalid(plain.method?'No impact category of this method has a result':'Choose an impact method');
@@ -618,12 +622,12 @@ export class Engine{
     const of=id=>plain.impacts.find(i=>i.id===id),rows=categories.map((c,k)=>({id:c.id,name:c.name,unit:c.unit,status:of(c.id).status,base:of(c.id).amount,k}));
     if(plain.costs)rows.push({id:'cost:net',name:'Life cycle costs',unit:plain.costs.currency,base:plain.costs.net,status:'valid'});
     for(const j of pins)for(const [k,c] of categories.entries())for(const part of ['direct','upstream'])rows.push({id:c.id+'|'+first.nodes[j].process+'|'+part,name:c.name,unit:c.unit,process:first.nodes[j].name,part,status:'valid',base:(part==='direct'?still.intensity:still.upstream)[still.categories.findIndex(x=>x.id===c.id)][j]*still.x[j]*(part==='direct'?1:loop(still,j)),pin:j,k});
-    const values=rows.map(()=>[]),end=Date.now()+limit;let failed=0,done=0;
+    const values=rows.map(()=>[]),end=Date.now()+limit;
     const direction=this.directions(first);
     for(;done<runs&&Date.now()<end;done++){
       try{
         const b=this.build({...args,amount:first.demand},random),d=new Float64Array(b.nodes.length);d[0]=b.demand;
-        const matrix=new Matrix(b.nodes.length,b.columns),{x}=matrix.solve(d),run=[];
+        const matrix=new Matrix(b.nodes.length,b.columns,this.halt),{x}=matrix.solve(d),run=[];
         const g=categories.map(c=>{c.renew(b);return this.intensity(c,b,direction);}),up=pins.length?g.map(v=>matrix.solve(v,true).x):[],loops=new Map(pins.map(j=>{const e=new Float64Array(x.length);e[j]=1;return [j,1/matrix.solve(e).x[j]];}));
         for(const r of rows){
           if(r.pin!==undefined)run.push(r.part==='direct'?g[r.k][r.pin]*x[r.pin]:up[r.k][r.pin]*x[r.pin]*loops.get(r.pin));
@@ -632,9 +636,10 @@ export class Engine{
         // Rounding noise next to a zero is not a distribution.
         rows.forEach((r,i)=>{if(r.pin!==undefined&&Math.abs(run[i])<1e-13*Math.abs(run[r.k]))run[i]=0;});
         if(run.every(Number.isFinite))run.forEach((v,i)=>values[i].push(v));else failed++;
-      }catch{failed++;}
+      }catch(e){if(e===halted)break;failed++;}
       if(progress(done+1,runs)===false){done++;break;}
     }
+    if(!done)throw halted;
     return {runs:done,requested:runs,failed,uncertain,seed:args.seed??1,pins:pins.map(j=>first.nodes[j].name),rows:rows.map(({k,pin,...r},i)=>{
       const all=values[i],v=all.slice().sort((a,b)=>a-b),m=v.reduce((s,a)=>s+a,0)/v.length,at=q=>v[Math.min(v.length-1,Math.max(0,Math.round(q*(v.length-1))))];
       return {...r,...(raw&&{values:all}),histogram:histogram(v),mean:m,sd:Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/Math.max(1,v.length-1)),p5:at(.05),median:at(.5),p95:at(.95)};

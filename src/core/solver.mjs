@@ -7,8 +7,8 @@ import {invalid} from './errors.mjs';
 const DENSE=700,TOLERANCE=1e-10,ROUNDING=1e-13,ACCEPTED=1e-11;
 
 export class Matrix{
-  constructor(n,entries){ // entries: Map<column, Map<row, value>> as an array of Maps
-    this.n=n;
+  constructor(n,entries,halt){ // entries: Map<column, Map<row, value>> as an array of Maps
+    this.n=n;this.halt=halt;
     const rows=new Int32Array(n+1),cols=new Int32Array(n+1);let count=0;
     for(let j=0;j<n;j++)for(const [i,v] of entries[j])if(v){rows[i+1]++;cols[j+1]++;count++;}
     for(let i=0;i<n;i++){rows[i+1]+=rows[i];cols[i+1]+=cols[i];}
@@ -84,6 +84,7 @@ export class Matrix{
     const n=this.n,{start,index,value}=transpose?this.col:this.row,x=Float64Array.from(d);
     let last=Infinity,stale=0;
     for(let turn=0;turn<2000;turn++){
+      this.halt?.();
       // Suppliers come after their consumers, so demand is settled going down and intensities going up.
       for(let s=0;s<n;s++){
         const i=transpose?n-1-s:s;let sum=d[i],own=1;
@@ -108,6 +109,7 @@ export class Matrix{
     const dot=(a,b)=>{let z=0;for(let i=0;i<n;i++)z+=a[i]*b[i];return z;};
     let rho=1,alpha=1,omega=1;
     for(let turn=0;turn<5000;turn++){
+      this.halt?.();
       const next=dot(r0,r);if(!next)break; // a shadow residual with full support avoids an early breakdown for unit demand
       const beta=next/rho*(alpha/omega);rho=next;
       for(let i=0;i<n;i++)p[i]=r[i]+beta*(p[i]-omega*v[i]);
