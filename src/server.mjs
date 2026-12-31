@@ -21,6 +21,8 @@ import {workbook} from './files/workbook.mjs';
 import {overview} from './files/study.mjs';
 import {fetchReference} from './files/reference.mjs';
 import {replaceFlows,replaceSupplier,supplied,parameters,renameParameter,readMapping,writeMapping,proposeMapping,removeUnused,find} from './core/bulk.mjs';
+import {compareStores,takeOver,differences} from './core/compare.mjs';
+import {Team} from './team/team.mjs';
 import {sourceFolders,planMigration,migrate,compareVersions} from './core/migrate.mjs';
 import {invalid} from './core/errors.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
@@ -40,7 +42,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
@@ -52,6 +54,7 @@ export async function startServer({dir,port=0}){
   let settings={};try{settings=JSON.parse(fs.readFileSync(settingsFile,'utf8'));}catch{}
   const saveSettings=next=>{settings={...settings,...next};const tmp=settingsFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,1));fs.renameSync(tmp,settingsFile);};
   const secret=randomBytes(32).toString('hex');
+  let team=null,teamwork=0,line=Promise.resolve(),compared=null;const logins=new Map();
   let store=null,engine=null,name='',copying=null,address=0;
   const file=n=>path.join(home,n+'.sqlite');
   const valid=n=>{
@@ -64,8 +67,9 @@ export async function startServer({dir,port=0}){
     if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');
     if(copying)throw invalid('Wait until copying from openLCA has finished');
     if(jobs.writing)throw invalid('Wait until the import has finished');
+    if(teamwork)throw invalid('Wait until the exchange with the repository has finished');
     assistant.stopAll();
-    connections.reset();const next=new Store(file(n));store?.close();store=next;engine=new Engine(store);name=n;saveSettings({database:n});
+    connections.reset();const next=new Store(file(n));store?.close();store=next;compared=null;team=new Team(store,path.join(dir,'repositories'),logins);engine=new Engine(store);name=n;saveSettings({database:n});
   }
   const jobs=new Jobs(dir),runs=new Runs();
   // The name of a file becomes the name of its database.
@@ -88,14 +92,16 @@ export async function startServer({dir,port=0}){
     if(names().some(x=>x.toLowerCase()===n.toLowerCase()))throw invalid('A database with this name already exists');
     const list=content==='flows'?await fetchReference():null;if(fs.existsSync(file(n)))throw invalid('A database with this name already exists');
     const s=new Store(file(n));
-    try{if(list)importObjects(s,list);else (content==='demo'?demo:seed)(s);s.close();}catch(e){s.close();fs.rmSync(file(n),{force:true});throw e;}
+    try{if(list)importObjects(s,list);else if(content!=='nothing')(content==='demo'?demo:seed)(s);s.close();}catch(e){s.close();fs.rmSync(file(n),{force:true});throw e;}
     open(n);
   }
   const known=n=>{n=valid(n);if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');return n;};
   const vacant=(n,except)=>{n=valid(n);if(names().some(x=>x.toLowerCase()===n.toLowerCase()&&x!==except))throw invalid('A database with this name already exists');return n;};
   const label=(n,folder)=>{const all={...settings.folders};if(folder)all[n]=folder;else delete all[n];saveSettings({folders:all});};
   // Closes the open database, so that its file can be renamed or deleted.
-  function letGo(){connections.reset();if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');assistant.stopAll();runs.close();store?.close();store=engine=null;name='';}
+  function letGo(){connections.reset();if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');if(teamwork)throw invalid('Wait until the exchange with the repository has finished');assistant.stopAll();runs.close();store?.close();store=engine=team=compared=null;name='';}
+  // Steps with the repository wait for each other, and the database stays open until they are done.
+  const teaming=run=>{db();teamwork++;const next=line.then(run,run);line=next.catch(()=>{});return next.finally(()=>{teamwork--;});};
   // Another database is read next to the open one, without changing it.
   const beside=(n,run)=>{n=known(n);if(n===name)throw invalid('Choose another database than the open one');const s=new Store(file(n));try{return run(s);}finally{s.close();}};
   const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',connection:connections.server?{...connections.options,waiting:(connections.run?.proposals||[]).filter(p=>p.state==='open').length}:null,
@@ -110,7 +116,7 @@ export async function startServer({dir,port=0}){
     },
     async 'db.create'(a){await create(a);return state();},
     'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name};}),
-    'db.copy'(a){const from=known(a.name),to=vacant(a.to);const s=from===name?store:new Store(file(from));try{s.db.prepare('VACUUM INTO ?').run(file(to));}catch(e){fs.rmSync(file(to),{force:true});throw e;}finally{if(s!==store)s.close();}label(to,settings.folders?.[from]);return state();},
+    'db.copy'(a){const from=known(a.name),to=vacant(a.to);const s=from===name?store:new Store(file(from));try{s.db.prepare('VACUUM INTO ?').run(file(to));if(s.meta('team')){const c=new Store(file(to));c.db.exec("DELETE FROM meta WHERE key='team';DROP TABLE IF EXISTS shared;DROP TABLE IF EXISTS withheld");c.close();}}catch(e){fs.rmSync(file(to),{force:true});throw e;}finally{if(s!==store)s.close();}label(to,settings.folders?.[from]);return state();},
     'db.rename'(a){
       const from=known(a.name),to=vacant(a.to,from),current=from===name;if(current)letGo();
       try{for(const e of ['','-wal','-shm'])if(fs.existsSync(file(from)+e))fs.renameSync(file(from)+e,file(to)+e);}catch(e){if(current)open(from);throw invalid('The database file is in use: '+e.message);}
@@ -118,6 +124,7 @@ export async function startServer({dir,port=0}){
     },
     'db.remove'(a){
       const n=known(a.name);if(n===name){letGo();saveSettings({database:''});}
+      try{const s=new Store(file(n));try{new Team(s,path.join(dir,'repositories')).disconnect();}finally{s.close();}}catch{}
       for(const e of ['-wal','-shm',''])fs.rmSync(file(n)+e,{force:true,maxRetries:3});label(n,'');return state();
     },
     'db.compact'(a){const n=known(a.name),before=fs.statSync(file(n)).size,s=n===name?store:new Store(file(n));try{s.db.exec('VACUUM');s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}finally{if(s!==store)s.close();}return {before,after:fs.statSync(file(n)).size};},
@@ -176,6 +183,36 @@ export async function startServer({dir,port=0}){
     'migrate.plan':a=>{db();return beside(a.name,s=>planMigration(s,store,a));},
     'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);engine.fresh(true);return r;});},
     'migrate.compare':a=>{db();engine.fresh();return beside(a.name,s=>compareVersions(s,store,engine,a));},
+    // Two databases next to each other. The list is made once and kept until one of them changes.
+    'compare.start':a=>{db();return beside(a.name,s=>{const r=compareStores(store,s),counts={};for(const x of r.rows)(counts[x.type]??={here:0,there:0,different:0})[x.state]++;compared={name:a.name,rows:r.rows,mark:store.revision+'|'+s.revision};return {equal:r.equal,counts};});},
+    'compare.rows'(a){
+      if(!compared||compared.name!==a.name)throw invalid('Compare the databases again');
+      const words=String(a.query||'').toLowerCase().split(/\s+/).filter(Boolean),list=compared.rows.filter(r=>r.type===a.type&&(!a.state||r.state===a.state)&&words.every(w=>(r.name+' '+r.category).toLowerCase().includes(w)));
+      return {count:list.length,rows:a.all?list.map(({type,id})=>({type,id})):list.slice(a.offset||0,(a.offset||0)+200)};
+    },
+    'compare.fields':a=>{db();return beside(a.name,s=>{const x=store.get(a.type,a.id),y=s.get(a.type,a.id);return {before:!!x,after:!!y,rows:x&&y?differences(x,y).slice(0,500):[]};});},
+    'compare.take':a=>{db();return beside(a.name,s=>{
+      if(compared?.name!==a.name||compared.mark!==store.revision+'|'+s.revision)throw invalid('One of the databases was changed. Compare them again');
+      const r=takeOver(store,s,a.items),batch=store.commit('Take over from '+a.name,'person',r.writes);for(const [id,f] of r.files)store.attach(id,f);return {batch,count:r.writes.length,extra:r.extra,gone:r.gone};});},
+    'team.view':()=>teaming(()=>team.overview()),
+    'team.connect':a=>teaming(()=>team.connect(a)),
+    'team.disconnect':()=>teaming(()=>{team.disconnect();return {};}),
+    'team.signIn':a=>teaming(()=>{team.signIn(a);return {};}),
+    'team.person':a=>teaming(()=>{team.person(a);return {};}),
+    'team.fetch':()=>teaming(()=>team.fetch()),
+    'team.status':()=>teaming(async()=>({rows:(await team.status()).slice(0,100000)})),
+    'team.withhold':a=>teaming(async()=>{await team.withhold(a.items,a.on);return {};}),
+    'team.needs':a=>teaming(async()=>({rows:await team.needs(a.items)})),
+    'team.commit':a=>teaming(()=>team.commit(a)),
+    'team.incoming':a=>teaming(async()=>{const {writes,files,resolved,all,...p}=await team.incoming(a.choices||{});return {...p,count:writes.length,writes:undefined,changes:p.changes.slice(0,2000),changed:all?all.length:p.changes.length,combined:p.combined.slice(0,2000)};}),
+    'team.merge':a=>teaming(async()=>{const r=await team.merge(a);return {...r,missing:r.missing.slice(0,200),lacking:r.missing.length};}),
+    'team.push':()=>teaming(()=>team.push()),
+    'team.history':()=>teaming(async()=>({versions:await team.history()})),
+    'team.version':a=>teaming(()=>team.version(a.id)),
+    'team.fields':a=>teaming(()=>team.fields(a)),
+    'team.restore':a=>teaming(async()=>{const r=await team.restore(a);return {...r,missing:r.missing.slice(0,200)};}),
+    // A shared database starts as an empty one that is connected.
+    async 'team.open'(a){const n=vacant(a.database);if(!String(a.name||'').trim())throw invalid('Give the name that others will see');await create({name:n,content:'nothing'});try{await teaming(()=>team.connect(a));}catch(e){api['db.remove']({name:n});throw e;}return state();},
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
@@ -418,7 +455,7 @@ export async function startServer({dir,port=0}){
       res.end(data);
     }catch(e){
       if(!e.statusCode){console.error(e);log.add('error','program',String(e.stack||e.message));}
-      if(!res.headersSent)send(e.statusCode||500,{error:e.statusCode?e.message:'Unexpected error: '+e.message});else res.end();
+      if(!res.headersSent)send(e.statusCode||500,{error:e.statusCode?e.message:'Unexpected error: '+e.message,...(e.signIn&&{signIn:true})});else res.end();
     }
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});

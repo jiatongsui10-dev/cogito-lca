@@ -6,6 +6,14 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^One of the databases was changed\. Compare them again$/,'其中一个数据库已更改，请重新比较'],[/^Compare the databases again$/,'请重新比较数据库'],[/^Choose at least one data set$/,'请至少选择一个数据集'],[/^Choose at least one changed data set$/,'请至少选择一个已修改的数据集'],[/^Describe the changes in a few words$/,'请简要说明修改内容'],
+  [/^Wait until the exchange with the repository has finished$/,'请等待与仓库的交换完成'],[/^This database is already connected$/,'此数据库已连接'],[/^This database is not connected to a repository$/,'此数据库未连接仓库'],[/^Give the address of a repository or a shared folder$/,'请填写仓库地址或共享文件夹'],[/^Give the name that others will see$/,'请填写其他人可见的名字'],
+  [/^Leave the password out of the address\..*$/,'地址中请勿包含密码，程序会另行询问'],[/^Only addresses with https:\/\/ and folders are supported$/,'仅支持 https:// 地址和文件夹'],[/^This is not a valid address$/,'地址无效'],[/^The local part of the repository is missing\..*$/,'仓库的本地部分缺失，请断开数据库后重新连接'],
+  [/^These data sets have an ID or a folder name that a repository cannot hold: (.+)$/,'以下数据集的 ID 或文件夹名称无法存入仓库：$1'],[/^Decide first about the data sets that both sides changed$/,'请先决定双方都修改的数据集'],[/^More changes have arrived\. Look at them again$/,'又有新的修改，请重新查看'],[/^The database was changed in the meantime\. Try again$/,'数据库在此期间已更改，请重试'],
+  [/^Save a version first$/,'请先保存一个版本'],[/^Someone sent changes in the meantime\. Get them first$/,'其他人刚发送了修改，请先获取'],[/^Someone else is sending changes at this moment\. Try again shortly$/,'其他人正在发送修改，请稍后重试'],[/^Nothing differs from this version$/,'与此版本没有差异'],[/^This version does not exist$/,'此版本不存在'],
+  [/^The server refused the data: (.+)$/,'服务器拒绝了数据：$1'],[/^The server did not accept this user name and password$/,'服务器不接受此用户名和密码'],[/^The server asks for a user name and password$/,'服务器要求用户名和密码'],[/^You have no permission for this repository$/,'你没有此仓库的权限'],[/^There is no repository at this address, or you may not see it$/,'此地址没有仓库，或你无权查看'],
+  [/^The server cannot be reached: (.+)$/,'无法连接服务器：$1'],[/^This repository has no branch named main$/,'此仓库没有名为 main 的分支'],[/^This folder cannot be written: (.+)$/,'无法写入此文件夹：$1'],[/^The folder (.+) cannot be reached$/,'无法访问文件夹 $1'],[/^There is no repository in this folder$/,'此文件夹中没有仓库'],[/^Give the full path of the folder$/,'请填写文件夹的完整路径'],
+  [/^This folder is the working copy of a repository\..*$/,'此文件夹是仓库的工作副本，请选择空文件夹或裸仓库'],[/^This folder holds other files\. Choose an empty folder$/,'此文件夹含有其他文件，请选择空文件夹'],[/^A data set in the repository cannot be read: (.+)$/,'无法读取仓库中的数据集：$1'],[/^These data sets are too large for one version\..*$/,'这些数据集对一个版本而言过大，请分批保存'],
   [/^A result needs one product$/,'结果需要且仅需要一个产品'],[/^The amount of the product must be positive$/,'产品数量必须为正数'],[/^The product of a result cannot be an elementary flow$/,'结果的产品不能是基本流'],[/^The declared amount must be positive$/,'声明数量必须为正数'],[/^Choose the declared product$/,'请选择声明产品'],[/^A module needs a name$/,'请填写模块名称'],
   [/^Module "(.*)" is listed twice with the same result$/,'模块「$1」以相同结果重复列出'],[/^The EPD ends before it is published$/,'EPD 的到期日早于发布日期'],[/^Calculate with an impact method first$/,'请先使用评价方法计算'],[/^This product system has no analysis groups$/,'此产品系统没有分析组'],
   [/^This is not a map in GeoJSON or KML$/,'这不是 GeoJSON 或 KML 地图'],[/^This is not a shape in GeoJSON$/,'这不是 GeoJSON 形状'],[/^This file holds no shapes$/,'此文件不含形状'],[/^Open the map again$/,'请重新打开地图'],
@@ -97,7 +105,7 @@ async function post(url,body,headers={}){
   let res;
   try{res=await fetch(url,{method:'POST',headers:{'X-Key':key,...headers},body});}catch{throw Error(L('The calculation service does not respond. Restart Cogito LCA.','计算服务没有响应，请重新启动 Cogito LCA。'));}
   const data=await res.json();
-  if(!res.ok)throw Error(say(data.error));
+  if(!res.ok)throw Object.assign(Error(say(data.error)),{signIn:data.signIn});
   return data;
 }
 export const call=(method,args={})=>post('/api/'+method,JSON.stringify(args));

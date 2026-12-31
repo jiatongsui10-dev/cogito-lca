@@ -554,3 +554,23 @@ input.short{width:90px}
 dialog.wide{max-width:none}.scroll.short{max-height:260px;overflow:auto}.checks{display:grid;gap:4px;max-height:320px;overflow:auto;margin-top:10px}
 .geo td small{display:block}
 .epd-values td small{display:block;color:var(--ink3)}
+
+/* Comparing and working in a team */
+.board{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 16px}
+.board>h2,.board>summary>h2{margin:0;font-size:16px}
+.board>h2{margin-bottom:8px}
+.sets{display:grid}
+.setrow{display:grid;grid-template-columns:20px 1fr;gap:6px;align-items:start}
+.setrow>input,.setrow>.gap{margin-top:11px}
+.set{border-bottom:1px solid var(--line);min-width:0}
+.set>summary{padding:7px 2px;gap:8px}
+.set .inner{padding:2px 0 12px 22px}
+.group>summary{padding:7px 0;font-weight:600}
+.group>.sets{padding-left:20px}
+.page .row>.grow.note{max-width:none}
+.setrow .grow,.set .grow,.board .grow{min-width:0;overflow-wrap:anywhere}
+.tag{flex:none;font-size:12px;color:var(--ink2);background:var(--well);border-radius:6px;padding:1px 7px;font-weight:400}
+.fields .value{overflow-wrap:anywhere;min-width:110px;max-width:320px;vertical-align:top}
+.board>.row,.board>.field{margin-top:12px}
+.conflict{border-left:3px solid var(--warn);padding:2px 0 2px 12px;margin:0 0 14px}
+.page>div>div>.row{margin-bottom:12px}

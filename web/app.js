@@ -6,6 +6,7 @@ import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
 import {databasePage,findPage} from './database.js';
 import {toolsPage} from './tools.js';
+import {openShared} from './team.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
 export const app={state:null,tabs:[],active:null,expanded:new Set(),kind:'ProductSystem',query:''};
@@ -145,7 +146,7 @@ export function home(){
     stage.replaceChildren(E('div','welcome',E('img',{src:'mark.svg',alt:'',class:'logo'}),E('h1',{},L('Start with a database','从数据库开始')),
       E('p',{},L('Open your own database file, look at a complete battery recycling model, or start empty.','打开自己的数据库文件，查看完整的电池回收示例，或从空库开始。')),
       E('button',{type:'button',class:'drop',onclick:()=>choose(openFiles)},icon('open'),E('strong',{},L('Open a database file','打开数据库文件')),E('span',{},L('Choose files or drop them here','选择文件，或拖放到此处')),E('small',{},readable())),
-      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),newDatabase)),
+      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),newDatabase),button(L('Open a shared database','打开共享数据库'),openShared)),
       s.databases.length?[E('h3',{},L('Your databases','已有数据库')),E('div','recent',s.databases.map(n=>E('div',{},button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();}),'link'))))]:null));
     enter(stage.firstChild,{y:8,duration:260});return;
   }

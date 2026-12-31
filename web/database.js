@@ -3,6 +3,7 @@ import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase} fr
 import {glide} from './motion.js';
 import {follow} from './analysis.js';
 import {exportFile,choose,openFiles} from './files.js';
+import {compare,team,openShared} from './team.js';
 
 // Everything that concerns a database as a whole.
 const size=n=>n>=1e9?number(n/1e9,3)+' GB':number(Math.max(n/1e6,.01),3)+' MB';
@@ -20,7 +21,7 @@ const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows}
 
 const parts={
   databases:[['Databases','数据库'],databases],tables:[['Tables','数据表'],tables],check:[['Check','检查'],check],
-  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move]
+  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move],compare:[['Compare','比较'],compare],team:[['Team','协作'],team]
 };
 export function databasePage(tab,{part}={}){
   const s=tab.state??={part:part||'databases'},body=E('div',{}),any=!!app.state.database,shown=any?Object.entries(parts):[];if(!any)s.part='databases';
@@ -49,7 +50,7 @@ async function databases(at,s,tab){
         const x=dialog(L('Delete ','删除 ')+r.name,[E('p',{},L('The database and its history are deleted and cannot be restored. Type its name to confirm.','数据库及其修改记录将被删除且无法恢复。请输入名称以确认。')),sure],[button(L('Cancel','取消'),()=>x.close()),go]);sure.focus();})
     ].filter(Boolean))]);
   };
-  fill(at,E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles))),
+  fill(at,E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles)),button(L('Open a shared database','打开共享数据库'),openShared)),
     folders.map(f=>[folders.length>1||f?E('h3',{},f||L('No group','未分组')):null,table([L('Name','名称'),L('Size','大小'),L('Last changed','最后修改'),''],rows.filter(r=>r.folder===f).map(r=>E('tr',{},
       E('td',{},r.open?E('strong',{},r.name+L(' (open)','（已打开）')):button(r.name,()=>into(r.name),'link')),E('td','num',size(r.size)),E('td',{},new Date(r.changed).toLocaleString()),E('td',{},button(L('Manage','管理'),()=>manage(r),'small',{'aria-label':L('Manage ','管理 ')+r.name})))),'databases')]).flat(),
     !rows.length&&E('p','empty',L('No databases yet','还没有数据库')));

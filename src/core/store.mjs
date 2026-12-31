@@ -125,14 +125,14 @@ export class Store{
     catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   // writes: [{type,id,object|null}]. One confirmed action is one batch, and one undo step.
-  commit(label,actor,writes){
+  commit(label,actor,writes,{dated=true}={}){
     if(!writes.length)throw invalid('Nothing to save');
     return this.transaction(()=>{
       const batch=+this.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),label,actor).lastInsertRowid;
       const log=this.db.prepare('INSERT INTO changes VALUES(?,?,?,?,?)');
       for(const {type,id,object} of writes){
         const before=this.q.get.get(type,id)?.json??null;
-        if(object){object.lastChange=new Date().toISOString();this.write(object);}
+        if(object){if(dated)object.lastChange=new Date().toISOString();this.write(object);}
         else this.erase(type,id);
         log.run(batch,type,id,before,object?JSON.stringify(object):null);
         this.relabel(type,id,before);
