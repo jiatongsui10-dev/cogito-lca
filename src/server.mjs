@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {Store,newId} from './core/store.mjs';
 import {Engine} from './core/engine.mjs';
 import {seed,demo} from './core/sample.mjs';
+import {cases} from './core/cases.mjs';
 import {plan,check,review,settle} from './core/operations.mjs';
 import {globalScope} from './core/checks.mjs';
 import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,allocationFactors,matchFlows} from './core/manage.mjs';
@@ -117,7 +118,7 @@ export async function startServer({dir,port=0,zoteroPort}){
     n=valid(n);
     if(names().some(x=>x.toLowerCase()===n.toLowerCase()))throw invalid('A database with this name already exists');
     const list=content==='flows'?await fetchReference():null;if(fs.existsSync(file(n)))throw invalid('A database with this name already exists');
-    finished(n,part=>{const s=new Store(part);try{if(list)importObjects(s,list);else if(content!=='nothing')(content==='demo'?demo:seed)(s);s.db.exec('PRAGMA wal_checkpoint(TRUNCATE);PRAGMA journal_mode=DELETE');}finally{s.close();}});
+    finished(n,part=>{const s=new Store(part);try{if(list)importObjects(s,list);else if(content!=='nothing')({demo,cases}[content]||seed)(s);s.db.exec('PRAGMA wal_checkpoint(TRUNCATE);PRAGMA journal_mode=DELETE');}finally{s.close();}});
     open(n);
   }
   const known=n=>{n=valid(n);if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');return n;};

@@ -10,7 +10,7 @@ public class Systems{
       for(var line:Files.readAllLines(dir.resolve("ours.tsv"))){
         var f=line.split("\t");var key=f[0]+"\t"+f[1]+"\t"+f[2];if(!done.add(key))continue;
         var sys=db.get(ProductSystem.class,f[0]);
-        var setup=CalculationSetup.of(sys).withImpactMethod(db.get(ImpactMethod.class,"m")).withAllocation(methods.get(f[1])).withRegionalization(f[2].equals("true"));
+        var setup=CalculationSetup.of(sys).withImpactMethod(db.get(ImpactMethod.class,a.length>1?a[1]:"m")).withAllocation(methods.get(f[1])).withRegionalization(f[2].equals("true"));
         if(!sys.parameterSets.isEmpty())setup.withParameters(sys.parameterSets.get(0).parameters);
         var x=new SystemCalculator(db).withSolver(new JavaSolver()).calculate(setup);var flows=new TreeMap<String,Double>();
         for(var v:x.getTotalImpacts())out.add(key+"\timpact\t"+v.impact().refId+"\t"+v.value());

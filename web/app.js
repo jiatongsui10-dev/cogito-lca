@@ -154,7 +154,7 @@ export function home(){
     stage.replaceChildren(E('div','welcome',E('img',{src:'mark.svg',alt:'',class:'logo'}),s.broken&&E('div','finding error',E('span',{},say(s.broken.error)),button(L('Open Database','打开「数据库」'),()=>open('database','',()=>L('Database','数据库')),'small')),E('h1',{},L('Start with a database','从数据库开始')),
       E('p',{},L('Open your own database file, look at a complete battery recycling model, or start empty.','打开自己的数据库文件，查看完整的电池回收示例，或从空库开始。')),
       E('button',{type:'button',class:'drop',onclick:()=>choose(openFiles)},icon('open'),E('strong',{},L('Open a database file','打开数据库文件')),E('span',{},L('Choose files or drop them here','选择文件，或拖放到此处')),E('small',{},readable())),
-      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('New empty database','新建空数据库'),newDatabase),button(L('Open a shared database','打开共享数据库'),openShared)),
+      E('div','row',button(L('Open the demo','打开示例'),attempt(async()=>{const n=L('Demo battery recycling','示例 电池回收');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'demo'});await refresh();home();})),button(L('Open the research cases','打开研究案例'),attempt(async()=>{const n=L('Research cases','研究案例');app.state=await call(s.databases.includes(n)?'db.open':'db.create',{name:n,content:'cases'});await refresh();home();})),button(L('New empty database','新建空数据库'),newDatabase),button(L('Open a shared database','打开共享数据库'),openShared)),
       s.databases.length?[E('h3',{},L('Your databases','已有数据库')),E('div','recent',s.databases.map(n=>E('div',{},button(n,attempt(async()=>{await call('db.open',{name:n});await refresh();home();}),'link'))))]:null));
     enter(stage.firstChild,{y:8,duration:260});return;
   }
@@ -186,7 +186,7 @@ function folder(kind,path){
 }
 const find=()=>open('find','',()=>L('Search','搜索'));
 export function newDatabase(){
-  const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['flows',L('Units and the complete openLCA flow list (68,000 flows)','单位及完整 openLCA 流清单（68,000 个流）')],['demo',L('Demo battery recycling','示例 电池回收')]]);
+  const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['flows',L('Units and the complete openLCA flow list (68,000 flows)','单位及完整 openLCA 流清单（68,000 个流）')],['demo',L('Demo battery recycling','示例 电池回收')],['cases',L('Research cases: black mass, salt lake and spodumene lithium','研究案例：黑粉、盐湖锂与锂辉石')]]);
   const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content,L('The flow list is downloaded from GreenDelta on GitHub.','流清单从 GreenDelta 的 GitHub 下载。'))],[button(L('Create','创建'),attempt(async e=>{
     const b=e.target;b.disabled=true;b.textContent=L('Working…','处理中…');try{await call('db.create',{name:name.value,content:content.value});}finally{b.disabled=false;b.textContent=L('Create','创建');}d.close();dropTabs();assistant.reset();await refresh();home();}),'primary')]);
   name.focus();
