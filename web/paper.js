@@ -1,4 +1,5 @@
 import {L,E,call,button,field,select,number,toast,attempt,picker,dialog,fill,say,attachedUrl} from './ui.js';
+import {pageLink} from './zotero.js';
 import {open,refresh,reloadTabs,askAssistant,app} from './app.js';
 
 // A paper next to the model: reading it, letting the assistant read it, and checking every number a draft took from it.
@@ -7,10 +8,10 @@ const even=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[‐‑‒�
 
 // Shows one page and marks a quote on it.
 export async function viewer(id){
-  const info=await call('paper.view',{id}),sheet=E('div','paper-sheet'),place=E('input',{type:'number',min:1,max:info.pages.length,value:1,'aria-label':L('Page','页码')}),printed=E('small',{});
+  const info=await call('paper.view',{id}),sheet=E('div','paper-sheet'),place=E('input',{type:'number',min:1,max:info.pages.length,value:1,'aria-label':L('Page','页码')}),printed=E('small',{}),away=E('span',{});
   let doc,page=1,quote='',scale=1,turn=0,task;
   const draw=async()=>{
-    const n=++turn;place.value=page;const label=info.pages[page-1]?.label;printed.textContent=label?L('printed as ','印刷页码 ')+label:'';
+    const n=++turn;place.value=page;fill(away,pageLink(info.zotero,page));const label=info.pages[page-1]?.label;printed.textContent=label?L('printed as ','印刷页码 ')+label:'';
     if(!info.pdf){const p=await call('paper.page',{id,page});if(n===turn)fill(sheet,marked(p.text,quote));return;}
     const lib=await pdfjs();doc??=lib.getDocument({url:attachedUrl(id),cMapUrl:'/reader/cmaps/',cMapPacked:true,standardFontDataUrl:'/reader/standard_fonts/',isEvalSupported:false}).promise;
     const p=await (await doc).getPage(page);if(n!==turn)return;
@@ -27,7 +28,7 @@ export async function viewer(id){
   };
   const go=attempt(async(to,words)=>{page=Math.min(info.pages.length,Math.max(1,Math.round(to)||1));if(words!==undefined)quote=words;await draw();});
   place.onchange=()=>go(+place.value);
-  const node=E('div','paper',E('div','paper-bar',button('‹',()=>go(page-1),'icon',{'aria-label':L('Previous page','上一页')}),place,E('span','note','/ '+info.pages.length),button('›',()=>go(page+1),'icon',{'aria-label':L('Next page','下一页')}),printed,E('span','grow'),
+  const node=E('div','paper',E('div','paper-bar',button('‹',()=>go(page-1),'icon',{'aria-label':L('Previous page','上一页')}),place,E('span','note','/ '+info.pages.length),button('›',()=>go(page+1),'icon',{'aria-label':L('Next page','下一页')}),printed,E('span','grow'),away,
     info.pdf&&button('−',()=>{scale=Math.max(.5,scale/1.25);go(page);},'icon',{'aria-label':L('Smaller','缩小')}),info.pdf&&button('+',()=>{scale=Math.min(4,scale*1.25);go(page);},'icon',{'aria-label':L('Larger','放大')})),sheet);
   return {node,go,info};
 }

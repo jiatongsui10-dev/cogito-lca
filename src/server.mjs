@@ -25,6 +25,7 @@ import {compareStores,takeOver,differences} from './core/compare.mjs';
 import {Team} from './team/team.mjs';
 import {sourceFolders,planMigration,migrate,compareVersions} from './core/migrate.mjs';
 import {invalid} from './core/errors.mjs';
+import {Zotero,source as zoteroSource,doi as zoteroDoi,describe as zoteroItem,digest as zoteroDigest} from './bridge/zotero.mjs';
 import {remoteList,remoteFetch,references} from './bridge/import-ipc.mjs';
 import {openLca} from './bridge/openlca.mjs';
 import {Assistant} from './ai/assistant.mjs';
@@ -47,19 +48,20 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','optimise.vary','optimise.keep','optimise.adopt','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','zotero.add','zotero.follow','optimise.vary','optimise.keep','optimise.adopt','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
-export async function startServer({dir,port=0}){
+export async function startServer({dir,port=0,zoteroPort}){
   const home=path.join(dir,'databases');fs.mkdirSync(home,{recursive:true});
   const settingsFile=path.join(dir,'settings.json');
   let settings={};try{settings=JSON.parse(fs.readFileSync(settingsFile,'utf8'));}catch{}
   const saveSettings=next=>{settings={...settings,...next};const tmp=settingsFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,1));fs.renameSync(tmp,settingsFile);};
   const secret=randomBytes(32).toString('hex');
   let team=null,teamwork=0,line=Promise.resolve(),compared=null;const logins=new Map();
+  const zotero=new Zotero(zoteroPort);
   let store=null,engine=null,name='',copying=null,address=0;
   const file=n=>path.join(home,n+'.sqlite');
   const valid=n=>{
@@ -317,6 +319,41 @@ export async function startServer({dir,port=0}){
     },
     // Leaves this computer: only the name or number typed by the user is sent.
     'pubchem':a=>lookUp(a.query),
+    'zotero.libraries':async()=>({libraries:await zotero.libraries()}),
+    async 'zotero.search'(a){
+      const rows=await zotero.search(a.library,a.query),known=new Map(db().all('Source').filter(s=>s.zotero).map(s=>[s.zotero.library+'|'+s.zotero.item,s['@id']]));
+      return {rows:rows.map(r=>({...r,source:known.get((a.library||'user')+'|'+r.key)}))};
+    },
+    // Items become sources with a copy of their file. An item that is already here is not added a second time.
+    async 'zotero.add'(a){
+      const library=a.library||'user',list=[];if(!Array.isArray(a.items)||!a.items.length||a.items.length>100)throw invalid('Choose 1 to 100 items');const s=db();
+      for(const k of a.items){const data=await zotero.item(library,k);if(!data)continue;const f=await zotero.best(library,data);list.push({data,file:f&&await zotero.read(library,f.key).then(r=>r&&{...r,key:f.key})});}
+      if(db()!==s)throw invalid('The database was changed in the meantime');
+      const all=s.all('Source'),writes=[],files=[],results=[];
+      for(const {data,file} of list){
+        const d=zoteroDoi(data),same=all.find(o=>o.zotero?.library===library&&o.zotero.item===data.key),old=a.source?s.need('Source',a.source):same||d&&all.find(o=>!o.zotero&&(o.url||'').toLowerCase().endsWith(d));
+        const link={library,item:data.key,title:zoteroItem(data).title.slice(0,300),...(d&&{doi:d}),...(file&&{attachment:file.key,sha256:file.sha256})},now=zoteroSource(data);
+        const kept=old&&s.attached(old['@id'],true),fits=kept&&file&&zoteroDigest(kept.data)===file.sha256;
+        // A file that is already attached stays. It is the one the evidence was taken from.
+        if(kept&&!fits){delete link.attachment;delete link.sha256;}
+        const o=old?{...now,...Object.fromEntries(Object.entries(old).filter(([,v])=>v!==''&&v!==null&&v!==undefined)),zotero:link}:{'@type':'Source','@id':newId(),version:'01.00.000',...now,zotero:link};
+        results.push({id:o['@id'],name:o.name,state:same&&!a.source?'known':old?'linked':'added',file:!!(file||kept)});
+        if(!same||a.source){if(old)o.version=nextVersion(o.version);writes.push({type:'Source',id:o['@id'],object:check(s,o)});}
+        if(file&&!kept)files.push([o['@id'],file]);
+      }
+      const batch=writes.length?s.commit(writes.length===1?'From Zotero: '+writes[0].object.name:writes.length+' sources from Zotero','person',writes):null;for(const [id,f] of files)s.attach(id,{name:f.name.slice(-200),data:f.data});
+      return {batch,results};
+    },
+    async 'zotero.check'(a){const o=db().need('Source',a.id);if(!o.zotero)throw invalid('This source is not linked to Zotero');return zotero.check(o.zotero);},
+    // Accepts the place that a check has found. With "file" the copy in this database is replaced by the changed one.
+    async 'zotero.follow'(a){
+      const s=db(),r=await zotero.check(s.need('Source',a.id).zotero||{}),o=s.need('Source',a.id);if(!r.found)throw invalid('Nothing new was found in Zotero');
+      const f=await zotero.read(r.found.library,r.found.attachment);if(!f)throw invalid('This file cannot be read');if(db()!==s)throw invalid('The database was changed in the meantime');
+      if(['changed','new-file'].includes(r.state)&&s.attached(a.id)&&!a.file)throw invalid('The file in Zotero differs from the copy here');
+      o.zotero={...o.zotero,library:r.found.library,item:r.found.item,attachment:r.found.attachment,sha256:f.sha256};o.version=nextVersion(o.version);const batch=s.commit('Zotero link of '+o.name,'person',[{type:'Source',id:a.id,object:check(s,o)}]);
+      if(a.file||!s.attached(a.id)){s.attach(a.id,{name:f.name.slice(-200),data:f.data});}
+      return {batch};
+    },
     detach:a=>{db().attach(a.id,null);return {};},
     operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes),choices=keepLinks(store,engine,batch,p.writes.map(w=>w.object).filter(Boolean));return {batch,choices,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
     'file.start':()=>({id:jobs.start().id}),
@@ -423,7 +460,7 @@ export async function startServer({dir,port=0}){
     'ai.view':a=>assistant.view(a.id),
     'ai.stop':a=>{assistant.stop(a.id);return {};},
     // What the assistant may read of a paper, page by page. Nothing is shared before a person says so.
-    async 'paper.view'(a){const p=await readPaper(db(),a.id);return {name:p.name,digest:p.digest,pages:p.pages.map(({page,label,text})=>({page,label,length:text.length})),shared:shared(store,a.id),pdf:/\.pdf$/i.test(p.name)};},
+    async 'paper.view'(a){const p=await readPaper(db(),a.id);return {name:p.name,digest:p.digest,pages:p.pages.map(({page,label,text})=>({page,label,length:text.length})),shared:shared(store,a.id),pdf:/\.pdf$/i.test(p.name),zotero:store.get('Source',a.id)?.zotero};},
     async 'paper.page'(a){const p=(await readPaper(db(),a.id)).pages.find(p=>p.page===a.page);if(!p)throw invalid('This page does not exist');return p;},
     async 'paper.share'(a){
       const p=await readPaper(db(),a.id),last=p.pages.length,from=Math.round(a.from||1),to=Math.round(a.to||last);if(!a.off&&!(from>=1&&from<=to&&to<=last))throw invalid('Choose pages from 1 to '+last);

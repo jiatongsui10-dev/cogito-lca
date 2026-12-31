@@ -8,6 +8,7 @@ import {databasePage,findPage} from './database.js';
 import {toolsPage} from './tools.js';
 import {balancePage} from './balance.js';
 import {optimisePage} from './optimise.js';
+import {fromZotero} from './zotero.js';
 import {paperPage,reviewPage} from './paper.js';
 import {openShared} from './team.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
@@ -126,7 +127,7 @@ async function paintNav(){
   const add=button(mark('plus',L('New','新建')),()=>fresh(app.kind),'small');
   const box=E('div','tree',branch(tree),!rows.length&&E('p','empty',app.query?L('Nothing found','没有找到'):L('Nothing here yet','暂无内容')));
   const top=nav.querySelector('.tree')?.scrollTop||0,focus=document.activeElement===search;
-  nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),add),box);box.scrollTop=top;if(focus)search.focus();
+  nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),app.kind==='Source'&&button('Zotero…',()=>fromZotero(),'small'),add),box);box.scrollTop=top;if(focus)search.focus();
   glide(nav,tabs.querySelector('[aria-pressed=true]'));if(shownKind!==app.kind)enter(box,{y:4,duration:160});shownKind=app.kind;
 }
 function paintTabs(){
@@ -210,6 +211,7 @@ function transfer(){
     E('h3',{},L('Add a file to this database','将文件添加到当前数据库')),E('p','note',readable()),field(L('If an object already exists','对象已存在时'),mode),load,
     E('h3',{},L('Places from a map','从地图导入地点')),E('p','note',L('Adds places with their shapes from a GeoJSON or KML file.','从 GeoJSON 或 KML 文件添加带形状的地点。')),button(L('Choose a map file','选择地图文件'),()=>{d.close();addPlaces();}),
     E('h3',{},L('From a running openLCA 2','从运行中的 openLCA 2 复制')),E('p','note',L('Open the database in openLCA and start Tools → Developer tools → IPC server.','在 openLCA 打开数据库，并启动 工具 → 开发者工具 → IPC 服务器。')),E('div','row',field(L('Port','端口'),port),connect),remote,
+    E('h3',{},L('Sources from Zotero','从 Zotero 添加来源')),E('p','note',L('Takes over references and PDFs from the Zotero on this computer.','从本机的 Zotero 取用文献条目和 PDF。')),button(L('Choose items','选择条目'),()=>{d.close();fromZotero();}),
     status,E('h3',{},L('Export','导出')),field(L('Format','格式'),format,L('ecoSpold, ILCD, SimaPro CSV and Excel cannot hold everything in a model, such as product systems. Use an openLCA format for a complete copy.','ecoSpold、ILCD、SimaPro CSV 和 Excel 无法保存模型的全部内容，例如产品系统。需要完整副本请使用 openLCA 格式。')),out]);
 }
 async function settings(){

@@ -1,3 +1,4 @@
+import {zoteroSection} from './zotero.js';
 import {build} from './paper.js';
 import {L,E,call,button,field,select,toast,attempt,dialog,picker,attach,attachedUrl,mark as labelled} from './ui.js';
 import {open,refresh,reloadTabs} from './app.js';
@@ -44,7 +45,7 @@ export const records={
     if(!o['@id']){page.append(E('p','note',L('Save the source before attaching a file.','请先保存来源，再添加附件。')));return;}
     const choose=E('input',{type:'file',hidden:true,onchange:attempt(async()=>{const f=choose.files[0];if(!f)return;await attach(o['@id'],f);const kept=tab.dirty;tab.kept.file={name:f.name,size:f.size,readable:/\.(pdf|txt|md|csv|tsv|xlsx)$/i.test(f.name)};toast(L('File attached','已添加附件'));paint(tab.kept.file);if(!kept)tab.load();})}),box=E('div','row');
     const paint=f=>box.replaceChildren(...[...(f?[E('a',{class:'btn',href:attachedUrl(o['@id']),download:f.name},f.name),E('span','unit',Math.ceil(f.size/1024).toLocaleString()+' kB'),f.readable&&button(L('Read','阅读'),()=>open('paper',o['@id'],o.name)),f.readable&&button(L('Build a model…','建立模型…'),()=>build(o['@id'],o.name)),button(L('Remove file','移除附件'),attempt(async()=>{await call('detach',{id:o['@id']});tab.kept.file=null;paint(null);}))]:[]),button(f?L('Replace…','替换…'):L('Attach a file…','添加附件…'),()=>choose.click()),choose].filter(Boolean));
-    paint(file);page.append(box,E('p','note',L('Files stay in this database and are not part of exports.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'附件保存在此数据库中，不随导出文件带出。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
+    paint(file);page.append(box,zoteroSection(o,file,tab),E('p','note',L('Files stay in this database and are not part of exports.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'附件保存在此数据库中，不随导出文件带出。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
   },
   Actor(page,o,touch){
     page.append(E('div','grid2',text(L('E-mail','电子邮箱'),o,'email',touch),text(L('Website','网站'),o,'website',touch),text(L('Telephone','电话'),o,'telephone',touch),text(L('Fax','传真'),o,'telefax',touch),
