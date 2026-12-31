@@ -8,6 +8,8 @@ export const folders={UnitGroup:'unit_groups',FlowProperty:'flow_properties',Flo
   Currency:'currencies',DQSystem:'dq_systems',SocialIndicator:'social_indicators',Project:'projects',Result:'results',Epd:'epds'};
 // Kept in the database like the others. openLCA has them as files next to its database, not in its packages.
 export const beside={SdModel:'sd_models'};
+// Raised when a database can no longer be read by older versions of the program.
+export const format=1;
 export const newId=()=>randomUUID();
 export const ref=(o,type=o['@type'])=>({'@type':type,'@id':o['@id'],name:o.name});
 
@@ -26,7 +28,13 @@ export class Store{
   constructor(file){
     this.file=file;this.touched=new Set();
     this.db=new DatabaseSync(file);
-    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
+    try{this.prepare();}catch(e){try{this.db.close();}catch{}throw e;}
+  }
+  prepare(){
+    const made=this.db.prepare('PRAGMA user_version').get().user_version;
+    if(made>format)throw invalid('This database was made by a newer version of Cogito LCA. Update the program to open it');
+    // A change counts as saved only when it is on the disk, so a power cut takes back nothing that was confirmed.
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
       CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
       CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
@@ -48,6 +56,7 @@ export class Store{
       providers:q("SELECT p.process AS id,o.name,o.extra FROM providers p CROSS JOIN objects o ON o.type='Process' AND o.id=p.process WHERE p.flow=? ORDER BY o.name,o.id"),
       kind:q("SELECT extra FROM objects WHERE type='Flow' AND id=?")
     };
+    if(made<format)this.db.exec('PRAGMA user_version='+format);
     if(!this.meta('created'))this.meta('created',new Date().toISOString());
   }
   close(){this.db.close();}
@@ -124,7 +133,7 @@ export class Store{
   transaction(fn){
     this.db.exec('BEGIN IMMEDIATE');
     try{const value=fn();this.db.exec('COMMIT');return value;}
-    catch(e){this.db.exec('ROLLBACK');throw e;}
+    catch(e){try{this.db.exec('ROLLBACK');}catch{/* A full disk has ended the transaction already. */}throw e;}
   }
   // writes: [{type,id,object|null}]. One confirmed action is one batch, and one undo step.
   commit(label,actor,writes,{dated=true}={}){

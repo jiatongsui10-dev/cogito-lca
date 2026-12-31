@@ -2,6 +2,7 @@ import {L,E,call,sheet,button,field,select,number,percent,toast,attempt,dialog,a
 import {online} from './online.js';
 import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase} from './app.js';
 import {glide} from './motion.js';
+import {removeButton} from './forms.js';
 import {follow} from './analysis.js';
 import {exportFile,choose,openFiles} from './files.js';
 import {compare,team,openShared} from './team.js';
@@ -36,6 +37,14 @@ async function databases(at,s,tab){
   const again=async()=>{await refresh();await tab.load();};
   const into=attempt(async n=>{clean();await call('db.open',{name:n});dropTabs();resetAssistant();await refresh();home();});
   const named=(title,value,label,run)=>{const name=E('input',{value,maxLength:80}),d=dialog(title,field(L('Name','名称'),name),[working(label,async()=>{await run(name.value);d.close();},'primary')]);name.select();};
+  const backups=async r=>{
+    const list=E('div',{}),kinds={daily:L('Daily','每日'),import:L('Before an import','导入前'),own:L('Your own','手动')},on=E('input',{type:'checkbox',onchange:attempt(e=>call('backups.daily',{on:e.target.checked}))});
+    const show=async()=>{const b=await call('backups.list',{name:r.name});on.checked=b.daily;fill(list,table([L('Made','时间'),L('Kind','类型'),L('Size','大小'),''],b.rows.map(x=>E('tr',{},E('td',{},new Date(x.at).toLocaleString()),E('td',{},kinds[x.kind]),E('td','num',size(x.size)),E('td','row',
+      button(L('Open as a copy','打开为副本'),()=>named(L('Open the backup','打开备份'),(r.name+' '+x.at.slice(0,10)).slice(0,80),L('Open','打开'),async to=>{clean();await call('backups.restore',{name:r.name,file:x.file,to});d.close();dropTabs();resetAssistant();await refresh();home();toast(L('The backup is open as "'+to+'"','备份已打开为「'+to+'」'));}),'small'),
+      removeButton(new Date(x.at).toLocaleString(),attempt(async()=>{if(await ask(L('Delete the backup','删除备份'),L('Delete this backup for good?','永久删除此备份？'),L('Delete','删除'))){await call('backups.remove',{name:r.name,file:x.file});await show();}})))))),!b.rows.length&&E('p','empty',L('No backups yet','还没有备份')));};
+    const d=dialog(L('Backups of ','备份：')+r.name,[E('p','note',L('A backup holds the whole database with its history. It opens as a database of its own and never replaces the current one. The last seven daily backups stay (two for databases above 500 MB).','备份包含整个数据库及其修改记录，打开后为独立的数据库，不会覆盖当前数据库。保留最近七个每日备份（500 MB 以上的数据库保留两个）。')),list,E('label','check',on,E('span',{},L('Back up every database once a day after changes, and before an import','数据库有修改时每日备份一次，并在导入前备份')))],
+      [working(L('Back up now','立即备份'),async()=>{await call('backups.make',{name:r.name});await show();toast(L('Backup made','备份完成'));},'primary')]);await show();
+  };
   const manage=r=>{
     const act=(label,run,style)=>button(label,()=>{d.close();attempt(run)();},style);
     const d=dialog(r.name,[E('p','note',size(r.size)+' · '+L('last changed ','最后修改：')+new Date(r.changed).toLocaleString()),E('div','actions',[
@@ -44,14 +53,16 @@ async function databases(at,s,tab){
       act(L('Group','分组'),()=>{
         const g=E('input',{value:r.folder,maxLength:80,placeholder:L('No group','未分组')}),x=dialog(L('Group of ','分组：')+r.name,field(L('Group','分组'),g,folders.filter(Boolean).join(', ')),[button(L('Save','保存'),attempt(async()=>{await call('db.folder',{name:r.name,folder:g.value});x.close();await again();}),'primary')]);g.focus();}),
       act(L('Compact','压缩'),async()=>{toast(L('Working…','处理中…'));const k=await call('db.compact',{name:r.name});await again();toast(L('Now '+size(k.after)+', before '+size(k.before),'现为 '+size(k.after)+'，原为 '+size(k.before)));}),
-      r.open&&act(L('Back up as .zolca','备份为 .zolca'),()=>exportFile('zolca')),
+      act(L('Backups','备份'),()=>backups(r)),
+      r.open&&act(L('Save as .zolca','另存为 .zolca'),()=>exportFile('zolca')),
       act(L('Delete','删除'),async()=>{
         if(r.open)clean();const sure=E('input',{placeholder:r.name,'aria-label':L('Name of the database','数据库名称')}),go=working(L('Delete for good','永久删除'),async()=>{await call('db.remove',{name:r.name});x.close();if(r.open){dropTabs(t=>t!==tab);resetAssistant();}await again();if(r.open)home();},'primary');
         go.disabled=true;sure.oninput=()=>{go.disabled=sure.value!==r.name;};
-        const x=dialog(L('Delete ','删除 ')+r.name,[E('p',{},L('The database and its history are deleted and cannot be restored. Type its name to confirm.','数据库及其修改记录将被删除且无法恢复。请输入名称以确认。')),sure],[button(L('Cancel','取消'),()=>x.close()),go]);sure.focus();})
+        const x=dialog(L('Delete ','删除 ')+r.name,[E('p',{},L('The database, its history and its backups are deleted and cannot be restored. Type its name to confirm.','数据库、修改记录及备份将被删除且无法恢复。请输入名称以确认。')),sure],[button(L('Cancel','取消'),()=>x.close()),go]);sure.focus();})
     ].filter(Boolean))]);
   };
-  fill(at,E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles)),button(L('Open a shared database','打开共享数据库'),openShared)),
+  const bad=app.state.broken;
+  fill(at,bad&&E('div','finding error',E('span',{},say(bad.error)),button(L('Backups of ','备份：')+bad.name,()=>attempt(backups)({name:bad.name}),'small')),E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles)),button(L('Open a shared database','打开共享数据库'),openShared)),
     folders.map(f=>[folders.length>1||f?E('h3',{},f||L('No group','未分组')):null,table([L('Name','名称'),L('Size','大小'),L('Last changed','最后修改'),''],rows.filter(r=>r.folder===f).map(r=>E('tr',{},
       E('td',{},r.open?E('strong',{},r.name+L(' (open)','（已打开）')):button(r.name,()=>into(r.name),'link')),E('td','num',size(r.size)),E('td',{},new Date(r.changed).toLocaleString()),E('td',{},button(L('Manage','管理'),()=>manage(r),'small',{'aria-label':L('Manage ','管理 ')+r.name})))),'databases')]).flat(),
     !rows.length&&E('p','empty',L('No databases yet','还没有数据库')));
