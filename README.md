@@ -10,6 +10,8 @@ A standalone life cycle assessment program with its own database, its own calcul
 
 Databases are single SQLite files in the app's data folder (`COGITO_LCA_DATA` overrides it).
 
+Manuals: [moving from openLCA](docs/en/moving-from-openlca.md), [backup and restore](docs/en/backup-and-restore.md), [methods and validation](docs/en/methods-and-validation.md) · 手册：[从 openLCA 迁移](docs/zh/moving-from-openlca.md)、[备份与恢复](docs/zh/backup-and-restore.md)、[方法与验证](docs/zh/methods-and-validation.md)
+
 ## What it does
 
 - Edit every kind of data openLCA has for a model: units, flow properties, flows, processes with documentation, reviews, prices, data quality, uncertainty, social aspects and allocation factors, impact methods with factors, normalisation and weighting, sources with files, actors, locations, currencies, parameters and product systems. Copy data sets, tag them, move folders, and see where something is used.
