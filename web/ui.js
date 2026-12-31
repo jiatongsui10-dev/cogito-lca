@@ -134,7 +134,7 @@ export function say(message){
 }
 async function post(url,body,headers={}){
   let res;
-  try{res=await fetch(url,{method:'POST',headers:{'X-Key':key,...headers},body});}catch{throw Error(L('The calculation service does not respond. Restart Cogito LCA.','计算服务没有响应，请重新启动 Cogito LCA。'));}
+  try{res=await fetch(url,{method:'POST',headers:{'X-Key':key,...headers},body});}catch{throw Error(L('The calculation service does not respond. Try again in a moment. If that does not help, restart Cogito LCA.','计算服务没有响应，请稍后重试。如仍无响应，请重新启动 Cogito LCA。'));}
   const data=await res.json();
   if(!res.ok)throw Object.assign(Error(say(data.error)),{signIn:data.signIn});
   return data;

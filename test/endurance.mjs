@@ -1,7 +1,7 @@
 // Load test of the whole program: edits, calculations, simulations, imports, exports, backups, idle time, sleep and wake, and sudden ends.
 // node test/endurance.mjs <folder> [hours] [number that sets the order of the steps]. Everything the program confirmed is written down here and looked up again. A crash or a lost change fails the test.
 // Every line of <folder>/endurance.jsonl is one round. On Windows there is no sleep and wake, because a program cannot be paused from outside there.
-import {spawn} from 'node:child_process';import {appendFileSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync,existsSync} from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import {execFileSync,spawn} from 'node:child_process';import {appendFileSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync,existsSync} from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {client} from './formats/client.mjs';
 const [folder,hours=1,order=11]=process.argv.slice(2);if(!folder)throw Error('Name a folder');
 const root=fileURLToPath(new URL('..',import.meta.url)),data=path.join(folder,'data'),log=path.join(folder,'endurance.jsonl'),windows=process.platform==='win32',start=Date.now(),end=start+hours*3600e3;mkdirSync(data,{recursive:true});
@@ -55,7 +55,7 @@ async function verify(){
   }
   open=null;const n=(await api('list',{type:'Process'})).length,due=base.get('processes')+made;if(n!==due){problem(n+' processes instead of '+due);made=n-base.get('processes');}
 }
-const use=()=>{try{const s=readFileSync('/proc/'+p.pid+'/status','utf8');return {memory:Math.round(+/VmRSS:\s+(\d+)/.exec(s)[1]/1024),threads:+/Threads:\s+(\d+)/.exec(s)[1],handles:readdirSync('/proc/'+p.pid+'/fd').length};}catch{return {};}};
+const use=()=>{if(windows)try{return {memory:Math.round(+execFileSync('tasklist',['/FI','PID eq '+p.pid,'/FO','CSV','/NH'],{encoding:'utf8',windowsHide:true}).split('","').at(-1).replace(/\D/g,'')/1024)};}catch{return {};}try{const s=readFileSync('/proc/'+p.pid+'/status','utf8');return {memory:Math.round(+/VmRSS:\s+(\d+)/.exec(s)[1]/1024),threads:+/Threads:\s+(\d+)/.exec(s)[1],handles:readdirSync('/proc/'+p.pid+'/fd').length};}catch{return {};}};
 if(existsSync(path.join(data,'databases')))throw Error('Use an empty folder');
 await begin();await api('db.create',{name:'Load',content:'cases'});await api('operations',{operations:[{op:'create_flow',name:'Marker',flowType:'product',property:'Mass'}]});processes=(await api('list',{type:'Process'})).map(x=>x.id);
 processes=(await Promise.all(processes.map(async id=>row((await api('get',{type:'Process',id})).object)?id:null))).filter(Boolean);base.set('processes',(await api('list',{type:'Process'})).length);

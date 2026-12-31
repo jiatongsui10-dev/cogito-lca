@@ -12,6 +12,8 @@ A database that was only imported and never edited gets no daily backup. Keep it
 
 You can switch the daily backups and those before an import off in the backup window. If a backup does not work, for example because the disk is full, the log under **Tools** says so.
 
+If the calculation service stops unexpectedly, the program starts it again and says so. Saved data and unsaved edits in the window stay. Start a calculation or import that was running again.
+
 ## Make a backup yourself
 
 1. Open **Database** in the header.

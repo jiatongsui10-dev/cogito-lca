@@ -62,13 +62,13 @@ const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd','SdModel'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
-export async function startServer({dir,port=0,zoteroPort}){
+export async function startServer({dir,port=0,zoteroPort,secret}){
   const home=path.join(dir,'databases');fs.mkdirSync(home,{recursive:true});
   for(const f of fs.readdirSync(home))if(/\.part(-\w+)?$/.test(f))fs.rmSync(path.join(home,f),{force:true});
   const settingsFile=path.join(dir,'settings.json');
   let settings={};try{settings=JSON.parse(fs.readFileSync(settingsFile,'utf8'));}catch{}
   const saveSettings=next=>{settings={...settings,...next};const tmp=settingsFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,1));fs.renameSync(tmp,settingsFile);};
-  const secret=randomBytes(32).toString('hex');
+  if(!/^[0-9a-f]{64}$/.test(secret||''))secret=randomBytes(32).toString('hex');
   let team=null,teamwork=0,line=Promise.resolve(),compared=null;const logins=new Map();
   const zotero=new Zotero(zoteroPort);
   let store=null,engine=null,desk=null,tidying='',name='',copying=null,address=0;
