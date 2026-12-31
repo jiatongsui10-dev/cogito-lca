@@ -37,7 +37,7 @@ async function pair(t,address){
   const person=async(name,fill)=>{const s=new Store(path.join(dir,name+'.sqlite'));made.push(s);fill?.(s);const team=new Team(s,path.join(dir,'repositories'));await team.connect({address:address||path.join(dir,'shared'),name,email:name.toLowerCase()+'@example.org'});
     const edit=(type,id,change)=>{const o=s.need(type,id);change(o);s.commit('Edit','person',[{type,id,object:o}]);},send=async message=>{const c=await team.commit({items:await team.status(),message});await team.push();return c;},get=async choices=>{await team.fetch();return team.merge({choices});};
     return {s,team,edit,send,get,names:async()=>(await team.status()).map(r=>r.state+' '+r.name)};};
-  return {dir,person};
+  return {dir,person,made};
 }
 async function work(t,address,shared){
   const {dir,person}=await pair(t,address),git=(...a)=>execFileSync('git',['--git-dir',shared||path.join(dir,'shared'),...a],{encoding:'utf8'});
@@ -103,7 +103,7 @@ test('two people share a server',async t=>{
   const other=new Team(ann.s,ann.team.dir);ann.team.disconnect();t.mock.restoreAll();await other.connect({address:address+'/none.git',name:'x'});other.signIn({user:'ann',password:'s3cret'});await assert.rejects(other.fetch(),/no repository/);
 });
 test('addresses that cannot be used',async t=>{
-  const {dir,person}=await pair(t);await assert.rejects(person('A').then(p=>p.team.connect({address:'x',name:'y'})),/already connected/);const s=new Store(path.join(dir,'z')),team=new Team(s,path.join(dir,'q'));t.after(()=>s.close());
+  const {dir,person,made}=await pair(t);await assert.rejects(person('A').then(p=>p.team.connect({address:'x',name:'y'})),/already connected/);const s=new Store(path.join(dir,'z')),team=new Team(s,path.join(dir,'q'));made.push(s);
   for(const [address,error] of [['https://a:b@x.org/r',/password/],['git@github.com:a/b',/https/],['relative/folder',/full path/],['/nowhere/at/all',/cannot be reached/],[path.dirname(fileURLToPath(import.meta.url)),/other files/]])await assert.rejects(team.connect({address,name:'n'}),error);
   await assert.rejects(team.connect({address:dir+'/n',name:' '}),/name/);
 });

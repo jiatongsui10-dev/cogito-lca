@@ -634,5 +634,5 @@ export async function startServer({dir,port=0,zoteroPort}){
   try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){broken={name:settings.database,error:e.message};console.error('Database:',e.message);log.add('error','program','Database: '+e.message);}
   const clock=setInterval(daily,10*60e3);clock.unref();setTimeout(daily,60e3).unref();
   if(settings.connections?.open)await connections.start(settings.connections).catch(e=>log.add('warning','program',e.message));
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,daily,close(){clearInterval(clock);backups.close();jobs.clear();const ended=[runs.close(),desk?.close()];connections.stop(false);scripts.close();consoles.stop();shapes.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;return Promise.all(ended);}};
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,daily,close(){clearInterval(clock);jobs.clear();const ended=[backups.close(),runs.close(),desk?.close()];connections.stop(false);scripts.close();consoles.stop();shapes.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;return Promise.all(ended);}};
 }

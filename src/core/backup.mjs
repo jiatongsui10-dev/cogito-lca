@@ -46,5 +46,5 @@ export class Backups{
   rename(from,to){if(fs.existsSync(this.folder(from))){fs.rmSync(this.folder(to),{recursive:true,force:true});fs.renameSync(this.folder(from),this.folder(to));}}
   remove(name,file){if(file)fs.rmSync(this.find(name,file),{force:true});else fs.rmSync(this.folder(name),{recursive:true,force:true,maxRetries:3});}
   small(name){return this.size(name)<=large;}
-  close(){this.worker?.terminate();}
+  close(){return this.worker?.terminate();}
 }

@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {invalid} from '../core/errors.mjs';
 import {readSheet} from './sheet.mjs';
 
@@ -8,15 +10,16 @@ import {readSheet} from './sheet.mjs';
 // Everything happens on this computer.
 const home=path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 export const readerFile=name=>({'pdf.min.mjs':path.join(home,'build/pdf.min.mjs'),'pdf.worker.min.mjs':path.join(home,'build/pdf.worker.min.mjs')}[name]||(/^(cmaps|standard_fonts)\/[\w.-]+$/.test(name)&&!name.includes('..')?path.join(home,name):null));
-// The reader wants a slash at the end, also on Windows.
-const folder=name=>path.join(home,name).replaceAll('\\','/')+'/';
+// In the desktop app the reader takes itself for a web page. So it is told where its parts are, and gets its files from here.
+const setup={disableFontFace:true,isOffscreenCanvasSupported:false,isImageDecoderSupported:false,useSystemFonts:false,useWorkerFetch:false,isEvalSupported:false,verbosity:0,
+  BinaryDataFactory:class{async fetch({kind,filename}){return new Uint8Array(await readFile(path.join(home,{cMapUrl:'cmaps',standardFontDataUrl:'standard_fonts',wasmUrl:'wasm'}[kind],path.basename(filename))));}}};
 export const readable=name=>/\.(pdf|txt|md|csv|tsv|xlsx)$/i.test(name||'');
 
-async function pdf(data){
+export async function pagesOf(data){
   // Without a drawing library the reader warns about pictures, which are not needed for the text.
-  const warn=console.warn;console.warn=()=>{};let lib;try{lib=await import('pdfjs-dist/legacy/build/pdf.mjs');}finally{console.warn=warn;}
+  const warn=console.warn;console.warn=()=>{};let lib;try{lib=await import('pdfjs-dist/legacy/build/pdf.mjs');lib.GlobalWorkerOptions.workerSrc=pathToFileURL(path.join(home,'legacy/build/pdf.worker.mjs')).href;}finally{console.warn=warn;}
   let doc;
-  try{doc=await lib.getDocument({data:new Uint8Array(data),cMapUrl:folder('cmaps'),cMapPacked:true,standardFontDataUrl:folder('standard_fonts'),isEvalSupported:false,verbosity:0}).promise;}
+  try{doc=await lib.getDocument({data:new Uint8Array(data),...setup}).promise;}
   catch(e){throw invalid(e?.name==='PasswordException'?'This PDF is protected by a password':'This PDF cannot be read');}
   try{
     if(doc.numPages>2000)throw invalid('This PDF has more than 2,000 pages');
@@ -47,7 +50,7 @@ export async function readPaper(store,id){
   if(!readable(f.name))throw invalid('Only PDF, text, CSV and Excel files can be read');
   const data=Buffer.from(f.data),digest=createHash('sha256').update(data).digest('hex');
   if(!known.has(digest)){
-    const pages=/\.pdf$/i.test(f.name)?await pdf(data):/\.(xlsx|csv|tsv)$/i.test(f.name)?tables(await readSheet(data,f.name)):plain(data.toString('utf8'));
+    const pages=/\.pdf$/i.test(f.name)?await pagesOf(data):/\.(xlsx|csv|tsv)$/i.test(f.name)?tables(await readSheet(data,f.name)):plain(data.toString('utf8'));
     known.set(digest,pages);while(known.size>6)known.delete(known.keys().next().value);
   }
   return {name:f.name,digest,pages:known.get(digest)};
