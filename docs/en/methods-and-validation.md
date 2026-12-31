@@ -1,0 +1,58 @@
+# Methods and validation
+
+What the program calculates, how it was checked, and what has not been checked.
+
+## How a result is calculated
+
+1. **Supply chain.** Starting from the reference process, each input is linked to its supplier. Every process appears once, and loops are allowed. The scaling of all processes solves `x = d + Z·x`, where `d` is the demand and `Z` holds what one unit of each product needs.
+2. **Solving.** Small systems are solved directly (LU decomposition with pivoting), large ones step by step (Gauss–Seidel, then BiCGSTAB). No processes are cut off to save time. A solution whose error is too large is refused, not shown.
+3. **Inventory and impacts.** The flows of all processes are added up and multiplied by the factors of the impact method.
+4. **Second way.** Each total is calculated again by carrying the intensities up the supply chain. If the two differ by more than 1 in a million, the program shows an error instead of the result.
+5. **Allocation.** None, physical, economic or causal, or the default of each process, as in openLCA. A missing causal factor counts as 1.
+6. **Uncertainty.** Monte Carlo simulation with normal, log-normal, triangular and uniform distributions, of amounts, parameters and impact factors.
+7. **Status.** Every total is `valid`, `partial`, `unavailable` or `failed`. The reasons are listed with it. Inputs without a supplier and flows without a factor give a warning.
+
+The rules follow openLCA's calculation library `olca-core` 2.7.1, so that existing models keep their results.
+
+## What was compared with openLCA
+
+"The same" means equal apart from rounding.
+
+| What | Compared with | Result |
+|---|---|---|
+| ecoinvent 3.12, cut-off: 24 processes, EF v3.1 and ReCiPe 2016 v1.03 midpoint (H), on Windows | `olca-core` 2.7.1 | 1,032 impacts and 65,928 flows the same, largest relative difference 3 in 10 trillion |
+| Generated database of 26,000 processes: 8 processes | `olca-core` 2.7.1 | the same, largest relative difference about 1 in 10 trillion |
+| Random product systems, all allocation methods, with and without places | `olca-core` 2.7.1 | impacts, flows, costs, normalised and weighted values, data quality, contributions and Sankey links the same, apart from the differences below |
+| Monte Carlo simulation of random systems | `olca-core` 2.7.1 | same distributions within the scatter of random numbers |
+| Three invented research cases (black mass, salt lake, spodumene) | `olca-core` 2.7.1 | 948 values the same |
+| File formats, read and written | `olca-io` 2.7.1 | same totals after the exchange |
+| Factors from maps | openLCA's own code | the same, except for shapes that openLCA leaves out |
+| System dynamics models: 1,000 random ones | `olca-sd` | the same, apart from rounding that some models magnify |
+| Team repositories, in both directions | `olca-git` 2.7.1 | no differences |
+
+The comparison with ecoinvent was made with versions 0.8.1 and 0.9.0. In normal use no result depends on a connection to openLCA.
+
+## Known differences
+
+- **A flow used both as input and as output**, in a category without a direction: openLCA takes the sign from the use it reads first, this program from the category of the flow.
+- **Regionalised, with processes that have no place:** openLCA can drop the place of other processes, depending on their order. This program keeps it.
+- **Several possible suppliers and none chosen:** openLCA takes any of them. This program takes one from the same place and shows a warning.
+- **A process names a supplier that is gone:** this program reports it and uses no other one.
+- **Analysis groups:** shares are exact here. `olca-core` 2.7.1 uses an approximate method.
+- **Factors from a map:** openLCA leaves out shapes whose outline crosses itself. This program repairs them and says so.
+
+## What was not checked
+
+- With ecoinvent: allocation methods other than the default, regionalised calculation, and system models other than cut-off.
+- The reading of `.zolca` files uses openLCA's own import library. A fault in that library would affect both programs alike.
+- Results of optimisation, element balances and models from papers have no counterpart in openLCA. They are covered by the program's own tests.
+- NSGA-II, the search used for non-linear optimisation, may miss the very best solution. Linear models are solved exactly.
+- No independent expert has reviewed the program. For a published study or an EPD, a review of the study is still needed.
+
+## Repeat the checks
+
+The comparisons are in the folder `test` of the source code. `npm test` runs the program's own tests. `test/parity` compares with `olca-core`, including a whole database of your own, such as ecoinvent (`test/parity/database.mjs`). All test data in the repository are generated, so no licensed data are needed.
+
+## What to report in a study
+
+Name the program and its version, the background database with version and system model, the impact method with version, the allocation, whether the calculation was regionalised, the status of each total, and the reasons for inputs left out. The report of a project lists the method with its version, whether it was regionalised, the product systems with their versions, and the allocation of each variant. Add the version of the program and of the background database yourself.
