@@ -13,11 +13,10 @@ import {globalScope} from './core/checks.mjs';
 import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,allocationFactors,matchFlows} from './core/manage.mjs';
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
-import {processes,grouped,sankey,quality,social} from './core/analysis.mjs';
-import {resultWorkbook,matrices,dataSet} from './core/export.mjs';
 import {Runs} from './core/runs.mjs';
-import {nodes,inputs,suppliers,complete,inspect} from './core/model.mjs';
-import {run,record,compare,sheets,systemFacts} from './core/projects.mjs';
+import {Desk,copyFile} from './core/desk.mjs';
+import {nodes,inputs,suppliers} from './core/model.mjs';
+import {record,compare,sheets,systemFacts} from './core/projects.mjs';
 import {workbook} from './files/workbook.mjs';
 import {overview} from './files/study.mjs';
 import {fetchReference} from './files/reference.mjs';
@@ -33,16 +32,16 @@ import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
 import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
-import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
+import {epdTable,epdProblems,epdSheets,massOf} from './core/epd.mjs';
 import {readFlowSheet,flowSheetWrites,oneClick} from './core/industry.mjs';
 import {readOpenEpd,openEpdWrites,pairsFor,exportTable,toOpenEpd,indicators,methods as openEpdMethods} from './core/openepd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
-import {problems,links as dynamicLinks,renameVariable,open as openParameters,resultSheets} from './core/dynamics.mjs';
+import {problems,links as dynamicLinks,renameVariable,resultSheets} from './core/dynamics.mjs';
 import {readXmile,writeXmile} from './core/xmile.mjs';
 import {parse as parseFormula} from './core/formula.mjs';
-import {freeze,frozen,stale} from './core/frozen.mjs';
+import {keepFrozen,frozen,stale} from './core/frozen.mjs';
 import {settle as settleStudy} from './core/optimise.mjs';
-import {balance,suggestion,checkComposition} from './core/balance.mjs';
+import {suggestion,checkComposition} from './core/balance.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
@@ -69,7 +68,7 @@ export async function startServer({dir,port=0,zoteroPort}){
   const secret=randomBytes(32).toString('hex');
   let team=null,teamwork=0,line=Promise.resolve(),compared=null;const logins=new Map();
   const zotero=new Zotero(zoteroPort);
-  let store=null,engine=null,name='',copying=null,address=0;
+  let store=null,engine=null,desk=null,tidying='',name='',copying=null,address=0;
   const file=n=>path.join(home,n+'.sqlite');
   const valid=n=>{
     n=typeof n==='string'?n.normalize('NFC').trim():'';
@@ -77,13 +76,19 @@ export async function startServer({dir,port=0,zoteroPort}){
     return n;
   };
   const names=()=>fs.readdirSync(home).filter(f=>f.endsWith('.sqlite')).map(f=>f.slice(0,-7)).sort((a,b)=>a.localeCompare(b));
+  // The database file must stay in place while it is copied or compacted.
+  const idle=()=>{if(tidying)throw invalid('Wait until the database has been copied or compacted');};
+  const tidy=async(kind,work)=>{idle();tidying=kind;try{return await work();}finally{tidying='';}};
+  // Questions to the calculation next to the app. The answer counts only while the same database is open.
+  const ask=async(method,args)=>{const at=db(),r=await desk.ask(method,args);if(store!==at)throw invalid('The database was closed');return r;};
+  const renew=()=>{engine.fresh(true);desk.renew();};
   function open(n){
     if(!fs.existsSync(file(n)))throw invalid('Database "'+n+'" does not exist');
     if(copying)throw invalid('Wait until copying from openLCA has finished');
     if(jobs.writing)throw invalid('Wait until the import has finished');
     if(teamwork)throw invalid('Wait until the exchange with the repository has finished');
     assistant.stopAll();
-    connections.reset();const next=new Store(file(n));store?.close();store=next;compared=null;team=new Team(store,path.join(dir,'repositories'),logins);engine=new Engine(store);name=n;saveSettings({database:n});
+    if(tidying==='compact')idle();connections.reset();const next=new Store(file(n));desk?.close();store?.close();store=next;desk=store.desk=new Desk(store);compared=null;team=new Team(store,path.join(dir,'repositories'),logins);engine=new Engine(store);name=n;saveSettings({database:n});
   }
   const jobs=new Jobs(dir),runs=new Runs(),soda=new Soda();
   // The name of a file becomes the name of its database.
@@ -96,7 +101,7 @@ export async function startServer({dir,port=0,zoteroPort}){
   const assistant=new Assistant({dir,port:()=>address,context:()=>{db();return {database:name};}});
   const log=new Log(),consoles=new Consoles();
   const connections=new Connections({software:'Cogito LCA '+software,aiAllowed:()=>store?.meta('ai')==='1',note:(from,text,ms,error)=>log.add(error?'warning':'info',from,text+(error?': '+error:''),ms),remember:connections=>saveSettings({connections}),
-    context:()=>{db();if(jobs.writing)throw invalid('Wait until the import has finished');return {store,engine,name};},changed(){engine.fresh();}});
+    context:()=>{db();if(jobs.writing)throw invalid('Wait until the import has finished');if(tidying==='compact')idle();return {store,engine,name};},changed(){engine.fresh();}});
   assistant.outside=()=>connections.run;
   const shapes=new Shapes(),maps=new Map();
   const map=id=>{const m=maps.get(id);if(!m)throw invalid('Open the map again');return m;};
@@ -113,7 +118,7 @@ export async function startServer({dir,port=0,zoteroPort}){
   const vacant=(n,except)=>{n=valid(n);if(names().some(x=>x.toLowerCase()===n.toLowerCase()&&x!==except))throw invalid('A database with this name already exists');return n;};
   const label=(n,folder)=>{const all={...settings.folders};if(folder)all[n]=folder;else delete all[n];saveSettings({folders:all});};
   // Closes the open database, so that its file can be renamed or deleted.
-  function letGo(){connections.reset();if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');if(teamwork)throw invalid('Wait until the exchange with the repository has finished');assistant.stopAll();runs.close();store?.close();store=engine=team=compared=null;name='';}
+  async function letGo(){idle();connections.reset();if(copying)throw invalid('Wait until copying from openLCA has finished');if(jobs.current)throw invalid('Wait until the current import or export has finished');if(teamwork)throw invalid('Wait until the exchange with the repository has finished');assistant.stopAll();const ended=[runs.close(),desk?.close()];store?.close();store=engine=desk=team=compared=null;name='';await Promise.all(ended);}
   // Steps with the repository wait for each other, and the database stays open until they are done.
   const teaming=run=>{db();teamwork++;const next=line.then(run,run);line=next.catch(()=>{});return next.finally(()=>{teamwork--;});};
   // Another database is read next to the open one, without changing it.
@@ -130,18 +135,26 @@ export async function startServer({dir,port=0,zoteroPort}){
     },
     async 'db.create'(a){await create(a);return state();},
     'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name};}),
-    'db.copy'(a){const from=known(a.name),to=vacant(a.to);const s=from===name?store:new Store(file(from));try{s.db.prepare('VACUUM INTO ?').run(file(to));if(s.meta('team')){const c=new Store(file(to));c.db.exec("DELETE FROM meta WHERE key='team';DROP TABLE IF EXISTS shared;DROP TABLE IF EXISTS withheld");c.close();}}catch(e){fs.rmSync(file(to),{force:true});throw e;}finally{if(s!==store)s.close();}label(to,settings.folders?.[from]);return state();},
-    'db.rename'(a){
-      const from=known(a.name),to=vacant(a.to,from),current=from===name;if(current)letGo();
+    'db.copy':a=>tidy('copy',async()=>{
+      const from=known(a.name),to=vacant(a.to),part=file(to)+'.part';fs.rmSync(part,{force:true});
+      try{await copyFile(file(from),part);const c=new Store(part);try{if(c.meta('team'))c.db.exec("DELETE FROM meta WHERE key='team';DROP TABLE IF EXISTS shared;DROP TABLE IF EXISTS withheld");}finally{c.close();}if(fs.existsSync(file(to)))vacant(to);fs.renameSync(part,file(to));}
+      catch(e){for(const x of ['','-wal','-shm'])fs.rmSync(part+x,{force:true});throw e;}
+      label(to,settings.folders?.[from]);return state();
+    }),
+    async 'db.rename'(a){
+      const from=known(a.name),to=vacant(a.to,from),current=from===name;idle();if(current)await letGo();
       try{for(const e of ['','-wal','-shm'])if(fs.existsSync(file(from)+e))fs.renameSync(file(from)+e,file(to)+e);}catch(e){if(current)open(from);throw invalid('The database file is in use: '+e.message);}
       label(to,settings.folders?.[from]);label(from,'');if(current)open(to);return state();
     },
-    'db.remove'(a){
-      const n=known(a.name);if(n===name){letGo();saveSettings({database:''});}
+    async 'db.remove'(a){
+      const n=known(a.name);idle();if(n===name){await letGo();saveSettings({database:''});}
       try{const s=new Store(file(n));try{new Team(s,path.join(dir,'repositories')).disconnect();}finally{s.close();}}catch{}
       for(const e of ['-wal','-shm',''])fs.rmSync(file(n)+e,{force:true,maxRetries:3});label(n,'');return state();
     },
-    'db.compact'(a){const n=known(a.name),before=fs.statSync(file(n)).size,s=n===name?store:new Store(file(n));try{s.db.exec('VACUUM');s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}finally{if(s!==store)s.close();}return {before,after:fs.statSync(file(n)).size};},
+    'db.compact':a=>tidy('compact',async()=>{
+      const n=known(a.name),before=fs.statSync(file(n)).size;if(teamwork||copying&&!copying.error||jobs.current)throw invalid('Wait until the current import or export has finished');
+      const d=n===name?desk:new Desk({file:file(n),revision:0});try{await d.ask('compact');}finally{if(d!==desk)await d.close();}return {before,after:fs.statSync(file(n)).size};
+    }),
     'db.folder'(a){label(known(a.name),String(a.folder||'').trim().slice(0,80));return state();},
     'db.open':a=>{open(valid(a.name));return state();},
     'db.allowAi':a=>{db().meta('ai',a.allow?'1':'0');if(!a.allow)assistant.stopAll();return state();},
@@ -179,10 +192,10 @@ export async function startServer({dir,port=0,zoteroPort}){
     folders:a=>db().db.prepare("SELECT DISTINCT category FROM objects WHERE type=? AND category<>'' ORDER BY category LIMIT 5000").all(a.type).map(r=>r.category),
     quantities:()=>db().all('FlowProperty').map(p=>({id:p['@id'],name:p.name,units:(store.get('UnitGroup',p.unitGroup?.['@id'])?.units||[]).map(u=>({id:u['@id'],name:u.name,synonyms:u.synonyms||[],reference:!!u.isRefUnit}))})),
     find:a=>find(db(),a.query),
-    'bulk.flows':a=>{const r=replaceFlows(db(),a);if(a.write)engine.fresh(true);return r;},
+    'bulk.flows':a=>{const r=replaceFlows(db(),a);if(a.write)renew();return r;},
     'bulk.supplied':a=>supplied(db(),a.id),
-    'bulk.supplier':a=>{const r=replaceSupplier(db(),a);if(a.write)engine.fresh(true);return r;},
-    'bulk.rename':a=>{const r=renameParameter(db(),a);if(a.write)engine.fresh(true);return r;},
+    'bulk.supplier':a=>{const r=replaceSupplier(db(),a);if(a.write)renew();return r;},
+    'bulk.rename':a=>{const r=renameParameter(db(),a);if(a.write)renew();return r;},
     'bulk.unused':a=>removeUnused(db(),a.ids||[]),
     'parameters.all':()=>{const list=[];for(const p of parameters(db())){list.push(p);if(list.length>=50000)break;}return list;},
     'table'(a){
@@ -195,7 +208,7 @@ export async function startServer({dir,port=0,zoteroPort}){
     'mapping.propose':a=>proposeMapping(db(),a),
     'migrate.source':a=>{db();return beside(a.name,sourceFolders);},
     'migrate.plan':a=>{db();return beside(a.name,s=>planMigration(s,store,a));},
-    'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);engine.fresh(true);return r;});},
+    'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);renew();return r;});},
     'migrate.compare':a=>{db();engine.fresh();return beside(a.name,s=>compareVersions(s,store,engine,a));},
     // Two databases next to each other. The list is made once and kept until one of them changes.
     'compare.start':a=>{db();return beside(a.name,s=>{const r=compareStores(store,s),counts={};for(const x of r.rows)(counts[x.type]??={here:0,there:0,different:0})[x.state]++;compared={name:a.name,rows:r.rows,mark:store.revision+'|'+s.revision};return {equal:r.equal,counts};});},
@@ -226,10 +239,10 @@ export async function startServer({dir,port=0,zoteroPort}){
     'team.fields':a=>teaming(()=>team.fields(a)),
     'team.restore':a=>teaming(async()=>{const r=await team.restore(a);return {...r,missing:r.missing.slice(0,200)};}),
     // A shared database starts as an empty one that is connected.
-    async 'team.open'(a){const n=vacant(a.database);if(!String(a.name||'').trim())throw invalid('Give the name that others will see');await create({name:n,content:'nothing'});try{await teaming(()=>team.connect(a));}catch(e){api['db.remove']({name:n});throw e;}return state();},
+    async 'team.open'(a){const n=vacant(a.database);if(!String(a.name||'').trim())throw invalid('Give the name that others will see');await create({name:n,content:'nothing'});try{await teaming(()=>team.connect(a));}catch(e){await api['db.remove']({name:n});throw e;}return state();},
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
-    'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
+    async 'epd.create'(a){const {epd,results}=await ask('epd',a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
     'optimise.view'(a){
       const o=db().need(a.type,a.id),root=engine.target(a).process,kept=store.meta('optimum:'+a.id);
       return {study:o.optimisation,lastChange:o.lastChange||'',result:kept?JSON.parse(kept):null,currencies:store.all('Currency').map(c=>({id:c['@id'],code:c.code||c.name})),process:{id:root['@id'],name:root.name},
@@ -249,11 +262,11 @@ export async function startServer({dir,port=0,zoteroPort}){
     },
     'optimise.keep'(a){const o=db().need(a.type,a.id),r=runs.need(a.run);if(r.kind!=='optimise'||!r.result)throw invalid('This simulation is no longer in memory. Run it again.');store.meta('optimum:'+o['@id'],JSON.stringify(r.result));return {};},
     // A solution becomes a scenario of its own, calculated again now. In a product system it can also become a parameter set. The baseline stays.
-    'optimise.adopt'(a){
+    async 'optimise.adopt'(a){
       const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
       const kept=JSON.parse(db().meta('optimum:'+a.id)||'null');if(!kept||kept.id!==a.result)throw invalid('This result was replaced by a newer one');
       const point=kept.points[a.point];if(!point)throw invalid('This solution does not exist');
-      const x=a.x&&(point.others||[])[a.x-1]||point.x,setup={...kept.setup,parameters:{...kept.setup.parameters,...x}},r=engine.calculate(setup);engine.results.delete(r.id);
+      const x=a.x&&(point.others||[])[a.x-1]||point.x,setup={...kept.setup,parameters:{...kept.setup.parameters,...x}},r=await ask('total',setup);
       const change=point.impacts.map(i=>{const v=r.impacts.find(c=>c.id===i.id)?.amount;return {name:r.impacts.find(c=>c.id===i.id)?.name||i.id,before:i.amount,now:v??null};}).filter(c=>!(Math.abs(c.now-c.before)<=1e-6*Math.max(Math.abs(c.now),Math.abs(c.before))));
       if(change.length&&!a.anyway)return {changed:change.slice(0,20)};
       let batch=null;
@@ -263,9 +276,9 @@ export async function startServer({dir,port=0,zoteroPort}){
         sets.push({name:n,description:'Solution of an optimisation, '+kept.at.slice(0,10),isBaseline:false,parameters:[...structuredClone(from.parameters||[]).filter(q=>!Object.keys(setup.parameters).some(k=>same(q,k))),...Object.entries(setup.parameters).map(([k,value])=>{const i=k.indexOf('::'),p=i<0?null:store.get('Process',k.slice(0,i));return {name:i<0?k:k.slice(i+2),value,...(p&&{context:{'@type':'Process','@id':p['@id'],name:p.name}})};})]});
         s.version=nextVersion(s.version);check(store,s);batch=store.commit('Parameter set '+n,'person',[{type:'ProductSystem',id:s['@id'],object:s}]);
       }
-      return {...this['scenario.save']({setup,name:n}),batch};
+      return {...await api['scenario.save']({setup,name:n}),batch};
     },
-    'balance.run':a=>{db();return balance(engine,a);},
+    'balance.run':a=>ask('balance',a),
     // Compositions are written on the flows, so every balance uses the same ones.
     'balance.flows'(a){
       const writes=(a.items||[]).map(x=>{const f=db().need('Flow',x.id);if(x.suggested)f.composition=suggestion(f)||f.composition;else if(x.composition)f.composition=x.composition;else delete f.composition;checkComposition(f);f.version=nextVersion(f.version);return {type:'Flow',id:x.id,object:f};});
@@ -316,8 +329,8 @@ export async function startServer({dir,port=0,zoteroPort}){
     'model.nodes':a=>{db();return nodes(engine,a.ids);},
     'model.inputs':a=>{db();return inputs(engine,a.ids);},
     'model.suppliers':a=>{db();engine.fresh();return suppliers(engine,a.flow,a.system);},
-    'model.complete':a=>{db();return complete(engine,a.object,a.options);},
-    'model.inspect':a=>{db();return inspect(engine,a.id);},
+    'model.complete':a=>ask('complete',a),
+    'model.inspect':a=>ask('inspect',a.id),
     'dynamics.read':a=>readXmile(a.text,String(a.name||'')),
     'dynamics.write':a=>({text:writeXmile(a.object)}),
     // openLCA keeps the ID in the file. A second copy gets an ID and a name of its own.
@@ -328,10 +341,10 @@ export async function startServer({dir,port=0,zoteroPort}){
     },
     'dynamics.check':a=>({problems:problems(db(),a.object),links:dynamicLinks(a.object)}),
     'dynamics.rename':a=>({object:renameVariable(a.object,a.from,a.to)}),
-    'dynamics.parameters':a=>{db();return openParameters(store,engine,a.system,a.method);},
+    'dynamics.parameters':a=>ask('open',a),
     async 'dynamics.excel'(a){const r=runs.need(a.id).result;if(!r)throw invalid('This simulation is no longer in memory. Run it again.');return {data:(await workbook(resultSheets(r))).toString('base64')};},
     'project.system':a=>{db();return systemFacts(engine,a.id);},
-    'project.run':a=>{db();return run(store,engine,a.object);},
+    'project.run':a=>ask('project',a.object),
     'project.record':a=>record(a.result,'Cogito LCA '+software),
     'project.compare':a=>compare(a.recorded,a.result),
     async 'project.excel'(a){return {data:(await workbook(sheets(a.result))).toString('base64')};},
@@ -407,7 +420,7 @@ export async function startServer({dir,port=0,zoteroPort}){
       const job=jobs.need(a.id);if(!job.names.length)throw invalid('Choose a file');if(job.state!=='receiving')throw invalid('This import has already started');
       if(a.into){
         const target=db(),e=engine;if(copying)throw invalid('Wait until copying from openLCA has finished');
-        jobs.run(job,{database:target.file,mode:a.mode==='replace'?'replace':'keep'},()=>{if(store===target)e.fresh(true);});
+        jobs.run(job,{database:target.file,mode:a.mode==='replace'?'replace':'keep'},()=>{if(store===target)renew();});
       }else{
         const temporary=path.join(job.folder,'new.sqlite');job.fresh=true;
         jobs.run(job,{database:temporary,fresh:true},result=>{const n=freeName(job.names.length>1?(labels[job.found]||'Imported')+' data':job.names[0]);fs.renameSync(temporary,file(n));open(n);return {result:{...result.result,database:n}};});
@@ -419,35 +432,32 @@ export async function startServer({dir,port=0,zoteroPort}){
     'file.export':a=>{db();return jobs.export(store.file,name,a.format);},
     history:()=>db().history(),
     undo:a=>({label:db().undo(a.batch)}),
-    calculate:a=>{db();return engine.calculate(a);},
-    contributions:a=>{db();return engine.contributions(a);},
-    tree:a=>{db();return engine.tree(a);},
-    graph:a=>{db();return engine.graph(a);},
-    processes:a=>{db();return processes(engine,a);},
-    grouped:a=>{db();return grouped(engine,a);},
-    groups:a=>{db();return engine.groups(a);},
-    sankey:a=>{db();return sankey(engine,a);},
-    quality:a=>{db();return quality(engine,a);},
-    social:a=>{db();return social(engine,a);},
-    async 'result.export'(a){
-      db();const s=engine.state(a.result);if(!['xlsx','matrices'].includes(a.format))throw invalid('Unknown format');
-      return {name:s.name+(a.format==='xlsx'?'.xlsx':' matrices.zip'),data:(await (a.format==='xlsx'?resultWorkbook:matrices)(engine,{result:a.result})).toString('base64')};
-    },
-    'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
+    calculate:a=>ask('calculate',a),
+    contributions:a=>ask('contributions',a),
+    tree:a=>ask('tree',a),
+    graph:a=>ask('graph',a),
+    processes:a=>ask('processes',a),
+    grouped:a=>ask('grouped',a),
+    groups:a=>ask('groups',a),
+    sankey:a=>ask('sankey',a),
+    quality:a=>ask('quality',a),
+    social:a=>ask('social',a),
+    'result.export'(a){if(!['xlsx','matrices'].includes(a.format))throw invalid('Unknown format');return ask('export',a);},
+    async 'result.save'(a){const o=await ask('dataSet',a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
     'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
-    parameters:a=>{db();return engine.parameters(a.target);},
+    parameters:a=>ask('parameters',a.target),
     'calculate.options'(a){
       const s=db(),method=a.method&&s.get('ImpactMethod',a.method);
       return {sets:a.target?.type==='ProductSystem'?engine.sets(a.target.id).filter(x=>x.name):[],nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};
     },
-    sensitivity:a=>{db();return engine.sensitivity(a);},
+    sensitivity:a=>ask('sensitivity',a),
     uncertainty:a=>{db();return engine.uncertainty(a);},
     'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
-    'scenario.save'(a){return {id:freeze(db(),engine,a.setup,a.name)};},
+    async 'scenario.save'(a){return {id:keepFrozen(db(),await ask('freeze',a))};},
     'scenario.stale'(a){if(!Array.isArray(a.pairs)||!a.pairs.length||a.pairs.length>50)throw invalid('Choose an older and a newer result');return stale(a.text,a.pairs.map(p=>({from:frozen(db(),p.from),to:frozen(db(),p.to)})));},
     'scenario.remove':a=>{db().db.prepare('DELETE FROM scenarios WHERE id=?').run(a.id);return {};},
     'olca.list':a=>remoteList(a.port),
@@ -549,7 +559,7 @@ export async function startServer({dir,port=0,zoteroPort}){
         if(url.pathname==='/file'){await jobs.receive(url.searchParams.get('id'),decodeURIComponent(req.headers['x-name']||''),req);return send(200,{});}
         if(url.pathname==='/sheet')return send(200,await readSheet(await body(req,5e7),decodeURIComponent(req.headers['x-name']||'')));
         if(url.pathname==='/attach'){
-          if(jobs.writing)throw invalid('Wait until the import has finished');
+          if(jobs.writing)throw invalid('Wait until the import has finished');if(tidying==='compact')idle();
           const id=url.searchParams.get('id');db().need('Source',id);const data=await body(req,1e8);
           db().attach(id,{name:path.basename(decodeURIComponent(req.headers['x-name']||'file').replace(/\\/g,'/')).slice(-200),data});return send(200,{});
         }
@@ -562,7 +572,7 @@ export async function startServer({dir,port=0,zoteroPort}){
         }
         const method=url.pathname.slice(5);
         if(!url.pathname.startsWith('/api/')||!Object.hasOwn(api,method))return send(404,{error:'Not found'});
-        if(jobs.writing&&changes.includes(method))throw invalid('Wait until the import has finished');
+        if(jobs.writing&&changes.includes(method))throw invalid('Wait until the import has finished');if(tidying==='compact'&&(changes.includes(method)||['file.open','file.start'].includes(method)||method.startsWith('team.')))idle();
         return send(200,await api[method](JSON.parse((await body(req,5e7)).toString()||'{}'))??{});
       }
       if(req.method!=='GET')return send(405,{error:'Method not allowed'});
@@ -598,5 +608,5 @@ export async function startServer({dir,port=0,zoteroPort}){
   address=server.address().port;
   try{if(settings.database&&fs.existsSync(file(settings.database)))open(settings.database);}catch(e){console.error('Database:',e.message);log.add('error','program','Database: '+e.message);}
   if(settings.connections?.open)await connections.start(settings.connections).catch(e=>log.add('warning','program',e.message));
-  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();runs.close();connections.stop(false);scripts.close();consoles.stop();shapes.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;}};
+  return {url:'http://127.0.0.1:'+address+'/?key='+secret,port:address,secret,close(){jobs.clear();const ended=[runs.close(),desk?.close()];connections.stop(false);scripts.close();consoles.stop();shapes.stop();assistant.stopAll();server.closeAllConnections();server.close();store?.close();store=null;return Promise.all(ended);}};
 }

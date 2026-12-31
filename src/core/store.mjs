@@ -24,9 +24,9 @@ export function supplies(process,typeOf){
 
 export class Store{
   constructor(file){
-    this.file=file;this.touched=new Set();
+    this.file=file;this.touched=new Set();this.desk=null;
     this.db=new DatabaseSync(file);
-    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;PRAGMA busy_timeout=5000;PRAGMA mmap_size=8000000000;
       CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
       CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
@@ -112,7 +112,7 @@ export class Store{
   write(o,text){
     const type=o?.['@type'],id=o?.['@id'];
     if(!folders[type]&&!beside[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
-    this.touched.add(type+'|'+id);
+    this.touch(type+'|'+id);
     this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),text||JSON.stringify(o));
     if(type==='Flow')this.bulk?.set(id,o.flowType||null);
     if(type==='Process'){
@@ -120,7 +120,8 @@ export class Store{
       for(const flow of supplies(o,f=>this.flowType(f)))this.q.provide.run(flow,id);
     }
   }
-  erase(type,id){this.touched.add(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  touch(key){this.touched.add(key);this.desk?.touched.add(key);}
+  erase(type,id){this.touch(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
   transaction(fn){
     this.db.exec('BEGIN IMMEDIATE');
     try{const value=fn();this.db.exec('COMMIT');return value;}
@@ -184,6 +185,6 @@ export class Store{
   }
   unused(type,id,within=[]){
     const users=this.usedBy(type,id,200).filter(u=>!within.some(c=>c.type===u.type&&c.id===u.id));
-    if(users.length)throw invalid('Still used by '+users.slice(0,3).map(u=>u.name).join(', ')+(users.length>3?' and '+(users.length-3)+' more':''));
+    if(users.length)throw invalid('Still used by '+users.slice(0,3).map(u=>u.name).join(', ')+(users.length>3?' and '+(users.length<200?'':'at least ')+(users.length-3)+' more':''));
   }
 }
