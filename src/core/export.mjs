@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {workbook} from '../files/workbook.mjs';
 import {processes,grouped,normalised,social} from './analysis.mjs';
+import {covers} from './projects.mjs';
 
 const issues=i=>(i.issues||[]).map(x=>[x.code,x.flow?.name,x.places.join('/'),x.processes.map(p=>p.name).join('/')].filter(Boolean).join(' | ')).join('; ');
 // The whole result: settings, totals, inventory, and direct and upstream values of the processes.
@@ -10,7 +11,7 @@ export async function resultWorkbook(engine,{result}){
   const s=engine.state(result),r=s.summary,top=q=>processes(engine,{result,category:q,limit:s.x.length>5000?1000:5000});
   const sheets=[{name:'Calculation',rows:[['Setting','Value'],['Target',r.target.name],['Product',r.product],['Amount',r.amount],['Unit',r.unit],['Impact method',r.method?.name||'none'],['Method version',r.method?.version||''],['Allocation',r.allocation],['Regionalised',r.regionalized?'yes':'no'],['Parameter set',r.target.set||'baseline'],...Object.entries(r.parameters).map(([k,v])=>['Parameter '+k,v]),['Processes',r.check.processes],['Links',r.check.links],['Status',r.status],['Calculated',r.at],[],['Warning','Code','Times'],...r.warnings.map(w=>[w.text,w.code,w.count])],widths:[60,60,12]}];
   if(r.impacts.length)sheets.push({name:'Impacts',rows:[['Impact category','Amount','Unit','Status','Missing in this total','ID'],...r.impacts.map(i=>[i.name,i.amount,i.unit,i.status,issues(i),i.id])]});
-  if(r.nw)sheets.push({name:'Weighted',rows:[['Impact category','Normalised','Weighted','Unit'],...r.nw.rows.map(x=>[x.name,x.normalised,x.weighted,r.nw.unit]),...(r.nw.score===null?[]:[['Single score',null,r.nw.score,r.nw.unit]])]});
+  if(r.nw)sheets.push({name:'Weighted',rows:[['Impact category','Normalised','Weighted','Unit','In the score'],...r.nw.rows.map(x=>[x.name,x.normalised,x.weighted,r.nw.unit,covers[x.cover]]),...(r.nw.score===null?[]:[['Single score',null,r.nw.score,r.nw.unit,r.nw.complete?'complete':'incomplete']])]});
   sheets.push({name:'Inventory',rows:[['Flow','Category','Direction','Amount','Unit','Type','Has factor','ID'],...r.inventory.map(f=>[f.name,f.category,f.input?'input':'output',f.amount,f.unit,f.type,f.characterized?'yes':'no',f.id])]});
   for(const i of [...r.impacts.filter(i=>i.amount!==null).slice(0,40),...(r.costs?[{id:'cost:net',name:'Costs'}]:[])]){
     const t=top(i.id);sheets.push({name:i.name,rows:[['Process','Place','Total requirement','Unit','Direct','With supply chain','Unit of the result'],...t.rows.map(x=>[x.name,x.location,x.need,x.productUnit,x.direct,x.upstream,t.unit]),...(t.count>t.rows.length?[['The '+(t.count-t.rows.length)+' smaller processes are left out']]:[])]});

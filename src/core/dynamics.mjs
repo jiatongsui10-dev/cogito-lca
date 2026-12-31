@@ -142,7 +142,7 @@ export function simulate(store,engine,o,{progress=()=>true,random}={}){
     if(link){
       const at=time.length-1,all=link(sim);
       all.forEach((r,k)=>{
-        for(const i of r.impacts){if(!categories.has(i.id))categories.set(i.id,{id:i.id,name:i.name,unit:i.unit,values:[],systems:all.map(x=>({name:x.name,values:[]})),status:'valid'});const c=categories.get(i.id);c.systems[k].values[at]=i.amount;if(i.status!=='valid'&&c.status!=='failed')c.status=i.amount===null?'failed':'partial';}
+        for(const i of r.impacts){if(!categories.has(i.id))categories.set(i.id,{id:i.id,name:i.name,unit:i.unit,values:[],systems:all.map(x=>({name:x.name,values:[]})),status:'valid',incomplete:[]});const c=categories.get(i.id);c.systems[k].values[at]=i.amount;if(i.status!=='valid'){if(c.status!=='failed')c.status=i.amount===null?'failed':'partial';if(c.incomplete.at(-1)!==at)c.incomplete.push(at);}}
         if(lca.withCosts){costs.systems[k][at]=r.costs?.net??0;if(r.costs){priced=true;costs.currency=r.costs.currency;}}
       });
       for(const c of categories.values())c.values[at]=c.systems.some(s=>s.values[at]===null)?null:c.systems.reduce((a,s)=>a+s.values[at],0);
@@ -203,6 +203,7 @@ export function resultSheets(r){
   const time='Time'+(r.timeUnit?' ('+r.timeUnit+')':''),unit=u=>u?' ('+u+')':'',sheet=(name,columns)=>({name,rows:[[time,...columns.map(c=>c.name)],...r.time.map((t,i)=>[t,...columns.map(c=>c.values[i])])]});
   const shown=r.variables.filter(v=>!v.table),wide=r.impacts.length&&r.impacts[0].systems.length>1;
   return [{name:'Model',rows:[['Model',r.name],['Calculated',r.at],['Time step',r.step],['Steps',r.time.length],['Product systems',r.systems.join(', ')],...r.warnings.map(w=>['Warning',w])]},
+    ...(r.impacts.some(i=>i.incomplete.length)?[{name:'Incomplete steps',rows:[[time,'Impact category','Value'],...r.impacts.flatMap(i=>i.incomplete.map(k=>[r.time[k],i.name,i.values[k]]))]}]:[]),
     ...(r.impacts.length?[sheet('Impacts',r.impacts.map(i=>({name:i.name+unit(i.unit),values:i.values})))]:[]),...(wide?[sheet('Impacts by system',r.impacts.flatMap(i=>i.systems.map(s=>({name:i.name+', '+s.name+unit(i.unit),values:s.values}))))]:[]),
     ...(r.costs?[sheet('Costs',[{name:'Net costs'+unit(r.costs.currency),values:r.costs.values},...(r.costs.systems.length>1?r.costs.systems.map(s=>({name:s.name+unit(r.costs.currency),values:s.values})):[])])]:[]),
     sheet('Variables',shown.flatMap(v=>v.series?v.series.map(s=>({name:v.name+' ['+s.name+']'+unit(v.unit),values:s.values})):[{name:v.name+unit(v.unit),values:v.values}]))];

@@ -74,9 +74,8 @@ export function grouped(engine,{result,category,by='location'}){
 // Normalised and weighted results with one set of the method. A category without a factor counts as 0, as in openLCA.
 export function normalised(method,impacts,id){
   const set=method?.nwSets?.find(x=>x['@id']===id);if(!set)throw invalid('This normalisation and weighting set is not in the method');
-  const w=weigh(set,impacts),by=new Map((set.factors||[]).map(f=>[f.impactCategory?.['@id'],f]));
-  const rows=w.rows.map((r,k)=>{const f=by.get(r.id);return {...r,name:impacts[k].name,status:impacts[k].status,factor:!!f&&(!w.normalisation||!!f.normalisationFactor)&&(!w.weighting||Number.isFinite(f.weightingFactor))};});
-  return {...w,id,name:set.name,rows,complete:rows.every(r=>r.factor&&r.status==='valid')};
+  const w=weigh(set,impacts);
+  return {...w,id,name:set.name,rows:w.rows.map((r,k)=>({...r,name:impacts[k].name,status:impacts[k].status,factor:r.cover!=='no-factor'}))};
 }
 
 // Data quality of flows and impacts, as openLCA adds it up: an average of the scores, weighted by each contribution.

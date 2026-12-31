@@ -164,6 +164,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
       for(const e of ['-wal','-shm',''])fs.rmSync(file(n)+e,{force:true,maxRetries:3});backups.remove(n);label(n,'');if(broken?.name===n)broken=null;return state();
     },
     'db.compact':a=>tidy('compact',async()=>{
+      if(a.name===name&&runs.busy)throw invalid('Wait until the current simulation has finished, or stop it');
       const n=known(a.name),before=fs.statSync(file(n)).size;if(teamwork||copying&&!copying.error||jobs.current)throw invalid('Wait until the current import or export has finished');
       const d=n===name?desk:new Desk({file:file(n),revision:0});try{await d.ask('compact');}finally{if(d!==desk)await d.close();}return {before,after:fs.statSync(file(n)).size};
     }),
@@ -472,14 +473,17 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
-    'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
+    'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');
+      // A run that failed has no values. One that used stored values has them and says why.
+      const marks=new Map(r.marks.map(([n,status,at])=>[n,[status,at.map(k=>{const p=r.problems[k];return [p.category,p.flow,p.text||p.code,p.where.map(x=>x.name).join('/')].filter(Boolean).join(' | ');}).join('; ')]]));
+      return {rows:[['Run','Status',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')'),'Problems'],...r.rows[0].values.map((_,i)=>{const [status,why]=marks.get(i+1)||['valid',''];return [i+1,status,...r.rows.map(x=>x.values[i]??''),why];})]};},
     parameters:a=>ask('parameters',a.target),
     'calculate.options'(a){
       const s=db(),method=a.method&&s.get('ImpactMethod',a.method);
       return {sets:a.target?.type==='ProductSystem'?engine.sets(a.target.id).filter(x=>x.name):[],nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};
     },
     sensitivity:a=>ask('sensitivity',a),
-    uncertainty:a=>{db();return engine.uncertainty(a);},
+    uncertainty:a=>db().steady(()=>engine.uncertainty(a)),
     'scenario.list':()=>db().db.prepare('SELECT id,at,name,json FROM scenarios ORDER BY at').all().map(r=>({id:r.id,at:r.at,name:r.name,...JSON.parse(r.json)})),
     async 'scenario.save'(a){return {id:keepFrozen(db(),await ask('freeze',a))};},
     'scenario.stale'(a){if(!Array.isArray(a.pairs)||!a.pairs.length||a.pairs.length>50)throw invalid('Choose an older and a newer result');return stale(a.text,a.pairs.map(p=>({from:frozen(db(),p.from),to:frozen(db(),p.to)})));},

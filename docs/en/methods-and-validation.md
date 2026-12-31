@@ -9,8 +9,10 @@ What the program calculates, how it was checked, and what has not been checked.
 3. **Inventory and impacts.** The flows of all processes are added up and multiplied by the factors of the impact method.
 4. **Second way.** Each total is calculated again by carrying the intensities up the supply chain. If the two differ by more than 1 in a million, the program shows an error instead of the result.
 5. **Allocation.** None, physical, economic or causal, or the default of each process, as in openLCA. A missing causal factor counts as 1.
-6. **Uncertainty.** Monte Carlo simulation with normal, log-normal, triangular and uniform distributions, of amounts, parameters and impact factors.
-7. **Status.** Every total is `valid`, `partial`, `unavailable` or `failed`. The reasons are listed with it. Inputs without a supplier and flows without a factor give a warning.
+6. **Uncertainty.** Monte Carlo simulation with normal, log-normal, triangular and uniform distributions, of amounts, parameters and impact factors. If a formula fails in a run, the run goes on with the stored value, as in openLCA. It is counted as incomplete and marked, because leaving it out would favour the values that work. Failed runs are counted and have no values.
+7. **Status.** Every total is `valid`, `partial`, `unavailable` or `failed`. The reasons are listed with it. Inputs without a supplier and flows without a factor give a warning. Simulations, parameter ranges and system dynamics models carry the same status for each run or step.
+8. **One version of the data.** A long calculation uses the database as it was when the calculation started. Changes saved in the meantime count from the next calculation on.
+9. **Single score.** A category without a factor in the chosen set is missing from the score, and the score is marked as incomplete. A weight of 0 is a choice and is shown as such.
 
 The rules follow openLCA's calculation library `olca-core` 2.7.1, so that existing models keep their results.
 
@@ -37,7 +39,25 @@ The program is also tested with damaged and locked databases, with recovery from
 
 In a load test of one hour on Linux (version 0.17.2), 2,776 steps ran in random order: edits, calculations, simulations, imports, exports, backups, idle time, sleep and sudden ends. The program did not crash, no confirmed change was lost, and its memory stayed below 120 MB. A run of 40 minutes on a busy disk gave the same result. The same hour on a Windows laptop also lost no confirmed change, but there the calculation service crashed once during a simulation and failed to start once. The cause was not found; that laptop also crashes other programs. Since version 0.17.3 the program starts the service again by itself.
 
-The comparison with ecoinvent was made with versions 0.8.1, 0.9.0 and 0.16.0. In normal use no result depends on a connection to openLCA.
+In normal use no result depends on a connection to openLCA.
+
+### Which version was checked
+
+| Check | Version |
+|---|---|
+| Random product systems, Monte Carlo simulation, research cases, 100 comparison models, the program's own tests | 0.17.4 |
+| Load test of one hour | 0.17.2 on Linux, 0.17.1 on Windows |
+| ecoinvent 3.12 | 0.8.1, 0.9.0, 0.16.0 and 0.17.1. Not repeated since |
+| Generated database of 26,000 processes, file formats, maps, system dynamics, team repositories | the version that brought them, 0.17.0 or earlier |
+
+### Corrected in 0.17.4
+
+These faults of 0.17.3 and earlier can concern results you already have:
+
+- A parameter range, simulation, optimisation or system dynamics run could mix two states of the database if something was saved while it ran. Repeat such runs.
+- Runs and steps in which a formula failed used the stored value without saying so. Repeat simulations and ranges of models whose formulas can fail, such as a square root or a division.
+- The check against a recorded project result did not notice other weights, new categories, or another status, unit or currency. Record the result again, so that the weights are recorded too.
+- The single score in projects did not say that a category had no factor.
 
 ## Known differences
 

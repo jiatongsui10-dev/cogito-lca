@@ -36,7 +36,7 @@ export class Store{
     const made=this.db.prepare('PRAGMA user_version').get().user_version;
     if(made>format)throw invalid('This database was made by a newer version of Cogito LCA. Update the program to open it');
     // A change counts as saved only when it is on the disk, so a power cut takes back nothing that was confirmed.
-    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;PRAGMA journal_size_limit=67108864;
       CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
       CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
@@ -133,6 +133,11 @@ export class Store{
   }
   touch(key){this.touched.add(key);this.desk?.touched.add(key);}
   erase(type,id){this.touch(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  // Everything fn reads stays as it was at the start, also while the app or an import saves next to it.
+  steady(fn){
+    this.db.exec('BEGIN');
+    try{this.revision;return fn();}finally{this.db.exec('COMMIT');}
+  }
   transaction(fn){
     this.db.exec('BEGIN IMMEDIATE');
     try{const value=fn();this.db.exec('COMMIT');return value;}

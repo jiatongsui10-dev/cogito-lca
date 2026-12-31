@@ -50,12 +50,13 @@ export async function byGroup(args,{bars,name,groups,setup}){
   box.append(E('div','row filters',field(L('Group by','分组依据'),select(kinds,setup.group,e=>{setup.group=e.target.value;load();}))),list);await load();return box;
 }
 
+export const coverNames={counted:['Counted','已计入'],'zero-weight':['Weight 0','权重为 0'],'no-factor':['No factor','无因子'],'no-result':['No result','无结果'],incomplete:['Incomplete','不完整']};
 export function weighted(nw,impacts){
   if(!nw)return E('p','empty',L('Choose a set for normalisation and weighting above, then calculate again.','请在上方选择归一化与加权方案后重新计算。'));
   const unit=nw.unit,name=r=>impacts.find(i=>i.id===r.id)?.name||r.name;
   return E('div',{},nw.score!==null&&E('div','detail-head',E('h2',{},L('Single score','单一得分')),E('span','headline',number(nw.score),E('small',{},unit))),
-    !nw.complete&&E('p','finding warning',L('Some categories have no factor in this set or no complete result. They are marked below, and the score leaves them out or is incomplete.','部分类别在该方案中没有因子，或结果不完整，已在下方标出，评分因此不完整。')),
-    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','归一化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',number(r.normalised)),nw.weighting&&E('td','num',number(r.weighted)),nw.weighting&&E('td','num share',part(r.weighted||0,nw.score)),E('td',{},!r.factor?E('span','state partial',L('No factor','无因子')):r.status!=='valid'?E('span','state partial',L('Incomplete','不完整')):'')))));
+    !nw.complete&&E('p','finding warning',L('Some categories have no factor in this set or no complete result. They are marked below. The score leaves them out or is incomplete, and what is left out is not an impact of 0.','部分类别在该方案中没有因子，或结果不完整，已在下方标出，评分因此不完整。未计入不代表影响为 0。')),
+    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','归一化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',r.cover==='no-factor'&&!r.normalised?'—':number(r.normalised)),nw.weighting&&E('td','num',r.cover==='no-factor'?'—':number(r.weighted)),nw.weighting&&E('td','num share',r.cover==='no-factor'?'':part(r.weighted||0,nw.score)),E('td',{},r.cover==='counted'?'':E('span','state '+(r.cover==='zero-weight'?'plain':'partial'),two(coverNames[r.cover])))))));
 }
 
 const risks={NO_OPPORTUNITY:['No opportunity','无机遇'],HIGH_OPPORTUNITY:['High opportunity','高机遇'],MEDIUM_OPPORTUNITY:['Medium opportunity','中等机遇'],LOW_OPPORTUNITY:['Low opportunity','低机遇'],NO_RISK:['No risk','无风险'],VERY_LOW_RISK:['Very low risk','极低风险'],LOW_RISK:['Low risk','低风险'],MEDIUM_RISK:['Medium risk','中等风险'],HIGH_RISK:['High risk','高风险'],VERY_HIGH_RISK:['Very high risk','极高风险'],NOT_APPLICABLE:['Not applicable','不适用'],NO_DATA:['No data','无数据']};
@@ -104,8 +105,8 @@ export async function follow(id,show,stopped=()=>false){
   }
 }
 export function lineChart(r,category){
-  const s=r.series.find(x=>x.id===category)||r.series[0],p=r.parameters[0],pts=r.rows.map(x=>[x.parameters[p.key],x.values[s.id]]).filter(x=>Number.isFinite(x[1]));if(!pts.length)return E('p','empty',L('No step has a result','没有任何一步得出结果'));
+  const s=r.series.find(x=>x.id===category)||r.series[0],p=r.parameters[0],pts=r.rows.map(x=>[x.parameters[p.key],x.values[s.id],x.status?.[s.id]]).filter(x=>Number.isFinite(x[1]));if(!pts.length)return E('p','empty',L('No step has a result','没有任何一步得出结果'));
   const W=640,H=240,xs=pts.map(x=>x[0]),ys=pts.map(x=>x[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),X=v=>80+(x1>x0?(v-x0)/(x1-x0):.5)*(W-100),Y=v=>H-36-(y1>y0?(v-y0)/(y1-y0):.5)*(H-60);
   return S('svg',{viewBox:'0 0 '+W+' '+H,class:'line-chart',role:'img','aria-label':s.name},S('line',{x1:80,x2:W-20,y1:H-36,y2:H-36,class:'axis'}),S('line',{x1:80,x2:80,y1:20,y2:H-36,class:'axis'}),S('path',{d:'M'+pts.map(([a,b])=>X(a)+' '+Y(b)).join('L'),class:'curve'}),
-    ...pts.length<=60?pts.map(([a,b])=>S('circle',{cx:X(a),cy:Y(b),r:3},S('title',{},number(a)+' → '+number(b)+' '+s.unit))):[],S('text',{x:74,y:Y(y1)+4,'text-anchor':'end'},number(y1,4)),y1>y0?S('text',{x:74,y:Y(y0)+4,'text-anchor':'end'},number(y0,4)):'',S('text',{x:80,y:H-20},number(x0,4)),S('text',{x:W-20,y:H-20,'text-anchor':'end'},number(x1,4)),S('text',{x:(W+60)/2,y:H-6,'text-anchor':'middle'},p.name),S('text',{x:80,y:12},s.unit));
+    ...pts.filter(([,,c],i)=>pts.length<=60||c==='partial').map(([a,b,c])=>S('circle',{cx:X(a),cy:Y(b),r:c==='partial'?4:3,...(c==='partial'&&{class:'partial'})},S('title',{},number(a)+' → '+number(b)+' '+s.unit+(c==='partial'?' · '+L('incomplete','不完整'):'')))),S('text',{x:74,y:Y(y1)+4,'text-anchor':'end'},number(y1,4)),y1>y0?S('text',{x:74,y:Y(y0)+4,'text-anchor':'end'},number(y0,4)):'',S('text',{x:80,y:H-20},number(x0,4)),S('text',{x:W-20,y:H-20,'text-anchor':'end'},number(x1,4)),S('text',{x:(W+60)/2,y:H-6,'text-anchor':'middle'},p.name),S('text',{x:80,y:12},s.unit));
 }

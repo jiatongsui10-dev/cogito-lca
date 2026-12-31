@@ -9,8 +9,12 @@ const allocationKey={PHYSICAL:'PHYSICAL_ALLOCATION',ECONOMIC:'ECONOMIC_ALLOCATIO
 
 // Something the model asks for is missing or replaced, so every result with one of these is incomplete.
 // An input for which no supplier was ever chosen is a cut-off. A warning reports it, but the result counts as complete.
-const holes=new Set(['missing-flow','provider-gone','formula','zero-output','method-mismatch']);
+export const holes=new Set(['missing-flow','provider-gone','formula','zero-output','method-mismatch']);
 export const statuses=['valid','partial','unavailable','failed'];
+const worse=(a,b)=>statuses[Math.max(statuses.indexOf(a),statuses.indexOf(b))];
+// What makes one result incomplete, in one flat list: for all categories, or for the one that is named.
+const problemsOf=r=>[...r.warnings.filter(w=>holes.has(w.code)),...r.impacts.flatMap(i=>i.issues.map(x=>({...x,category:i.name,where:x.processes})))].map(({code,text,flow,category,where})=>({code,...(text&&{text}),...(flow&&{flow:flow.name}),...(category&&{category}),where}));
+const costStatus=r=>r.warnings.some(w=>holes.has(w.code))?'partial':'valid';
 class Warnings{
   constructor(){this.map=new Map();}
   add(code,text,where){
@@ -355,7 +359,7 @@ export class Engine{
     if(!listed.length)throw invalid('Method "'+method.name+'" has no impact categories');
     return {method,categories:categories.map(c=>{
       const by=new Map(),out={id:c['@id'],name:c.name,unit:c.refUnit||'',direction:c.direction,by,regional:b.regional,placed:new Set(),broken:new Map(),drawn:new Map(),uncertain:new Set()};
-      const renew=b=>{out.scope=scope(c.parameters||[],b.globals,this.values(c.parameters,c['@id'],b.redefs,random));out.drawn.clear();};
+      const renew=b=>{out.scope=scope(c.parameters||[],b.globals,this.values(c.parameters,c['@id'],b.redefs,random));out.drawn.clear();if(random)for(const [flow,why] of out.broken)if(!why)out.broken.delete(flow);};
       renew(b);out.renew=renew;
       for(const f of c.impactFactors||[]){
         const flow=this.object('Flow',f.flow?.['@id']);if(!flow)continue;
@@ -567,15 +571,15 @@ export class Engine{
   sensitivity(args){
     const all=this.parameters(args.target).filter(p=>!args.keys?.length||args.keys.includes(p.key)),list=all.slice(0,60),step=args.step??.1;
     if(!(step>0&&step<1))throw invalid('The step must lie between 0 and 100%');
-    const total=parameters=>{const r=this.calculate({...args,parameters});this.results.delete(r.id);return args.category==='cost:net'?r.costs?.net:r.impacts.find(i=>i.id===args.category)?.amount;};
-    const fixed=args.parameters||{},base=total(fixed);
+    const total=parameters=>{const r=this.calculate({...args,parameters});this.results.delete(r.id);if(args.category==='cost:net')return [r.costs?.net,costStatus(r)];const i=r.impacts.find(i=>i.id===args.category);return [i?.amount,i?.status];};
+    const fixed=args.parameters||{},[base,status]=total(fixed);
     if(base===undefined)throw invalid('Unknown impact category');
     if(base===null)throw invalid('This impact category has no result');
     const rows=list.map(p=>{
-      const value=fixed[p.key]??p.value,low=total({...fixed,[p.key]:value*(1-step)}),high=total({...fixed,[p.key]:value*(1+step)});
-      return {...p,value,low,high,elasticity:base&&value?(high-low)/base/(2*step):null};
+      const value=fixed[p.key]??p.value,[low,lowStatus]=total({...fixed,[p.key]:value*(1-step)}),[high,highStatus]=total({...fixed,[p.key]:value*(1+step)});
+      return {...p,value,low,high,lowStatus,highStatus,elasticity:base&&value&&Number.isFinite(low)&&Number.isFinite(high)?(high-low)/base/(2*step):null};
     });
-    return {base,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
+    return {base,status,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
   }
   // Moves one or more parameters together from their first to their last value, and gives every total at each step.
   range(args,{progress=()=>{}}={}){
@@ -585,10 +589,11 @@ export class Engine{
     const known=new Map(this.parameters(args.target).map(p=>[p.key,p]));for(const p of list)if(!known.has(p.key))throw invalid('Unknown parameter "'+p.key+'"');
     const rows=[];let series=[];
     for(let i=0;i<steps;i++){
-      const set=Object.fromEntries(list.map(p=>[p.key,p.from+(p.to-p.from)*i/(steps-1)])),row={parameters:set,values:{}};
+      const set=Object.fromEntries(list.map(p=>[p.key,p.from+(p.to-p.from)*i/(steps-1)])),row={parameters:set,values:{},status:{}};
       try{
         const r=this.calculate({...args,parameters:{...args.parameters,...set}});this.results.delete(r.id);
-        for(const c of r.impacts)row.values[c.id]=c.amount;if(r.costs)row.values['cost:net']=r.costs.net;
+        for(const c of r.impacts){row.values[c.id]=c.amount;row.status[c.id]=c.status;}if(r.costs){row.values['cost:net']=r.costs.net;row.status['cost:net']=costStatus(r);}
+        const problems=problemsOf(r);if(problems.length)row.problems=problems;
         if(!series.length)series=[...r.impacts.map(({id,name,unit})=>({id,name,unit})),...(r.costs?[{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency}]:[])];
       }catch(e){if(!e.statusCode)throw e;row.error=e.message;}
       rows.push(row);if(progress(i+1,steps)===false)break;
@@ -600,7 +605,7 @@ export class Engine{
   simulate(args,{limit=60000,progress=()=>{},raw=false}={}){
     const runs=Math.round(args.runs??500);
     if(!(runs>=10&&runs<=100000))throw invalid('Choose 10 to 100,000 runs');
-    let seed=(args.seed??1)>>>0,failed=0,done=0;
+    let seed=(args.seed??1)>>>0,done=0;
     // A run of a large system takes seconds, so a stop also counts inside of a run. That run is dropped.
     const halted=invalid('Cancelled');this.halt=()=>{if(progress(done,runs)===false)throw halted;};
     const random=()=>{seed=seed+0x6D2B79F5>>>0;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
@@ -620,10 +625,22 @@ export class Engine{
     const pins=[...new Set(args.pins||[])].slice(0,10).map(id=>first.nodes.findIndex(n=>n.process===id)).filter(j=>j>=0);
     // One row for each category, one for costs, and two for each pinned process: its direct value and the one with its supply chain.
     const of=id=>plain.impacts.find(i=>i.id===id),rows=categories.map((c,k)=>({id:c.id,name:c.name,unit:c.unit,status:of(c.id).status,base:of(c.id).amount,k}));
-    if(plain.costs)rows.push({id:'cost:net',name:'Life cycle costs',unit:plain.costs.currency,base:plain.costs.net,status:'valid'});
-    for(const j of pins)for(const [k,c] of categories.entries())for(const part of ['direct','upstream'])rows.push({id:c.id+'|'+first.nodes[j].process+'|'+part,name:c.name,unit:c.unit,process:first.nodes[j].name,part,status:'valid',base:(part==='direct'?still.intensity:still.upstream)[still.categories.findIndex(x=>x.id===c.id)][j]*still.x[j]*(part==='direct'?1:loop(still,j)),pin:j,k});
+    if(plain.costs)rows.push({id:'cost:net',name:'Life cycle costs',unit:plain.costs.currency,base:plain.costs.net,status:costStatus(plain)});
+    for(const j of pins)for(const [k,c] of categories.entries())for(const part of ['direct','upstream'])rows.push({id:c.id+'|'+first.nodes[j].process+'|'+part,name:c.name,unit:c.unit,process:first.nodes[j].name,part,status:of(c.id).status,base:(part==='direct'?still.intensity:still.upstream)[still.categories.findIndex(x=>x.id===c.id)][j]*still.x[j]*(part==='direct'?1:loop(still,j)),pin:j,k});
     const values=rows.map(()=>[]),end=Date.now()+limit;
     const direction=this.directions(first);
+    // A run in which a formula fails goes on with the stored value, as a single calculation does. It counts, because leaving it out would
+    // favour the values that work, but it is marked. What is missing in every calculation of this system is missing in every run.
+    let partial=0;const counts=rows.map(()=>({valid:0,partial:0,failed:0})),found=new Map(),marks=[],never=plain.warnings.filter(w=>w.code==='method-mismatch'),lasting=categories.map(c=>of(c.id).issues.filter(i=>i.code!=='factor-formula'));
+    const mark=(status,list)=>{
+      const at=[...new Set(list.map(p=>{
+        const key=[p.code,p.text,p.flow,p.category].join('|');let o=found.get(key);
+        if(!o){if(found.size>=200)return -1;found.set(key,o={at:found.size,code:p.code,...(p.text&&{text:p.text}),...(p.flow&&{flow:p.flow}),...(p.category&&{category:p.category}),where:p.where||[],runs:0});}
+        o.runs++;return o.at;
+      }))];
+      if(raw)marks.push([done+1,status,at.filter(k=>k>=0)]);
+    };
+    const fail=why=>{rows.forEach((r,i)=>{counts[i].failed++;values[i].push(null);});mark('failed',[{code:'failed',text:why}]);};
     for(;done<runs&&Date.now()<end;done++){
       try{
         const b=this.build({...args,amount:first.demand},random),d=new Float64Array(b.nodes.length);d[0]=b.demand;
@@ -635,14 +652,18 @@ export class Engine{
         }
         // Rounding noise next to a zero is not a distribution.
         rows.forEach((r,i)=>{if(r.pin!==undefined&&Math.abs(run[i])<1e-13*Math.abs(run[r.k]))run[i]=0;});
-        if(run.every(Number.isFinite))run.forEach((v,i)=>values[i].push(v));else failed++;
-      }catch(e){if(e===halted)break;failed++;}
+        if(run.every(Number.isFinite)){
+          const issues=categories.map((c,k)=>[...lasting[k],...([...c.broken.values()].includes('')?this.gaps(c,b,x).filter(i=>i.code==='factor-formula'):[])]),here={warnings:[...b.warnings.list(),...never],impacts:categories.map((c,k)=>({name:c.name,issues:issues[k]}))},list=problemsOf(here),all=costStatus(here)==='partial';
+          run.forEach((v,i)=>{values[i].push(v);counts[i][all||issues[rows[i].k]?.length?'partial':'valid']++;});if(list.length){partial++;mark('partial',list);}
+        }else fail('No finite result');
+      }catch(e){if(e===halted)break;if(!e.statusCode)throw e;fail(e.message);}
       if(progress(done+1,runs)===false){done++;break;}
     }
     if(!done)throw halted;
-    return {runs:done,requested:runs,failed,uncertain,seed:args.seed??1,pins:pins.map(j=>first.nodes[j].name),rows:rows.map(({k,pin,...r},i)=>{
-      const all=values[i],v=all.slice().sort((a,b)=>a-b),m=v.reduce((s,a)=>s+a,0)/v.length,at=q=>v[Math.min(v.length-1,Math.max(0,Math.round(q*(v.length-1))))];
-      return {...r,...(raw&&{values:all}),histogram:histogram(v),mean:m,sd:Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/Math.max(1,v.length-1)),p5:at(.05),median:at(.5),p95:at(.95)};
+    const failed=counts[0].failed;
+    return {runs:done,requested:runs,valid:done-failed-partial,partial,failed,problems:[...found.values()].map(({at,...p})=>p),...(raw&&{marks}),uncertain,seed:args.seed??1,revision:this.store.revision,pins:pins.map(j=>first.nodes[j].name),rows:rows.map(({k,pin,...r},i)=>{
+      const v=values[i].filter(x=>x!==null).sort((a,b)=>a-b),n=v.length,m=n?v.reduce((s,a)=>s+a,0)/n:null,at=q=>n?v[Math.round(q*(n-1))]:null;
+      return {...r,status:!n?'failed':counts[i].partial||counts[i].failed?worse(r.status,'partial'):r.status,counts:counts[i],...(raw&&{values:values[i]}),histogram:histogram(v),mean:m,sd:n>1?Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/(n-1)):null,p5:at(.05),median:at(.5),p95:at(.95)};
     })};
   }
 }

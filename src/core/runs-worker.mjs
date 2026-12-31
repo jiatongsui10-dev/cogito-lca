@@ -11,6 +11,8 @@ const progress=(done,total)=>{
 };
 try{
   const engine=new Engine(store);
-  parentPort.postMessage({result:job.kind==='optimise'?optimise(engine,job.args,{progress}):job.kind==='validate'?validate(store,{progress}):job.kind==='dynamics'?simulate(store,engine,job.args.object,{progress}):job.kind==='uncertainty'?engine.uncertainty(job.args,{limit:Infinity,progress,raw:true}):engine.range(job.args,{progress})});
+  // Changes that are saved while this runs count from the next calculation on. The result names the version of the database it belongs to.
+  const result=store.steady(()=>{const r=job.kind==='optimise'?optimise(engine,job.args,{progress}):job.kind==='validate'?validate(store,{progress}):job.kind==='dynamics'?simulate(store,engine,job.args.object,{progress}):job.kind==='uncertainty'?engine.uncertainty(job.args,{limit:Infinity,progress,raw:true}):engine.range(job.args,{progress});return {...r,revision:store.revision,at:new Date().toISOString()};});
+  parentPort.postMessage({result});
 }catch(e){if(!e.statusCode)console.error(e);parentPort.postMessage({error:e.statusCode?e.message:'Unexpected error: '+e.message});}
 finally{store.close();parentPort.close();}

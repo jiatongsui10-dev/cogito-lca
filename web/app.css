@@ -423,6 +423,8 @@ dialog footer{justify-content:flex-end;gap:8px;border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop,::details-content{transition:none!important;animation:none!important}}
 
 .state{display:inline-block;margin-left:8px;padding:0 7px;border-radius:9px;font-size:11px;line-height:18px;font-weight:500;letter-spacing:0;background:var(--warnbg);color:var(--warn);white-space:nowrap;vertical-align:middle}
+.note.warn{color:var(--warn)}
+.state.plain{background:var(--soft);color:var(--ink2)}
 .state.failed,.state.unavailable{background:var(--errbg);color:var(--err)}
 dialog.wide{width:min(960px,94vw)}
 .scroll{overflow-x:auto}
@@ -449,7 +451,7 @@ dialog .row .field,dialog .row label{margin-bottom:0}
 .histogram .mark{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.6}
 .line-chart .axis{stroke:var(--edge)}
 .line-chart .curve{fill:none;stroke:var(--accent);stroke-width:2}
-.line-chart circle{fill:var(--accent)}
+.line-chart circle{fill:var(--accent)}.line-chart circle.partial{fill:var(--warnbg);stroke:var(--warn);stroke-width:2}
 .progress{display:flex;align-items:center;gap:12px;margin:6px 0 12px}
 .progress .track{flex:0 1 320px;height:6px;border-radius:3px;background:var(--well);overflow:hidden}
 .progress .track i{display:block;height:100%;width:0;background:var(--fill)}
