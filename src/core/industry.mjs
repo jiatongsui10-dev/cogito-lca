@@ -3,7 +3,7 @@ import {invalid} from './errors.mjs';
 import {massOf} from './epd.mjs';
 
 // Files of two programs openLCA knows too: flow sheets of HSC Sim come in as processes, processes go out to One Click LCA.
-const keyOf=(...parts)=>{
+export const keyOf=(...parts)=>{
   const b=createHash('md5').update(parts.map(p=>String(p??'').trim()).join('/').toLowerCase()).digest();b[6]=b[6]&15|48;b[8]=b[8]&63|128;
   return b.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-');
 };
@@ -14,6 +14,16 @@ const groupOf=(store,property)=>store.get('UnitGroup',store.get('FlowProperty',p
 function unitOf(store,flow,name){
   for(const p of flow.flowProperties||[]){const u=groupOf(store,p.flowProperty?.['@id'])?.units?.find(u=>symbols(u).includes(name));if(u)return {flowProperty:ref({...p.flowProperty,'@type':'FlowProperty'}),unit:ref({...u,'@type':'Unit'})};}
   return null;
+}
+// The unit in the database with this name, and its flow property. A unit the database does not know gets a unit group and a flow property of its own.
+export function quantityOf(store,name,put){
+  const names=[name,name.replace('^',''),name.replace(/^(items?|pieces?|units?|each)$/i,'Item(s)')];let found=null;
+  for(const n of names){for(const g of store.all('UnitGroup')){
+    const u=g.units?.find(u=>symbols(u).includes(n)),p=u&&(g.defaultFlowProperty?.['@id']&&store.get('FlowProperty',g.defaultFlowProperty['@id'])||store.all('FlowProperty').find(p=>p.unitGroup?.['@id']===g['@id']));
+    if(p&&(!found||p.name==='Mass'||p.name==='Energy'))found={property:ref(p),unit:{'@type':'Unit','@id':u['@id'],name:u.name},factor:u.conversionFactor??1};
+  }if(found)return found;}
+  const u={'@type':'Unit','@id':randomUUID(),name,conversionFactor:1,isRefUnit:true},g={'@type':'UnitGroup','@id':randomUUID(),name:'Unit '+name,version:'01.00.000',units:[u]},p=put({'@type':'FlowProperty','@id':randomUUID(),name:'Quantity of '+name,version:'01.00.000',flowPropertyType:'PHYSICAL_QUANTITY',unitGroup:ref(g)});
+  put({...g,defaultFlowProperty:ref(p)});return {property:ref(p),unit:ref(u),factor:1};
 }
 export function readFlowSheet(store,text,mapping=[]){
   let sheet;try{sheet=JSON.parse(String(text).replace(/^\ufeff/,''))?.HSCSimFlowsheet;}catch{}
@@ -34,19 +44,7 @@ export function flowSheetWrites(store,{name,streams}){
   if(streams.filter(s=>s.main&&!s.isInput).length!==1)throw invalid('Choose the main product among the outputs');
   if(!(streams.find(s=>s.main&&!s.isInput).amount>0))throw invalid('The reference amount must be positive');
   const made=new Map(),news=new Map(),put=o=>{made.set(o['@id'],{type:o['@type'],id:o['@id'],object:o});return o;};
-  // A unit the database does not know gets a unit group and a flow property of its own.
-  const quantity=unit=>{
-    if(news.has(unit))return news.get(unit);
-    let found=null;for(const g of store.all('UnitGroup')){
-      const u=g.units?.find(u=>symbols(u).includes(unit)),p=u&&(g.defaultFlowProperty?.['@id']&&store.get('FlowProperty',g.defaultFlowProperty['@id'])||store.all('FlowProperty').find(p=>p.unitGroup?.['@id']===g['@id']));
-      if(p&&(!found||p.name==='Mass'||p.name==='Energy'))found={property:ref(p),unit:{'@type':'Unit','@id':u['@id'],name:u.name}};
-    }
-    if(!found){
-      const u={'@type':'Unit','@id':randomUUID(),name:unit,conversionFactor:1,isRefUnit:true},g={'@type':'UnitGroup','@id':randomUUID(),name:'Unit '+unit,version:'01.00.000',units:[u]},p=put({'@type':'FlowProperty','@id':randomUUID(),name:'Quantity of '+unit,version:'01.00.000',flowPropertyType:'PHYSICAL_QUANTITY',unitGroup:ref(g)});
-      put({...g,defaultFlowProperty:ref(p)});found={property:ref(p),unit:ref(u)};
-    }
-    news.set(unit,found);return found;
-  };
+  const quantity=unit=>{if(!news.has(unit))news.set(unit,quantityOf(store,unit,put));return news.get(unit);};
   const exchanges=streams.map((s,i)=>{
     const unit=String(s.unit||'unit').slice(0,100);let flow=s.flow&&store.need('Flow',s.flow),amount=s.amount,at;if(typeof amount!=='number'||!Number.isFinite(amount))throw invalid('Amount of "'+s.name+'" must be a number');
     if(!flow){

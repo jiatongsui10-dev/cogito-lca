@@ -34,6 +34,7 @@ import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
 import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {readFlowSheet,flowSheetWrites,oneClick} from './core/industry.mjs';
+import {readOpenEpd,openEpdWrites,pairsFor,exportTable,toOpenEpd,indicators,methods as openEpdMethods} from './core/openepd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
@@ -45,7 +46,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','hsc.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
+const changes=['save','hsc.create','openepd.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
@@ -221,6 +222,11 @@ export async function startServer({dir,port=0}){
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
     'hsc.read':a=>readFlowSheet(db(),a.text,a.mapping),
     'hsc.create'(a){const {process,flows}=flowSheetWrites(db(),a),o=process;return {batch:store.commit('Import flow sheet '+o.name,'person',[...flows,{type:'Process',id:o['@id'],object:o}]),id:o['@id'],name:o.name,flows:flows.filter(f=>f.type==='Flow').length};},
+    'openepd.read':a=>readOpenEpd(db(),a.text),
+    'openepd.pairs'(a){const r=readOpenEpd(db(),a.text),s=r.sets.find(s=>s.method===a.set);if(!s)throw invalid('This declaration holds no results');return a.method?pairsFor(store,s,a.method):{};},
+    'openepd.create'(a){const {epd,writes}=openEpdWrites(db(),a);return {batch:store.commit('Import EPD '+epd.name,'person',writes),id:epd['@id'],name:epd.name};},
+    'openepd.table':a=>({table:exportTable(db(),store.need('Epd',a.id)),methods:openEpdMethods,indicators:indicators.map(({code,name,units})=>({code,name,units}))}),
+    'openepd.write'(a){const e=db().need('Epd',a.id);return toOpenEpd(store,e,a.table);},
     async 'oneclick'(a){
       if(!Array.isArray(a.ids)||!a.ids.length||a.ids.length>500)throw invalid('Choose between 1 and 500 processes');
       const zip=new JSZip(),total={rows:0,unmapped:0,left:{emissions:0,products:0,transport:0}};let one;

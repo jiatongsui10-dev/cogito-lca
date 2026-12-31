@@ -7,6 +7,7 @@ import {assistantPanel} from './assistant.js';
 import {databasePage,findPage} from './database.js';
 import {toolsPage} from './tools.js';
 import {openShared} from './team.js';
+import {addOpenEpd} from './openepd.js';
 import {addFlowSheet} from './industry.js';
 import {openFiles,choose,offer,modes,readable,exportFormats,exportFile,acceptDrops,resume} from './files.js';
 
@@ -207,6 +208,7 @@ function transfer(){
   const d=dialog(L('Import and export','导入与导出'),[
     E('h3',{},L('Add a file to this database','将文件添加到当前数据库')),E('p','note',readable()),field(L('If an object already exists','对象已存在时'),mode),load,
     E('h3',{},L('Places from a map','从地图导入地点')),E('p','note',L('Adds places with their shapes from a GeoJSON or KML file.','从 GeoJSON 或 KML 文件添加带形状的地点。')),button(L('Choose a map file','选择地图文件'),()=>{d.close();addPlaces();}),
+    E('h3',{},'openEPD'),E('p','note',L('Product declarations (JSON) from EC3 and other databases. For EPDs from European programmes, see Database, Online data.','来自 EC3 等数据库的产品声明（JSON）。欧洲项目的 EPD 请见「数据库」中的「在线数据」。')),button(L('Choose an openEPD file','选择 openEPD 文件'),()=>{d.close();addOpenEpd();}),
     E('h3',{},L('Flow sheet of HSC Sim','HSC Sim 流程图')),E('p','note',L('Newer versions of HSC Sim export openLCA and ecoSpold files: add those above. This button reads the older JSON flow sheets.','新版 HSC Sim 可导出 openLCA 和 ecoSpold 文件，请在上方添加。此按钮用于读取旧版 JSON 流程图。')),button(L('Choose a flow sheet','选择流程图文件'),()=>{d.close();addFlowSheet();}),
     E('h3',{},L('From a running openLCA 2','从运行中的 openLCA 2 复制')),E('p','note',L('Open the database in openLCA and start Tools → Developer tools → IPC server.','在 openLCA 打开数据库，并启动 工具 → 开发者工具 → IPC 服务器。')),E('div','row',field(L('Port','端口'),port),connect),remote,
     status,E('h3',{},L('Export','导出')),field(L('Format','格式'),format,L('ecoSpold, ILCD, SimaPro CSV and Excel cannot hold everything in a model, such as product systems. Use an openLCA format for a complete copy.','ecoSpold、ILCD、SimaPro CSV 和 Excel 无法保存模型的全部内容，例如产品系统。需要完整副本请使用 openLCA 格式。')),out]);

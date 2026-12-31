@@ -1,4 +1,5 @@
 import {L,E,call,button,field,select,toast,attempt,picker,save,number,fill,say,mark as labelled} from './ui.js';
+import {writeOpenEpd} from './openepd.js';
 import {open} from './app.js';
 import {refOf,text,long,numeric,date,refField,grid,head,removeButton,section,sheetKeys} from './forms.js';
 
@@ -68,6 +69,6 @@ export function epdPage(page,o,touch,tab){
       text(L('Registration number','登记编号'),o,'registrationId',touch),source(L('Original EPD','原始 EPD'),'originalEpd'),refField(L('Location','地点'),o,'location','Location',touch),text('URN',o,'urn',touch))]),
     section(tab,'verify',L('Rules and verification','规则与核查'),'',()=>[E('div','grid2',field(L('Kind of data','数据类型'),select(types(),o.epdType||'',e=>{if(e.target.value)o.epdType=e.target.value;else delete o.epdType;touch();})),source(L('Product category rules (PCR)','产品种类规则（PCR）'),'pcr'),actor(L('Data prepared by','数据编制方'),'dataGenerator'),actor(L('Verified by','核查方'),'verifier')),long(L('Advice for use','使用建议'),o,'useAdvice',touch)]),
     section(tab,'technology',L('Technology','技术'),'',()=>[long(L('Manufacturing','制造'),o,'manufacturing',touch),long(L('Use of the product','产品用途'),o,'productUsage',touch)]));
-  if(o['@id'])page.querySelector('.actions')?.prepend(button('Excel',attempt(async()=>{if(tab.dirty)throw Error(L('Save the changes first','请先保存修改'));save(o.name.replace(/[<>:"/\\|?*]/g,' ')+'.xlsx',new Blob([bytes((await call('epd.excel',{id:o['@id']})).data)]));}),'',{title:L('In the layout of openLCA','采用 openLCA 的格式')}));
+  if(o['@id'])page.querySelector('.actions')?.prepend(button('openEPD',attempt(async()=>{if(tab.dirty)throw Error(L('Save the changes first','请先保存修改'));await writeOpenEpd(o);}),'',{title:L('File for EC3 and other databases','用于 EC3 等数据库的文件')}),button('Excel',attempt(async()=>{if(tab.dirty)throw Error(L('Save the changes first','请先保存修改'));save(o.name.replace(/[<>:"/\\|?*]/g,' ')+'.xlsx',new Blob([bytes((await call('epd.excel',{id:o['@id']})).data)]));}),'',{title:L('In the layout of openLCA','采用 openLCA 的格式')}));
   paint();view();
 }

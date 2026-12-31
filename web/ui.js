@@ -99,7 +99,9 @@ const zh=[
   [/^"(.+)" is not measured in (.+)$/,'「$1」不能以 $2 计量'],[/^Choose between 1 and 500 processes$/,'请选择 1 至 500 个过程'],
   [/^Give the address of the server, such as (.+)$/,'请输入服务器地址，例如 $1'],[/^The server cannot be reached\. .*$/,'无法连接服务器，请检查地址和网络'],[/^The server asks for a login, or your login may not read this$/,'服务器要求登录，或当前账号无权读取'],[/^The server did not answer the request \((\d+)\)$/,'服务器未响应请求（$1）'],
   [/^This address does not answer like a soda4LCA server$/,'该地址不是 soda4LCA 服务器'],[/^This data stock does not exist$/,'该数据集库不存在'],[/^A password is only sent to an address with https$/,'密码只会发送到 https 地址'],[/^The server did not accept this name and password$/,'服务器不接受该用户名和密码'],
-  [/^Choose between 1 and 500 data sets$/,'请选择 1 至 500 个数据集'],[/^Too many data sets at once$/,'一次加载的数据集过多'],[/^The server sent no data set$/,'服务器未返回数据集'],[/^Choose a kind of data$/,'请选择数据类型']
+  [/^Choose between 1 and 500 data sets$/,'请选择 1 至 500 个数据集'],[/^Too many data sets at once$/,'一次加载的数据集过多'],[/^The server sent no data set$/,'服务器未返回数据集'],[/^Choose a kind of data$/,'请选择数据类型'],
+  [/^This file is not an openEPD declaration$/,'该文件不是 openEPD 声明'],[/^This declaration holds no results$/,'该声明没有结果'],[/^This declaration has no declared unit$/,'该声明没有声明单位'],[/^This declaration is already in the database$/,'该声明已在数据库中'],[/^"(.+)" has values in different units$/,'「$1」的数值单位不一致'],
+  [/^The declared product needs a flow, an amount and a unit$/,'声明产品需要流、数量和单位'],[/^Two impact categories have the same openEPD indicator$/,'两个影响类别对应同一 openEPD 指标'],[/^No impact category has an openEPD indicator$/,'没有影响类别对应 openEPD 指标']
 ];
 export function say(message){
   if(ui.language!=='zh')return message;
