@@ -24,11 +24,13 @@ The rules follow openLCA's calculation library `olca-core` 2.7.1, so that existi
 | Generated database of 26,000 processes: 8 processes | `olca-core` 2.7.1 | the same, largest relative difference about 1 in 10 trillion |
 | Random product systems, all allocation methods, with and without places | `olca-core` 2.7.1 | impacts, flows, costs, normalised and weighted values, data quality, contributions and Sankey links the same, apart from the differences below |
 | Monte Carlo simulation of random systems | `olca-core` 2.7.1 | same distributions within the scatter of random numbers |
-| Three invented research cases (black mass, salt lake, spodumene) | `olca-core` 2.7.1 | 948 values the same |
+| Three invented research cases (black mass, salt lake, spodumene) | `olca-core` 2.7.1 | 948 values the same. They also match plain arithmetic by hand-written formulas |
 | File formats, read and written | `olca-io` 2.7.1 | same totals after the exchange |
 | Factors from maps | openLCA's own code | the same, except for shapes that openLCA leaves out |
 | System dynamics models: 1,000 random ones | `olca-sd` | the same, apart from rounding that some models magnify |
 | Team repositories, in both directions | `olca-git` 2.7.1 | no differences |
+
+The program is also tested with damaged and locked databases, with recovery from its backups, and with a study handed over to a second installation, which gives the same values.
 
 The comparison with ecoinvent was made with versions 0.8.1 and 0.9.0. In normal use no result depends on a connection to openLCA.
 

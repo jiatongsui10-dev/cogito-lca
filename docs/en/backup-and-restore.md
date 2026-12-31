@@ -43,7 +43,7 @@ The backups are on the same disk as the databases. They help against mistakes an
 - Or close the program and copy its whole data folder. It holds everything: databases, attached files, history and backups.
 - Work in a team also keeps every saved version in the shared folder or on the server.
 
-The data folder is `data` in the app's folder under `%APPDATA%` on Windows. If the variable `COGITO_LCA_DATA` is set, its folder is used instead. Databases are in `databases`, their backups in `backups`, one folder for each database.
+On Windows the data folder is `%APPDATA%\Cogito LCA\data`. It stays when the program is updated or removed. If the variable `COGITO_LCA_DATA` is set, its folder is used instead. Databases are in `databases`, their backups in `backups`, one folder for each database.
 
 **Licensed data:** a backup, a `.zolca` file and a copy of the data folder contain the background database. Store and share them only as its licence allows.
 

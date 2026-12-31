@@ -65,7 +65,7 @@ You can return at any time. **Import / export** writes `.zolca` and openLCA JSON
 
 ## Known limits
 
-- The Windows app is not signed yet, so Windows may show a warning at the first start.
+- The Windows app and its installer are not signed yet, so Windows shows a SmartScreen warning.
 - A calculation keeps the network of the background database in memory. With ecoinvent, plan for 3 GB of free memory.
 - Files attached to a source stay in the database and are not written to exchange files.
 - Writing an openLCA library of 25,000 processes takes about 8 minutes.
