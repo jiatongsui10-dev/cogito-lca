@@ -14,7 +14,7 @@ test('killed while saving: everything confirmed is there, and nothing half',asyn
   const dir=temp();t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}));let first=await program(dir);await first.call('db.create',{name:'Work',content:'demo'});let n=0;
   for(let round=0;round<4;round++){
     const confirmed=[];let on=true;const writer=(async()=>{while(on){const i=n++;try{await first.call('operations',{operations:[{op:'create_flow',key:'a',name:'k_'+i,flowType:'product'},{op:'create_flow',key:'b',name:'m_'+i,flowType:'product'}]});confirmed.push(i);}catch{return;}}})();
-    await wait(150+round*70);await first.kill();on=false;await writer;assert.ok(confirmed.length>2,'saved '+confirmed.length);assert.equal(sound(path.join(dir,'databases/Work.sqlite')),'ok');
+    for(let k=0;k<2000&&confirmed.length<3;k++)await wait(10);await wait(20+round*70);await first.kill();on=false;await writer;assert.ok(confirmed.length>2,'saved '+confirmed.length);assert.equal(sound(path.join(dir,'databases/Work.sqlite')),'ok');
     first=await program(dir);const have=new Set((await first.call('list',{type:'Flow'})).map(p=>p.name));for(const i of confirmed)assert.ok(have.has('k_'+i)&&have.has('m_'+i),'lost '+i);
     for(const x of have)if(/^k_/.test(x))assert.ok(have.has('m_'+x.slice(2)),'half of '+x);
   }

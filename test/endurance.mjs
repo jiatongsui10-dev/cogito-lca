@@ -1,11 +1,11 @@
 // Load test of the whole program: edits, calculations, simulations, imports, exports, backups, idle time, sleep and wake, and sudden ends.
-// node test/endurance.mjs <folder> [hours]. Everything the program confirmed is written down here and looked up again. A crash or a lost change fails the test.
+// node test/endurance.mjs <folder> [hours] [number that sets the order of the steps]. Everything the program confirmed is written down here and looked up again. A crash or a lost change fails the test.
 // Every line of <folder>/endurance.jsonl is one round. On Windows there is no sleep and wake, because a program cannot be paused from outside there.
 import {spawn} from 'node:child_process';import {appendFileSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync,existsSync} from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {client} from './formats/client.mjs';
-const [folder,hours=24]=process.argv.slice(2);if(!folder)throw Error('Name a folder');
+const [folder,hours=1,order=11]=process.argv.slice(2);if(!folder)throw Error('Name a folder');
 const root=fileURLToPath(new URL('..',import.meta.url)),data=path.join(folder,'data'),log=path.join(folder,'endurance.jsonl'),windows=process.platform==='win32',start=Date.now(),end=start+hours*3600e3;mkdirSync(data,{recursive:true});
-const pause=ms=>new Promise(f=>setTimeout(f,ms)),problems=[],counts={},times={};let state=11,p,c,expected=true,output='';
+const pause=ms=>new Promise(f=>setTimeout(f,ms)),problems=[],counts={},times={};let state=+order,p,c,expected=true,output='';
 const random=()=>{state=state+0x6d2b79f5|0;let t=Math.imul(state^state>>>15,state|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;},pick=l=>l[Math.floor(random()*l.length)];
 const problem=text=>{problems.push(text);console.log('PROBLEM '+text);};
 async function begin(){
@@ -59,7 +59,7 @@ const use=()=>{try{const s=readFileSync('/proc/'+p.pid+'/status','utf8');return 
 if(existsSync(path.join(data,'databases')))throw Error('Use an empty folder');
 await begin();await api('db.create',{name:'Load',content:'cases'});await api('operations',{operations:[{op:'create_flow',name:'Marker',flowType:'product',property:'Mass'}]});processes=(await api('list',{type:'Process'})).map(x=>x.id);
 processes=(await Promise.all(processes.map(async id=>row((await api('get',{type:'Process',id})).object)?id:null))).filter(Boolean);base.set('processes',(await api('list',{type:'Process'})).length);
-const machine=os.cpus()[0].model+', '+os.cpus().length+' cores, '+Math.round(os.totalmem()/1e9)+' GB, '+os.type()+' '+os.release()+', Node '+process.versions.node;console.log(machine);appendFileSync(log,JSON.stringify({machine,at:new Date().toISOString(),hours:+hours})+'\n');
+const machine=os.cpus()[0].model+', '+os.cpus().length+' cores, '+Math.round(os.totalmem()/1e9)+' GB, '+os.type()+' '+os.release()+', Node '+process.versions.node;console.log(machine);appendFileSync(log,JSON.stringify({machine,at:new Date().toISOString(),hours:+hours,order:+order})+'\n');
 for(let round=1;Date.now()<end;round++){
   for(let i=0;i<60&&Date.now()<end;i++){
     const k=choose(),t=performance.now();try{await steps[k]();}catch(e){

@@ -1,7 +1,7 @@
 {
   "name": "cogito-lca",
   "productName": "Cogito LCA",
-  "version": "0.17.1",
+  "version": "0.17.2",
   "private": true,
   "description": "Standalone life cycle assessment workbench with an AI assistant",
   "type": "module",
