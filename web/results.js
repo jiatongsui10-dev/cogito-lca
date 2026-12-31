@@ -1,5 +1,5 @@
 import {L,E,call,button,field,select,number,percent,toast,attempt,picker,say,csv,save,kinds,two,dialog,fill,icon,mark,svg as S} from './ui.js';
-import {enter,motion,glide,morph} from './motion.js';
+import {draw as drawLine,enter,motion,glide,morph} from './motion.js';
 import {app,open,refresh,askAssistant} from './app.js';
 import {comparison} from './compare.js';
 import {pictures,everyProcess,places,byGroup,weighted,people,dataQuality,distribution,follow,lineChart} from './analysis.js';
@@ -200,7 +200,8 @@ function network(g){
     const d=b.x===a.x?`M${a.x+W} ${y1} C${a.x+W+45} ${y1} ${a.x+W+45} ${y2} ${a.x+W} ${y2}`:`M${x1} ${y1} C${x1+m} ${y1} ${x2-m} ${y2} ${x2} ${y2}`;
     const path=S('path',{d,class:'edge'+(l.share<0?' negative':''),'stroke-width':wide(l)},S('title',{},number(l.amount)+' '+g.unit+' · '+percent(l.share)));
     near.get(l.from).add(l.to);near.get(l.to).add(l.from);edges.push({path,from:l.from,to:l.to});svg.append(path);
-    motion(path,[{opacity:0},{}],260,{delay:Math.min(depth.get(l.from),6)*70+60});
+    const wait=Math.min(depth.get(l.from),6)*90+60;
+    if(l.share<0)motion(path,[{opacity:0},{}],320,{delay:wait});else drawLine(path,460,wait);
   });
   for(const n of nodes){
     const p=pos.get(n.node),cut=n.name.length>25?n.name.slice(0,24)+'…':n.name;

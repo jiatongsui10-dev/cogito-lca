@@ -16,6 +16,8 @@ const active='.stage>.page';
 try{
   assert.equal((await fetch(app.url.split('?')[0])).status,403);
   await page.goto(app.url);await b('Open the demo').click();await page.getByRole('heading',{name:'Demo battery recycling'}).waitFor();await shot('1-home');
+  // The data tree folds away and its place in the window goes to the page; the choice is remembered.
+  await b('Data tree').click();await page.locator('nav').waitFor({state:'hidden'});await page.reload();await page.getByRole('heading',{name:'Demo battery recycling'}).waitFor();assert.equal(await page.locator('nav').isVisible(),false);await b('Data tree').click();await page.locator('nav').waitFor({state:'visible'});
   await b('Battery recycling, 1 kg treated').first().click();await page.locator(active).getByRole('button',{name:'Calculate',exact:true}).click();
   await page.getByText('By process').waitFor();await page.locator('.bar-row').first().waitFor();await shot('2-result');
   const total=await page.locator('.impacts tbody tr').first().locator('.num').innerText();
@@ -36,7 +38,7 @@ try{
   await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await page.locator('nav .item').filter({hasText:'Hydrometallurgical'}).click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
   assert.equal(await page.locator('.tab[aria-selected=true]').getByText('●').count(),0,'opening a process must not change it');
   await b('Input',{exact:true}).click();await page.locator('dialog .pick').first().waitFor();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
-  await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'hidden'});await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'visible'});
+  for(const state of ['visible','hidden','visible']){await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state});}
   const heat=page.locator('.exchanges tr',{hasText:'Heat, natural gas'}).getByLabel('Amount or formula');
   await heat.fill('2 * power_use');await page.getByText('= 3.8').waitFor();await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved').waitFor();
   await page.locator('#app>header').getByRole('button',{name:'History'}).click();await b('Undo').last().click();await page.getByRole('cell',{name:'Undone'}).waitFor();

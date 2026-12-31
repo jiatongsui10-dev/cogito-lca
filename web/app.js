@@ -1,6 +1,6 @@
 import {addPlaces} from './maps.js';
 import {ui,L,E,call,say,button,field,select,toast,attempt,dialog,ask,kinds,basics,kindName,two,number,icon,mark} from './ui.js';
-import {enter,glide,still} from './motion.js';
+import {enter,glide,opening,still} from './motion.js';
 import {editor} from './editors.js';
 import {calculation,scenarios,sensitivityView} from './results.js';
 import {assistantPanel} from './assistant.js';
@@ -56,13 +56,22 @@ export async function close(tab){
 export function dropTabs(test=()=>true){app.tabs=app.tabs.filter(t=>!test(t));if(!app.tabs.includes(app.active))app.active=app.tabs.at(-1)||null;paintTabs();}
 // Reopens clean tabs after the model changed somewhere else.
 export function reloadTabs(except){for(const t of app.tabs)if(t!==except&&!t.dirty&&!['calculation'].includes(t.kind))t.load();}
-function showSide(show){root.classList.toggle('no-side',!show);side.inert=!show;root.querySelector('header [aria-pressed]')?.setAttribute('aria-pressed',String(show));}
+function showSide(show,keep){
+  root.classList.toggle('no-side',!show);if(show&&side.inert)enter(side,{x:20,y:0,duration:280});side.inert=!show;if(keep)remember('side',show);
+  root.querySelector('header [aria-pressed]')?.setAttribute('aria-pressed',String(show));}
 // Shows every open tab in the new language. Views redraw what they hold (tab.kept): nothing is calculated again and no edit is lost.
 async function relabelTabs(){
   const top=stage.scrollTop;paintTabs();
   await Promise.all(app.tabs.map(async t=>{t.relabel=true;try{await t.load();}finally{t.relabel=false;}}));
   stage.scrollTop=top;
 }
+function showTree(show,keep){
+  root.classList.toggle('no-tree',!show);if(show&&nav.inert)enter(nav,{x:-16,y:0,duration:280});nav.inert=!show;if(keep)remember('tree',show);
+  root.querySelector('.rail [aria-expanded]')?.setAttribute('aria-expanded',String(show));
+}
+// Which columns stand open is a habit of the person at this computer, not a part of the database.
+function remember(name,on){try{localStorage.setItem('cogito.'+name,on?'1':'0');}catch{}}
+function remembered(name,otherwise){try{const v=localStorage.getItem('cogito.'+name);return v===null?otherwise:v==='1';}catch{return otherwise;}}
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
@@ -87,17 +96,22 @@ function paintHeader(){
     await attempt(async()=>{app.state=await call('db.open',{name:v});dropTabs();assistant.reset();await refresh();home();})();
   },{'aria-label':L('Database','数据库')});
   const tool=(name,text,run,style='',props={})=>button(mark(name,text),run,style,{title:text,...props});
-  header.replaceChildren(E('strong','brand',E('img',{src:'mark.svg',alt:''}),'Cogito LCA'),s.database?list:E('span'),
+  const page=(name,text,run,kind=name)=>tool(name,text,run,'',{'data-kind':kind});
+  header.replaceChildren(E('div','topbar',E('strong','brand',E('img',{src:'mark.svg',alt:''}),'Cogito LCA'),s.database?list:E('span'),
     E('span','grow'),
     s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),
-    s.database&&tool('scenarios',L('Scenarios','情景'),()=>open('scenarios','',()=>L('Scenarios','情景'))),
-    s.database&&tool('search',L('Search','搜索'),find),
-    tool('database',L('Database','数据库'),()=>open('database','',()=>L('Database','数据库'))),
-    (b=>{if(s.connection?.waiting)b.append(E('span','badge',s.connection.waiting));return b;})(tool('tools',L('Tools','工具'),()=>open('tools','',()=>L('Tools','工具')))),
-    s.database&&tool('history',L('History','记录'),()=>open('history','',()=>L('History','记录'))),
+    s.database&&tool('assistant',L('Assistant','助手'),()=>showSide(side.inert,true),'',{'aria-pressed':String(!side.inert)})),
+   E('div',{class:'rail',role:'group','aria-label':L('Pages','页面')},
+    s.database&&tool('tree',L('Data tree','数据目录'),()=>showTree(nav.inert,true),'',{'aria-expanded':String(!nav.inert)}),
+    s.database&&page('scenarios',L('Scenarios','情景'),()=>open('scenarios','',()=>L('Scenarios','情景'))),
+    s.database&&page('search',L('Search','搜索'),find,'find'),
+    page('database',L('Database','数据库'),()=>open('database','',()=>L('Database','数据库'))),
+    (b=>{if(s.connection?.waiting)b.append(E('span','badge',s.connection.waiting));return b;})(page('tools',L('Tools','工具'),()=>open('tools','',()=>L('Tools','工具')))),
+    s.database&&page('history',L('History','记录'),()=>open('history','',()=>L('History','记录'))),
+    E('span','gap'),
     s.database&&tool('transfer',L('Import / export','导入 / 导出'),transfer),
-    tool('settings',L('Settings','设置'),settings),
-    s.database&&tool('assistant',L('Assistant','助手'),()=>showSide(side.inert),'',{'aria-pressed':String(!side.inert)}));
+    tool('settings',L('Settings','设置'),settings)));
+  paintRail();
 }
 async function paintNav(){
   const seq=++navSeq,s=app.state;
@@ -135,7 +149,14 @@ async function paintNav(){
   nav.replaceChildren(tabs,E('div','nav-tools',E('span','search',icon('search'),search),app.kind==='Source'&&button('Zotero…',()=>fromZotero(),'small'),add),box);box.scrollTop=top;if(focus)search.focus();
   glide(nav,tabs.querySelector('[aria-pressed=true]'));if(shownKind!==app.kind)enter(box,{y:4,duration:160});shownKind=app.kind;
 }
+// The page that is open is marked in the rail, too.
+function paintRail(){
+  const rail=root.querySelector('.rail');if(!rail)return;
+  for(const b of rail.querySelectorAll('[data-kind]')){const on=b.dataset.kind===app.active?.kind;b.querySelector('.mark')?.remove();on?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current');}
+  glide(rail,rail.querySelector('[aria-current]'));
+}
 function paintTabs(){
+  paintRail();
   tabbar.replaceChildren(...app.tabs.map(t=>E('div',{class:'tab','aria-selected':String(t===app.active)},E('button',{type:'button',title:t.title,onclick:()=>{app.active=t;paintTabs();}},(t.dirty?'● ':'')+t.title),E('button',{type:'button',class:'x','aria-label':L('Close','关闭')+' '+t.title,onclick:()=>close(t)},'×'))));
   tabbar.hidden=!app.tabs.length;
   const chosen=tabbar.querySelector('[aria-selected=true]');chosen?.scrollIntoView({block:'nearest',inline:'nearest'});glide(tabbar,chosen);
@@ -143,7 +164,9 @@ function paintTabs(){
   if(!app.active)home();
   else if(stage.firstChild!==app.active.node||stage.childNodes.length>1){
     const left=app.tabs.find(t=>t.node===stage.firstChild);if(left)left.scroll=stage.scrollTop;
-    stage.replaceChildren(app.active.node);stage.scrollTop=app.active.scroll||0;enter(app.active.node,{y:5,duration:180});
+    stage.replaceChildren(app.active.node);stage.scrollTop=app.active.scroll||0;
+    // A tab further right comes from the right.
+    const to=app.tabs.indexOf(app.active),from=app.tabs.indexOf(left);enter(app.active.node,left&&from>=0?{x:to>from?14:-14,y:0,duration:200}:{y:6,duration:200});
   }
   for(const b of nav.querySelectorAll('.item'))b.setAttribute('aria-current',String(b.dataset.id===app.active?.id));
 }
@@ -251,11 +274,13 @@ addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()===
 
 nav=E('nav',{});tabbar=E('div',{class:'tabs',hidden:true});stage=E('div','stage');side=E('aside',{});
 root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);
-if(matchMedia('(max-width:1060px)').matches)showSide(false);
+// An assistant that nobody asked yet leaves its room to the page, unless there is plenty.
+if(matchMedia('(max-width:1060px)').matches||!remembered('side',innerWidth>=1680))showSide(false);
+if(!remembered('tree',true))showTree(false);
 assistant=assistantPanel(side);
 try{
   app.state=await call('state');if(app.state.language)ui.language=app.state.language;applyTheme();
-  await refresh();home();assistant.engines();acceptDrops();if(app.state.job)resume(app.state.job);
+  opening();await refresh();home();assistant.engines();acceptDrops();if(app.state.job)resume(app.state.job);
   // A script or an AI program can change something while this window is open.
   setInterval(async()=>{
     if(!app.state.connection||document.hidden||document.querySelector('dialog[open]'))return;
