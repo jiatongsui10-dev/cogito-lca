@@ -47,6 +47,9 @@ public class Database{
     Path folder;try(var s=Files.walk(data)){folder=s.filter(Files::isDirectory).filter(d->Derby.isDerbyFolder(d.toFile())).findFirst().orElseThrow();}
     try(var db=new Derby(folder.toFile())){
       if(db.getVersion()<IDatabase.CURRENT_VERSION)Upgrades.on(db);
+      // The allocation and the use of places chosen in the first step.
+      var set=Files.exists(dir.resolve("settings.txt"))?Files.readString(dir.resolve("settings.txt")).trim().split(" "):new String[]{"DEFAULT","false"};
+      var allocation=switch(set[0]){case "NONE"->AllocationMethod.NONE;case "PHYSICAL"->AllocationMethod.PHYSICAL;case "ECONOMIC"->AllocationMethod.ECONOMIC;case "CAUSAL"->AllocationMethod.CAUSAL;default->AllocationMethod.USE_DEFAULT;};
       var runs=new LinkedHashMap<String,LinkedHashSet<String>>();
       for(var line:Files.readAllLines(dir.resolve("ours.tsv"))){var f=line.split("\t");var m=runs.computeIfAbsent(f[0],k->new LinkedHashSet<>());if(f[1].equals("impact"))m.add(f[2]);}
       var out=new ArrayList<String>();var calc=new SystemCalculator(db).withSolver(new Checked());
@@ -54,9 +57,12 @@ public class Database{
         var p=db.get(org.openlca.core.model.Process.class,run.getKey());boolean first=true;
         for(var id:run.getValue()){
           long t=System.nanoTime();
-          var r=calc.calculate(CalculationSetup.of(p).withImpactMethod(db.get(ImpactMethod.class,id)).withAllocation(AllocationMethod.USE_DEFAULT));
+          var r=calc.calculate(CalculationSetup.of(p).withImpactMethod(db.get(ImpactMethod.class,id)).withAllocation(allocation).withRegionalization(set[1].equals("true")));
           for(var v:r.getTotalImpacts())out.add(run.getKey()+"\timpact\t"+id+"\t"+v.impact().refId+"\t"+v.value());
-          if(first&&r.enviIndex()!=null)for(var v:r.getTotalFlows())out.add(run.getKey()+"\tflow\t-\t"+v.enviFlow().flow().refId+"\t"+v.value());
+          if(first&&r.enviIndex()!=null){
+            var sum=new TreeMap<String,Double>();for(var v:r.getTotalFlows())sum.merge(v.enviFlow().flow().refId,v.value(),Double::sum);
+            sum.forEach((f,v)->out.add(run.getKey()+"\tflow\t-\t"+f+"\t"+v));
+          }
           System.out.println(r.techIndex().size()+" processes, "+(System.nanoTime()-t)/1000000+" ms");r.dispose();first=false;
         }
       }
