@@ -8,7 +8,7 @@ const signed=v=>(v>0?'+':'')+percent(v);
 // A supplier can be a process, another product system or a stored result. Results have no page of their own yet.
 const visit=(type,id,name)=>()=>open(type||'Process',id,name);
 const reach=(type,id,name)=>{const run=visit(type,id,name);return run?button(name,run,'link'):name;};
-const allocations=[['DEFAULT',['As set in each process','按各过程设置']],['NONE',['None','不分配']],['PHYSICAL',['Physical','物理']],['ECONOMIC',['Economic','经济']],['CAUSAL',['Causal','因果']]];
+export const allocations=[['DEFAULT',['As set in each process','按各过程设置']],['NONE',['None','不分配']],['PHYSICAL',['Physical','物理']],['ECONOMIC',['Economic','经济']],['CAUSAL',['Causal','因果']]];
 const states={valid:['Complete','完整'],partial:['Incomplete','不完整'],unavailable:['Not available','无结果'],failed:['Failed','计算失败']};
 const chip=s=>s&&s!=='valid'?E('span','state '+s,two(states[s])):'';
 const causes={

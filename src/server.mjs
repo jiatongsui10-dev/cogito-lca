@@ -33,6 +33,8 @@ import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
 import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
+import {parse as parseFormula} from './core/formula.mjs';
+import {settle as settleStudy} from './core/optimise.mjs';
 import {balance,suggestion,checkComposition} from './core/balance.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
@@ -45,7 +47,7 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','optimise.vary','optimise.keep','optimise.adopt','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
@@ -219,6 +221,41 @@ export async function startServer({dir,port=0}){
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
+    'optimise.view'(a){
+      const o=db().need(a.type,a.id),root=engine.target(a).process,kept=store.meta('optimum:'+a.id);
+      return {study:o.optimisation,lastChange:o.lastChange||'',result:kept?JSON.parse(kept):null,currencies:store.all('Currency').map(c=>({id:c['@id'],code:c.code||c.name})),process:{id:root['@id'],name:root.name},
+        inputs:(root.exchanges||[]).filter(e=>e.isInput&&!e.isQuantitativeReference).map(e=>({id:e.internalId,name:e.flow?.name,amount:e.amount,unit:e.unit?.name,formula:e.amountFormula||''}))};
+    },
+    // An amount becomes a parameter with the same value, so an optimisation or a scenario can change it.
+    'optimise.vary'(a){
+      const p=db().need('Process',a.process),taken=new Set([...(p.parameters||[]),...store.all('Parameter').filter(x=>x.parameterScope!=='PROCESS_SCOPE')].map(x=>x.name.toLowerCase())),made=[];p.parameters??=[];
+      for(const id of a.items||[]){
+        const e=p.exchanges?.find(e=>e.internalId===id);if(!e)throw invalid('This exchange no longer exists');if(e.amountFormula?.trim())continue;
+        let base=String(e.flow?.name||'').replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^[_\p{N}]+|_+$/gu,'').slice(0,40).replace(/_+$/,'').toLowerCase()||'amount',name,i=1;const free=n=>{if(taken.has(n))return false;try{return parseFormula(n).id===n;}catch{return false;}};
+        do name=i===1?base:base+'_'+i;while(!free(name)&&++i<1000);
+        taken.add(name);p.parameters.push({'@type':'Parameter','@id':newId(),name,parameterScope:'PROCESS_SCOPE',isInputParameter:true,value:e.amount,description:(e.flow?.name||'')+(e.unit?.name?', '+e.unit.name:'')});e.amountFormula=name;made.push({key:p['@id']+'::'+name,name,process:p.name,value:e.amount});
+      }
+      if(!made.length)throw invalid('Choose at least one amount without a formula');
+      p.version=nextVersion(p.version);check(store,p);return {batch:store.commit('Amounts as parameters: '+p.name,'person',[{type:'Process',id:p['@id'],object:p}]),made};
+    },
+    'optimise.keep'(a){const o=db().need(a.type,a.id),r=runs.need(a.run);if(r.kind!=='optimise'||!r.result)throw invalid('This simulation is no longer in memory. Run it again.');store.meta('optimum:'+o['@id'],JSON.stringify(r.result));return {};},
+    // A solution becomes a scenario of its own, calculated again now. In a product system it can also become a parameter set. The baseline stays.
+    'optimise.adopt'(a){
+      const n=String(a.name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
+      const kept=JSON.parse(db().meta('optimum:'+a.id)||'null');if(!kept||kept.id!==a.result)throw invalid('This result was replaced by a newer one');
+      const point=kept.points[a.point];if(!point)throw invalid('This solution does not exist');
+      const x=a.x&&(point.others||[])[a.x-1]||point.x,setup={...kept.setup,parameters:{...kept.setup.parameters,...x}},r=engine.calculate(setup);engine.results.delete(r.id);
+      const change=point.impacts.map(i=>{const v=r.impacts.find(c=>c.id===i.id)?.amount;return {name:r.impacts.find(c=>c.id===i.id)?.name||i.id,before:i.amount,now:v??null};}).filter(c=>!(Math.abs(c.now-c.before)<=1e-6*Math.max(Math.abs(c.now),Math.abs(c.before))));
+      if(change.length&&!a.anyway)return {changed:change.slice(0,20)};
+      let batch=null;
+      if(a.set&&kept.setup.target.type==='ProductSystem'){
+        const s=store.need('ProductSystem',kept.setup.target.id),sets=s.parameterSets??=[];if(sets.some(q=>q.name===n))throw invalid('Parameter set "'+n+'" is listed twice');if(!sets.length)sets.push({name:'Baseline',isBaseline:true,parameters:[]});
+        const from=sets.find(q=>q.name===kept.setup.target.set)||sets.find(q=>q.isBaseline)||sets[0],same=(q,key)=>((q.context?.['@id']?q.context['@id']+'::':'')+q.name).toLowerCase()===key.toLowerCase();
+        sets.push({name:n,description:'Solution of an optimisation, '+kept.at.slice(0,10),isBaseline:false,parameters:[...structuredClone(from.parameters||[]).filter(q=>!Object.keys(setup.parameters).some(k=>same(q,k))),...Object.entries(setup.parameters).map(([k,value])=>{const i=k.indexOf('::'),p=i<0?null:store.get('Process',k.slice(0,i));return {name:i<0?k:k.slice(i+2),value,...(p&&{context:{'@type':'Process','@id':p['@id'],name:p.name}})};})]});
+        s.version=nextVersion(s.version);check(store,s);batch=store.commit('Parameter set '+n,'person',[{type:'ProductSystem',id:s['@id'],object:s}]);
+      }
+      return {...this['scenario.save']({setup,name:n}),batch};
+    },
     'balance.run':a=>{db();return balance(engine,a);},
     // Compositions are written on the flows, so every balance uses the same ones.
     'balance.flows'(a){
@@ -316,7 +353,7 @@ export async function startServer({dir,port=0}){
     },
     'result.save'(a){db();const o=dataSet(engine,a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
-    'runs.start':a=>{db();if(!['uncertainty','range','validate'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
+    'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');return {rows:[['Run',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')')],...r.rows[0].values.map((_,i)=>[i+1,...r.rows.map(x=>x.values[i])])]};},
