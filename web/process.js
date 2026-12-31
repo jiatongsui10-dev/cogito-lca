@@ -3,6 +3,7 @@ import {flash} from './motion.js';
 import {open,askAssistant} from './app.js';
 import {refOf,text,long,numeric,formulaInput,date,word,check,refField,refList,head,grid,removeButton,section,uncertaintyFields,uncertaintyText,parameterTable,sheetKeys,dqSystem,dqFields,dqSpread} from './forms.js';
 import {inventoryWizard} from './inventory.js';
+import {showEvidence} from './paper.js';
 
 const methods={PHYSICAL_ALLOCATION:['Physical','物理'],ECONOMIC_ALLOCATION:['Economic','经济'],CAUSAL_ALLOCATION:['Causal','因果']};
 export function processFields(page,o,touch,{flows,review,places={}},tab){
@@ -69,6 +70,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
         draft.uncertainty={'@type':'Uncertainty',distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:e.amount,geomSd:+dqSpread(system,draft.dqEntry,draft.baseUncertainty).toPrecision(8)};unsure.repaint();})),spread]:E('p','note',L('Choose a system for inputs and outputs under "Data quality" on the process page.','请在过程页面的「数据质量」中为输入输出选择体系。')),
       E('h3',{},L('Evidence','出处')),E('div','grid3',refField(L('Source','来源'),proof,'source','Source',nothing),text(L('Page','页码'),proof,'page',nothing),text(L('Table or figure','表或图'),proof,'table',nothing)),long(L('Quoted text','原文'),proof,'quote',nothing),
       proof.original&&E('p','note',L('Original value: ','原始数值：')+proof.original.amount+' '+proof.original.unit+(proof.original.factor!==1?' × '+number(proof.original.factor,8):'')+(proof.original.note?' ('+proof.original.note+')':'')),
+      e.evidence?.source?.['@id']&&e.evidence.quote&&button(L('Show in the paper','在文献中查看'),()=>{d.close();showEvidence(e.evidence);},'small'),
       check(L('Checked against the source','已与来源核对'),proof,'checked',nothing),
       refField(L('Location of this input or output','此输入或输出的地点'),draft,'location','Location',nothing)
     ].flat(),[button(L('Cancel','取消'),()=>d.close()),button(L('Apply','应用'),()=>{

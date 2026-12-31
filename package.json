@@ -20,7 +20,8 @@
     "@modelcontextprotocol/sdk": "^1.12.0",
     "isomorphic-git": "^1.47.2",
     "jsts": "2.12.1",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -39,6 +40,10 @@
       "desktop/**",
       "LICENSE",
       "!node_modules/.cache/**",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/{web,types,image_decoders,wasm,iccs}/**",
+      "!node_modules/pdfjs-dist/build/{pdf,pdf.renderer,pdf.sandbox,pdf.worker,pdf.renderer.min,pdf.sandbox.min}.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/{pdf.min,pdf.renderer,pdf.sandbox,pdf.renderer.min,pdf.sandbox.min,pdf.worker.min}.mjs",
       "!**/*.{map,md,ts}"
     ],
     "win": {

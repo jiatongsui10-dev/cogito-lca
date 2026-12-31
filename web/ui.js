@@ -6,6 +6,8 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^This PDF is protected by a password$/,'此 PDF 受密码保护'],[/^This PDF cannot be read$/,'无法读取此 PDF'],[/^This PDF has more than 2,000 pages$/,'此 PDF 超过 2,000 页'],[/^Attach the paper to this source first$/,'请先将文献添加为该来源的附件'],[/^Only PDF, text, CSV and Excel files can be read$/,'只能读取 PDF、文本、CSV 和 Excel 文件'],
+  [/^Choose pages from 1 to (\d+)$/,'请选择第 1 至 $1 页'],[/^This page does not exist$/,'此页不存在'],[/^Nothing is left of this proposal\. Dismiss it instead$/,'此提案已无内容，请直接放弃'],[/^This row is no longer in the proposal$/,'此行已不在提案中'],
   [/^The (moisture|purity) of "(.+)" must lie between 0 and 100%$/,'「$2」的含水率和纯度须在 0 至 100% 之间'],[/^With a moisture of 100% "(.+)" holds no dry matter$/,'含水率为 100% 时「$1」不含干物质'],[/^The density of "(.+)" must be positive$/,'「$1」的密度必须为正数'],[/^The formula of "(.+)" cannot be read: (.*)$/,'无法识别「$1」的化学式：$2'],
   [/^"(.*)" is not a chemical element$/,'「$1」不是化学元素'],[/^"(.+)" is listed twice in "(.+)"$/,'「$2」中重复列出了 $1'],[/^The content of (.*) in "(.+)" needs a number and a unit$/,'请填写「$2」中 $1 的含量数值和单位'],[/^The contents of "(.+)" add up to more than 100%$/,'「$1」的含量合计超过 100%'],
   [/^Choose 1 to 30 elements$/,'请选择 1 至 30 个元素'],[/^A tolerance cannot be negative$/,'容差不能为负'],[/^The change of stock of "(.+)" needs a number$/,'请填写「$1」的库存变化数值'],[/^A flow in the stock is not in this database$/,'库存中的流不在当前数据库中'],

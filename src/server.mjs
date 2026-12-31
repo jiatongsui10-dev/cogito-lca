@@ -38,12 +38,14 @@ import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
 import {readSheet} from './files/sheet.mjs';
+import {readPaper,readerFile,readable} from './files/paper.mjs';
+import {judged,amended,shared} from './ai/evidence.mjs';
 import {lookUp} from './bridge/pubchem.mjs';
 
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','paper.share','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
@@ -135,7 +137,7 @@ export async function startServer({dir,port=0}){
     list:a=>db().list(a.type,{query:a.query||'',limit:Math.min(a.limit||5000,100000),offset:a.offset||0}),
     get(a){
       const o=withNames(db(),db().need(a.type,a.id));
-      if(a.type==='Source')return {object:o,file:store.attached(a.id)};
+      if(a.type==='Source'){const file=store.attached(a.id);return {object:o,file:file&&{...file,readable:readable(file.name)}};}
       // Elementary flows with the same name differ only in their folder.
       const places=list=>{const q=store.db.prepare("SELECT category FROM objects WHERE type='Flow' AND id=?");return Object.fromEntries((list||[]).filter(e=>e.flow?.['@id']).map(e=>[e.flow['@id'],q.get(e.flow['@id'])?.category||'']));};
       if(a.type==='ImpactCategory')return {object:o,places:places(o.impactFactors)};
@@ -383,6 +385,18 @@ export async function startServer({dir,port=0}){
     },
     'ai.view':a=>assistant.view(a.id),
     'ai.stop':a=>{assistant.stop(a.id);return {};},
+    // What the assistant may read of a paper, page by page. Nothing is shared before a person says so.
+    async 'paper.view'(a){const p=await readPaper(db(),a.id);return {name:p.name,digest:p.digest,pages:p.pages.map(({page,label,text})=>({page,label,length:text.length})),shared:shared(store,a.id),pdf:/\.pdf$/i.test(p.name)};},
+    async 'paper.page'(a){const p=(await readPaper(db(),a.id)).pages.find(p=>p.page===a.page);if(!p)throw invalid('This page does not exist');return p;},
+    async 'paper.share'(a){
+      const p=await readPaper(db(),a.id),last=p.pages.length,from=Math.round(a.from||1),to=Math.round(a.to||last);if(!a.off&&!(from>=1&&from<=to&&to<=last))throw invalid('Choose pages from 1 to '+last);
+      store.meta('paper:'+a.id,a.off?'':from+'-'+to);return {};
+    },
+    'ai.rows':a=>judged(db(),assistant.proposal(a.id).proposal),
+    async 'ai.amend'(a){
+      const {run,proposal:p}=assistant.proposal(a.id);if(p.state!=='open')throw invalid('This proposal was already answered');if(run.database!==name)throw invalid('This proposal belongs to the database "'+run.database+'"');
+      const operations=amended(p.operations,a.changes||{});p.plan=plan(store,operations);p.steps=p.plan.steps;p.operations=operations;run.notify?.();return judged(store,p);
+    },
     'ai.accept'(a){
       const {run,proposal:p}=assistant.proposal(a.id);
       if(p.state!=='open')throw invalid('This proposal was already answered');
@@ -418,7 +432,7 @@ export async function startServer({dir,port=0}){
         const run=assistant.byToken(req.headers['x-run']);
         if(!run||run.state!=='running'||run.database!==name)return send(403,{error:'This conversation has ended'});
         const {name:tool,args}=JSON.parse(await body(req,5e6));
-        return send(200,callTool({store:db(),engine,run},tool,args));
+        return send(200,await callTool({store:db(),engine,run},tool,args));
       }
       if(req.method==='POST'){
         if(!same(req.headers['x-key'],secret))return send(403,{error:'Reload the window'});
@@ -448,6 +462,10 @@ export async function startServer({dir,port=0}){
         if(!f)return send(404,{error:'Not found'});
         // Always saved, never shown: an attached page must not run with the rights of this program.
         res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name)});return res.end(f.data);
+      }
+      if(url.pathname.startsWith('/reader/')){
+        const from=readerFile(url.pathname.slice(8)),data=from&&await readFile(from).catch(()=>null);if(!data)return send(404,{error:'Not found'});
+        res.writeHead(200,{'Content-Type':from.endsWith('.mjs')?mime['.js']:'application/octet-stream','X-Content-Type-Options':'nosniff'});return res.end(data);
       }
       const asset=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if(!/^[\w-]+\.(html|js|css|svg)$/.test(asset))return send(404,{error:'Not found'});

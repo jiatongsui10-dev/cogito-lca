@@ -23,12 +23,12 @@ export class Connections{
     const {store,engine}=this.context();
     if(!this.aiAllowed())throw invalid('Allow AI programs to read this database in Cogito LCA first');
     const run=this.outside(),kept=engine.results,started=Date.now();engine.results=run.kept;
-    try{const r=callTool({store,engine,run},tool,args);this.note('ai',tool,Date.now()-started);return r;}
+    try{const r=callTool({store,engine,run},tool,args);if(r instanceof Promise)return r.then(v=>{this.note('ai',tool,Date.now()-started);return v;},e=>{this.note('ai',tool,Date.now()-started,e.message);throw e;});this.note('ai',tool,Date.now()-started);return r;}
     catch(e){this.note('ai',tool,Date.now()-started,e.message);throw e;}
     finally{run.kept=engine.results;engine.results=kept;}
   }
   reset(){this.rpc.forget();this.run=null;}
-  view(){return {...this.options,open:!!this.server,used:this.used||null,proposals:(this.run?.proposals||[]).map(({plan,...p})=>p)};}
+  view(){return {...this.options,open:!!this.server,used:this.used||null,proposals:(this.run?.proposals||[]).map(({plan,operations,...p})=>p)};}
   async start(options={}){
     const next={port:Math.round(+options.port||8080),scripts:!!options.scripts,ai:!!options.ai,write:!!options.write};
     if(!(next.port>=1024&&next.port<=65535))throw invalid('Choose a port from 1024 to 65535');
