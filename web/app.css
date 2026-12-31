@@ -414,6 +414,12 @@ dialog footer{justify-content:flex-end;gap:8px;border-top:1px solid var(--line)}
   #app>header .btn:not(.primary) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #app>header .btn:not(.primary){padding:6px 9px}
 }
+/* In a narrow window the assistant lies over the page instead of squeezing it. */
+@media(max-width:1060px){
+  #app,#app.no-side{grid-template-columns:232px minmax(0,1fr)}
+  aside{position:fixed;inset:50px 0 0 auto;width:320px;z-index:20;background:var(--surface);box-shadow:0 12px 40px #0003;transition:transform .26s var(--ease),visibility .26s}
+  .no-side aside{transform:translateX(105%);box-shadow:none}
+}
 @media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop,::details-content{transition:none!important;animation:none!important}}
 
 .state{display:inline-block;margin-left:8px;padding:0 7px;border-radius:9px;font-size:11px;line-height:18px;font-weight:500;letter-spacing:0;background:var(--warnbg);color:var(--warn);white-space:nowrap;vertical-align:middle}
@@ -518,7 +524,7 @@ small.inline{display:inline}
 .report h1{margin:22px 0 4px}
 .report-meta{color:var(--ink2)}
 .prose{white-space:pre-wrap;max-width:76ch}
-.report-table td{vertical-align:top}
+.report-table td{vertical-align:top}.report-table td:first-child{min-width:132px}.report-table td:nth-child(2):not(.num){min-width:76px}
 .variants td input[type=checkbox]{width:auto;margin-right:8px}
 
 /* Database */

@@ -250,6 +250,7 @@ addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()===
 
 nav=E('nav',{});tabbar=E('div',{class:'tabs',hidden:true});stage=E('div','stage');side=E('aside',{});
 root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);
+if(matchMedia('(max-width:1060px)').matches)showSide(false);
 assistant=assistantPanel(side);
 try{
   app.state=await call('state');if(app.state.language)ui.language=app.state.language;applyTheme();
