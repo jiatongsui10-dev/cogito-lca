@@ -99,8 +99,10 @@ export function modelSection(o,touch,tab){
     const svg=S('svg',{class:'canvas',tabindex:0,role:'group','aria-label':L('Diagram of the supply chain','供应链图')}),world=S('g',{'data-view':''}),lines=S('g'),boxes=S('g'),notes=S('g');svg.append(world);if(m.height)svg.style.height=m.height;world.append(lines,boxes,notes);
     const bounds=()=>{const all=[...pos.values()].map(p=>[p.x,p.y,W,H]).concat((o.layout?.notes||[]).map(n=>[n.x,n.y,180,60])),x=Math.min(...all.map(a=>a[0]))-34,y=Math.min(...all.map(a=>a[1]))-24;return {x,y,width:Math.max(...all.map(a=>a[0]+a[2]))+34-x,height:Math.max(...all.map(a=>a[1]+a[3]))+24-y};};
     const size=()=>({w:svg.clientWidth||900,h:svg.clientHeight||440}),place=()=>world.setAttribute('transform',`translate(${m.x} ${m.y}) scale(${m.scale})`);
-    const fit=()=>{const b=bounds(),w=size().w;svg.style.height=m.height=Math.round(Math.min(Math.max(b.height*Math.min(1,w/b.width)+24,260),innerHeight*.6))+'px';const h=size().h;m.scale=Math.min(1,Math.max(.15,Math.min(w/b.width,h/b.height)));m.x=(w-b.width*m.scale)/2-b.x*m.scale;m.y=(h-b.height*m.scale)/2-b.y*m.scale;place();};
-    const zoom=(by,px=size().w/2,py=size().h/2)=>{const s=Math.min(2.5,Math.max(.1,m.scale*by));m.x=px-(px-m.x)*s/m.scale;m.y=py-(py-m.y)*s/m.scale;m.scale=s;place();};
+    const fit=()=>{const b=bounds(),w=size().w;svg.style.height=m.height=Math.round(Math.min(Math.max(b.height*Math.min(1,w/b.width)+24,260),innerHeight*.6))+'px';const h=size().h;m.scale=Math.min(1,Math.max(.15,Math.min(w/b.width,h/b.height)));m.x=(w-b.width*m.scale)/2-b.x*m.scale;m.y=(h-b.height*m.scale)/2-b.y*m.scale;m.fitted=svg.clientWidth;place();};
+    const zoom=(by,px=size().w/2,py=size().h/2)=>{const s=Math.min(2.5,Math.max(.1,m.scale*by));m.x=px-(px-m.x)*s/m.scale;m.y=py-(py-m.y)*s/m.scale;m.scale=s;m.fitted=0;place();};
+    // A diagram that was fitted stays fitted when its room changes. One that a person zoomed or moved stays as they left it.
+    new ResizeObserver(()=>{if(m.svg===svg&&m.fitted&&svg.clientWidth&&svg.clientWidth!==m.fitted)fit();}).observe(svg);
     const curve=(a,b)=>{const x1=a.x+W,y1=a.y+H/2,x2=b.x,y2=b.y+H/2,c=Math.max(46,Math.abs(x2-x1)/2);return x2>x1?`M${x1} ${y1} C${x1+c} ${y1} ${x2-c} ${y2} ${x2} ${y2}`:`M${x1} ${y1} C${x1+70} ${y1+60} ${x2-70} ${y2+60} ${x2} ${y2}`;};
     const wire=()=>lines.replaceChildren(...edges.map(e=>S('path',{d:curve(pos.get(e.from),pos.get(e.to)),class:'edge'+(e.rows.every(r=>r.credit)?' negative':'')+(m.selected===e.from||m.selected===e.to?' on':'')},S('title',{},e.rows.map(r=>r.name).join('\n')))));wire();
     const spot=e=>{const r=svg.getBoundingClientRect();return {x:(e.clientX-r.left-m.x)/m.scale,y:(e.clientY-r.top-m.y)/m.scale};};
@@ -136,7 +138,7 @@ export function modelSection(o,touch,tab){
       const g=S('g',{class:'memo',tabindex:0,role:'button','aria-label':L('Note: ','备注：')+n.text,transform:`translate(${n.x} ${n.y})`},S('rect',{width:200,height:rows.length*17+16,rx:4}),...rows.map((t,k)=>S('text',{x:10,y:21+k*17},t)));
       const q={x:n.x,y:n.y},change=()=>noteDialog(n);g.addEventListener('pointerdown',e=>drag(e,(dx,dy)=>{q.x=n.x+dx;q.y=n.y+dy;g.setAttribute('transform',`translate(${q.x} ${q.y})`);},far=>{if(far)edit(()=>{o.layout={...o.layout,notes:o.layout.notes.map(z=>z===n?{...n,x:Math.round(q.x),y:Math.round(q.y)}:z)};});else change();}));g.addEventListener('keydown',e=>{if(e.key==='Enter')change();});notes.append(g);
     }
-    svg.addEventListener('pointerdown',e=>{const x=m.x,y=m.y;drag(e,(dx,dy)=>{m.x=x+dx*m.scale;m.y=y+dy*m.scale;place();},far=>{if(!far&&m.selected)choose(null);});});
+    svg.addEventListener('pointerdown',e=>{const x=m.x,y=m.y;drag(e,(dx,dy)=>{m.x=x+dx*m.scale;m.y=y+dy*m.scale;m.fitted=0;place();},far=>{if(!far&&m.selected)choose(null);});});
     // The wheel scrolls the page, and zooms the diagram with Ctrl or a pinch.
     svg.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.004),e.clientX-r.left,e.clientY-r.top);},{passive:false});
     svg.addEventListener('keydown',e=>{

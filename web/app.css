@@ -146,6 +146,7 @@ main{min-width:0;min-height:0;display:flex;flex-direction:column}
 .result-head p,.result-head h1{margin:0}
 .result-head strong{font-size:15px}
 .actions{display:flex;gap:6px;flex-wrap:wrap}
+.actions .btn .glyph{width:14px;height:14px}
 .result-head .actions{margin-left:-9px;gap:2px}
 .result-head .actions .btn{padding-inline:9px;gap:6px;font-size:12.5px;border-color:transparent;background:none;box-shadow:none;color:var(--ink2)}
 .result-head .actions .btn:hover{background:var(--well);color:var(--ink)}
@@ -220,6 +221,18 @@ a.btn{color:inherit;text-decoration:none}
 .setup>.check{margin-bottom:14px;height:28px;align-items:center;padding:0;white-space:nowrap}
 .setup.few>.field{flex:0 1 260px}
 .setup>.btn{margin-bottom:14px}
+/* The settings of a calculation in one line, once there is a result */
+.setup-top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.setup-line{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;background:none;padding:7px 11px;text-align:left;cursor:pointer;color:var(--ink2);transition:background-color var(--quick)}
+.setup-line:hover{background:var(--surface)}
+.setup-line .glyph{width:14px;height:14px;transition:transform .18s var(--ease)}
+.setup-line[aria-expanded=true] .glyph{transform:rotate(90deg)}
+.setup-words{flex:1;min-width:0;overflow-wrap:anywhere}.setup-words strong{font-weight:600;color:var(--ink);margin-right:6px}
+.setup-change{flex:none;color:var(--accent)}
+.starts{margin-top:26px;max-width:720px}
+.start{display:flex;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 8px;text-align:left;cursor:pointer;transition:background-color var(--quick)}
+.start:hover{background:var(--surface)}.start .glyph{color:var(--ink3)}.start:is(:hover,:focus-visible) .glyph:last-child{color:var(--accent)}
+.start span{flex:1;min-width:0;overflow-wrap:anywhere}
 .parameters>details{margin:0 0 12px;border:1px solid var(--line);border-radius:9px}
 .parameters summary{padding:8px 11px;border-radius:9px}
 .parameters summary:hover{background:var(--surface)}
@@ -258,6 +271,14 @@ tr.faded{opacity:.6}
 .exchanges .grid th:last-child{width:64px}
 .exchanges .grid td:last-child{white-space:nowrap;text-align:right;padding-right:0}
 .exchanges .grid td:last-child .btn{padding-inline:5px}
+/* A row is one line high. The kind of flow has its place kept, so nothing moves when it appears. */
+.exchanges .grid td{padding-block:3px}
+.flow-cell>div{display:flex;align-items:baseline;gap:8px}.flow-cell>div>span{min-width:0}
+.flow-cell>div:not(:has(>.quiet)){display:block}
+.flow-cell .facts{display:inline;margin-left:4px}
+.flow-cell .quiet{flex:0 1000 auto;min-width:0;overflow:hidden;white-space:nowrap;opacity:0;transition:opacity var(--quick)}
+tr:is(:hover,:focus-within) .quiet{opacity:1}
+@media(hover:none){.flow-cell .quiet{opacity:1}}
 .facts{color:var(--accent)}
 .grid.starred th:first-child{width:30px}
 .grid.starred th:nth-child(3){width:21%}
@@ -344,6 +365,9 @@ table.review .btn.pickfield{max-width:270px}
 .network svg{display:block;margin:auto}
 .edge{fill:none;stroke:var(--accent);opacity:.42;transition:opacity .15s}
 .edge.negative{stroke:var(--credit);stroke-dasharray:14 3}
+.edge.credit{opacity:.75}
+.hatch-ground{fill:var(--credit);fill-opacity:.2}
+.hatch-line{fill:var(--credit);fill-opacity:.75}
 .node{cursor:pointer;transition:opacity .15s}
 .node rect{fill:var(--raised);stroke:var(--edge);stroke-width:1;transition:stroke .15s}
 .node:hover rect,.node:focus rect,.node.root rect{stroke:var(--accent);stroke-width:1.5}
@@ -424,6 +448,10 @@ dialog footer{justify-content:flex-end;gap:8px;border-top:1px solid var(--line)}
 .check{display:flex;gap:8px;align-items:baseline;padding:4px 0}
 .check small{margin-left:auto}
 .remote .pick-list{max-height:220px;margin-bottom:8px}
+.menu{position:fixed;inset:auto;margin:0;min-width:172px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--ink);box-shadow:var(--float)}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:6px;background:none;padding:7px 10px;text-align:left;cursor:pointer}
+.menu button:is(:hover,:focus-visible){background:var(--chosen);outline-offset:-2px}
+.menu .glyph{color:var(--ink3)}.menu .danger,.menu .danger .glyph{color:var(--err)}.menu .danger:not(:first-child){margin-top:4px;box-shadow:0 -1px var(--line)}
 .toast{position:fixed;bottom:24px;left:0;right:0;margin:auto;width:fit-content;max-width:min(80vw,640px);background:#22262e;color:#f5f6f8;padding:9px 10px 9px 15px;min-height:40px;border-radius:11px;display:flex;gap:16px;align-items:center;z-index:9;box-shadow:var(--float)}
 :root[data-theme=dark] .toast{background:#3a3a3f}
 .toast .btn{background:rgb(255 255 255/.12);border-color:transparent;box-shadow:none;color:inherit}
@@ -568,6 +596,9 @@ input.short{width:90px}
 .ticks{display:grid;gap:4px;max-height:300px;overflow:auto;margin-bottom:12px}
 .find input{font-size:15px;padding:9px 13px;max-width:640px}
 .found{margin-top:18px}
+.command-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 10px;margin:0 -9px}
+.command{display:flex;align-items:center;gap:10px;border:0;border-radius:7px;background:none;padding:7px 9px;text-align:left;cursor:pointer;color:var(--ink);transition:background-color var(--quick)}
+.command .glyph{color:var(--ink3)}.command:hover{background:var(--chosen)}
 .databases,.page>div>.row{margin-bottom:12px}
 .code,.copyable pre,.output{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;tab-size:4}
 .code{white-space:pre;overflow:auto;padding:10px 12px;border-radius:9px;margin-bottom:10px}

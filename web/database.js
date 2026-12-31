@@ -1,6 +1,6 @@
-import {L,E,call,sheet,button,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
+import {ui,L,E,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
 import {online} from './online.js';
-import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase} from './app.js';
+import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase,commands} from './app.js';
 import {glide} from './motion.js';
 import {removeButton} from './forms.js';
 import {follow} from './analysis.js';
@@ -231,12 +231,29 @@ async function move(at,s,tab){
 }
 
 // Finds something in every kind of data.
+// Finds data, and what can be done. Both languages find an action, whichever the window shows.
 export function findPage(tab){
-  const s=tab.state??={query:''},out=E('div',{});let timer,seq=0;
+  const s=tab.state??={query:''},out=E('div',{}),acts=E('div','commands');let timer,seq=0;
+  const paint=()=>{
+    const q=s.query.trim().toLowerCase(),words=q.split(/\s+/).filter(Boolean),{here,all}=commands(),was=ui.language;
+    // The names in the other language, so that "dark" and "深色" both work.
+    ui.language=was==='zh'?'en':'zh';const other=commands();ui.language=was;
+    const fits=(list,twin)=>list.filter((c,i)=>words.every(w=>[c.label,twin[i].label,c.also].join(' ').toLowerCase().includes(w)));
+    const group=(title,list)=>list.length>0&&E('section',{},E('h3',{},title),E('div','command-list',list.map(c=>E('button',{type:'button',class:'command',onclick:()=>{c.run();if(c.stay)paint();}},icon(c.icon),E('span',{},c.label)))));
+    fill(acts,here&&group(L('On the page ','页面操作：')+(was==='zh'?'「'+here.title+'」':'"'+here.title+'"'),fits(here.list,other.here.list)),group(L('Actions','操作'),fits(all,other.all)));
+  };
   const load=attempt(async()=>{
-    const n=++seq;if(!s.query.trim()){out.replaceChildren();return;}const found=await call('find',{query:s.query});if(n!==seq)return;
-    fill(out,found.length?found.map(g=>E('section','found',E('h3',{},kindName(g.type)+' ',E('small',{},g.count.toLocaleString())),E('ul','problems',g.rows.map(r=>E('li',{},link(g.type,r.id,r.name),E('small',{},' '+[two(flowTypes[r.flowType]),r.location,r.code,r.category].filter(Boolean).join(' · '))))),g.count>g.rows.length&&E('p','note',L((g.count-g.rows.length).toLocaleString()+' more. Add another word to narrow it down.','另有 '+(g.count-g.rows.length).toLocaleString()+' 条，可增加关键词缩小范围。')))):E('p','empty',L('Nothing found','没有找到')));
+    paint();const n=++seq;if(!s.query.trim()){out.replaceChildren();return;}const found=await call('find',{query:s.query});if(n!==seq)return;
+    fill(out,found.length?found.map(g=>E('section','found',E('h3',{},kindName(g.type)+' ',E('small',{},g.count.toLocaleString())),E('ul','problems',g.rows.map(r=>E('li',{},link(g.type,r.id,r.name),E('small',{},' '+[two(flowTypes[r.flowType]),r.location,r.code,r.category].filter(Boolean).join(' · '))))),g.count>g.rows.length&&E('p','note',L((g.count-g.rows.length).toLocaleString()+' more. Add another word to narrow it down.','另有 '+(g.count-g.rows.length).toLocaleString()+' 条，可增加关键词缩小范围。')))):acts.childNodes.length?'':E('p','empty',L('Nothing found','没有找到')));
   });
-  const input=E('input',{type:'search',value:s.query,placeholder:L('Name, folder, place, code or ID','名称、分类、地点、代码或 ID'),'aria-label':L('Search all data','搜索全部数据'),oninput:e=>{s.query=e.target.value;clearTimeout(timer);timer=setTimeout(load,180);}});
-  fill(tab.node,E('h1',{},L('Search all data','搜索全部数据')),E('div','find',input),out);setTimeout(()=>input.focus());return load();
+  const input=E('input',{type:'search',value:s.query,placeholder:L('Name, folder, place, code, ID or an action','名称、分类、地点、代码、ID 或操作'),'aria-label':L('Search all data and actions','搜索全部数据和操作'),oninput:e=>{s.query=e.target.value;paint();clearTimeout(timer);timer=setTimeout(load,180);}});
+  // Down goes into the list and up comes back. Enter takes the first entry, but only once something was typed.
+  const rows=()=>[...tab.node.querySelectorAll('.command,.found .link')];
+  tab.node.onkeydown=e=>{
+    if(e.isComposing)return;const list=rows(),at=list.indexOf(document.activeElement);
+    if(e.key==='Enter'&&e.target===input){if(s.query.trim()&&acts.querySelector('.command')){e.preventDefault();acts.querySelector('.command').click();}else if(s.query.trim()&&list[0]){e.preventDefault();list[0].click();}}
+    else if(e.key==='ArrowDown'&&at<list.length-1){e.preventDefault();list[at+1].focus();}else if(e.key==='ArrowUp'&&at>=0){e.preventDefault();(list[at-1]||input).focus();}
+  };
+  tab.again=()=>{paint();input.focus();input.select();};
+  fill(tab.node,E('h1',{},L('Search and actions','搜索与操作')),E('div','find',input),acts,out);setTimeout(()=>input.focus());return load();
 }

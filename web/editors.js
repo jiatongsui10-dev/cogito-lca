@@ -1,5 +1,5 @@
 import {compositionSection} from './balance.js';
-import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,two,kindName,mark as labelled} from './ui.js';
+import {L,E,call,button,field,select,number,toast,attempt,ask,picker,flowTypes,two,kindName,menu,mark as labelled} from './ui.js';
 import {open,close,refresh,reloadTabs,dropTabs} from './app.js';
 import {refOf as plain,line,text as textField,check,refField,grid,head,removeButton,numeric,section,uncertaintyFields} from './forms.js';
 import {records,blanks} from './records.js';
@@ -22,21 +22,25 @@ export async function editor(tab,{create,preset}={}){
   tab.save=keep;
   const saveButton=button(L('Save','保存'),keep,'primary',{disabled:!tab.dirty});
   const touch=()=>{tab.changed();saveButton.disabled=false;};
-  const remove=o['@id']&&button(L('Delete','删除'),attempt(async()=>{
+  const remove=attempt(async()=>{
     if(!await ask(L('Delete','删除'),L('Delete "'+o.name+'"? You can undo this in the history.','删除「'+o.name+'」？可在修改记录中撤销。'),L('Delete','删除')))return;
     await call('remove',{type:tab.kind,id:o['@id']});tab.dirty=false;await close(tab);await refresh();reloadTabs();
-  }));
+  });
   const name=E('input',{class:'title',value:o.name||'',placeholder:L('Name','名称'),maxLength:255,'aria-label':L('Name','名称'),oninput:e=>{o.name=e.target.value;touch();}});
   const actions=E('div','actions');
   page.append(E('div','page-head',name,actions));
   const text=(label,key,area)=>field(label,E(area?'textarea':'input',{value:o[key]||'',oninput:e=>{o[key]=e.target.value;touch();}}));
-  const copy=o['@id']&&button(L('Copy','复制'),attempt(async()=>{
+  const copy=attempt(async()=>{
     if(tab.dirty)throw Error(L('Save the changes first','请先保存修改'));
     const r=await call('copy',{type:tab.kind,id:o['@id']});await refresh();open(tab.kind,r.id,r.name);
-  }));
-  actions.append(...[...(o['@id']&&['Process','ProductSystem'].includes(tab.kind)?[button(L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}})),button(L('Balance','元素平衡'),()=>open('balance',o['@id'],()=>L('Balance: ','元素平衡：')+o.name,{type:tab.kind})),button(L('Optimise','优化'),()=>open('optimise',o['@id'],()=>L('Optimise: ','优化：')+o.name,{type:tab.kind}))]:[]),copy,remove,saveButton].filter(Boolean));
+  });
+  const model=o['@id']&&['Process','ProductSystem'].includes(tab.kind),calculate=()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now(),target:{type:tab.kind,id:o['@id'],name:o.name}});
+  const further=!o['@id']?[]:[...(model?[{label:L('Balance','元素平衡'),icon:'balance',run:()=>open('balance',o['@id'],()=>L('Balance: ','元素平衡：')+o.name,{type:tab.kind})},{label:L('Optimise','优化'),icon:'optimise',run:()=>open('optimise',o['@id'],()=>L('Optimise: ','优化：')+o.name,{type:tab.kind})}]:[]),{label:L('Copy','复制'),icon:'copy',run:copy}];
+  actions.append(...[further.length>0&&menu(L('More','更多'),[...further,{label:L('Delete','删除'),icon:'trash',run:remove,danger:true}]),model&&button(L('Calculate','计算'),calculate),saveButton].filter(Boolean));
+  // The same actions for the search with Ctrl+K. Deleting is left out: it should not be one wrong Enter away.
+  tab.commands=()=>[{label:L('Save','保存'),icon:'save',run:keep,off:!tab.dirty},...(model?[{label:L('Calculate','计算'),icon:'calculate',run:calculate}]:[]),...further];
   const place=['Process','Flow'].includes(tab.kind);
-  page.append(E('div','grid2',folderField(o,tab.kind,touch),place?refField(L('Location','地点'),o,'location','Location',touch):null));
+  if(tab.kind!=='ProductSystem')page.append(E('div','grid2',folderField(o,tab.kind,touch),place?refField(L('Location','地点'),o,'location','Location',touch):null));
   if(tab.kind==='Flow')flowFields(page,o,touch,loaded,tab);
   if(tab.kind==='Process')processFields(page,o,touch,loaded,tab);
   records[tab.kind]?.(page,o,touch,loaded,tab);
@@ -114,7 +118,7 @@ function flowFields(page,o,touch,{providers=[],usedBy=[]},tab){
 }
 function systemFields(page,o,touch,tab){
   const unit=E('span','unit',o.targetUnit?.name||'');
-  const amount=E('input',{type:'number',step:'any',min:0,value:o.targetAmount??'',oninput:e=>{o.targetAmount=+e.target.value;touch();}});
+  const amount=E('input',{type:'number',step:'any',min:0,value:o.targetAmount??'',oninput:e=>{o.targetAmount=+e.target.value;touch();paint();}});
   const process=button(o.refProcess?.name||L('Choose…','选择…'),()=>picker('Process',L('Reference process','参考过程'),attempt(async r=>{
     const {object:p}=await call('get',{type:'Process',id:r.id}),e=p.exchanges.find(e=>e.isQuantitativeReference);
     if(!e)throw Error(L('This process has no reference flow','该过程没有参考流'));
@@ -123,19 +127,25 @@ function systemFields(page,o,touch,tab){
     paint();process.textContent=p.name;amount.value=e.amount;unit.textContent=e.unit.name;touch();drawChain();
   })),'pickfield');
   const chain=E('div',{}),drawChain=()=>chain.replaceChildren(modelSection(o,touch,tab));
-  const note=E('div','links-note'),paint=()=>{
+  const note=E('div','links-note'),said=E('div',{});
+  // A new system needs its settings first. Afterwards the diagram has the room.
+  if(!o.refProcess)(tab.opened??=new Set()).add('settings');
+  const settings=section(tab,'settings',L('Settings','设置'),'',()=>[E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),E('div','grid2',folderField(o,tab.kind,touch)),note]);
+  const paint=()=>{
     const links=o.processLinks?.length,again=()=>{Object.assign(o,{linking:'lock',processLinks:[],processes:[o.refProcess]});tab.model=null;touch();paint();drawChain();};
     const mode=o.linking==='given'?'given':o.linking==='lock'||o.linksDigest?'lock':'auto';
     const explain={lock:['When you save, the suppliers are chosen once and kept. Later changes elsewhere in the database do not alter the supply chain unnoticed.','保存时选定供应过程并固定下来。之后数据库中的其他改动不会悄悄改变供应链。'],
       auto:['Suppliers are chosen anew at every calculation, from the provider set in each process.','每次计算时都按各过程指定的供应过程重新选择。'],given:['This system has no links. Only the reference process itself is calculated, as in openLCA.','该系统没有链接，只计算参考过程本身，与 openLCA 相同。']};
+    settings.note([o.refProcess?.name,Number.isFinite(o.targetAmount)&&number(o.targetAmount)+' '+(o.targetUnit?.name||''),links||o.processes?.length>1?L((links||0)+' fixed links',(links||0)+' 条固定链接'):mode==='given'?L('no suppliers: only the reference process is calculated','不链接：只计算参考过程本身'):mode==='auto'?L('suppliers chosen at every calculation','每次计算时选择供应过程'):L('suppliers fixed when saved','保存时固定供应过程')].filter(Boolean).join(' · '));
     note.replaceChildren(...links||o.processes?.length>1?[E('p','note',L((links||0)+' fixed links between '+o.processes.length+' processes. Only these links are used.',(links||0)+' 条固定链接，'+o.processes.length+' 个过程。计算只用这些链接。')),button(L('Choose suppliers again','重新选择供应过程'),again,'small')]:
       [field(L('Suppliers','供应过程'),select([['lock',L('Fixed when saved','保存时固定')],['auto',L('Chosen at every calculation','每次计算时选择')],['given',L('No suppliers','不链接')]],mode,e=>{o.linking=e.target.value;delete o.linksDigest;touch();paint();drawChain();})),E('p','note',two(explain[mode]))]);
-    const c=tab.choices;if(!c)return;
-    if(c.error)note.append(E('p','finding warning',L('The suppliers could not be fixed: ','无法固定供应过程：')+say(c.error)));
-    else if(!c.stored)note.append(E('p','finding note',L('This supply chain has '+c.links.toLocaleString()+' links, too many to store in the system. A calculation will tell you if it has changed since now.','该供应链有 '+c.links.toLocaleString()+' 条链接，过多而无法存入系统。若之后发生变化，计算时会提示。')));
-    note.append(...c.warnings.slice(0,30).map(w=>E('div','finding warning',say(w.text)+(w.count>1?' ('+w.count+'×)':''))),...(c.warnings.length>30?[E('p','note',L('and '+(c.warnings.length-30)+' more','另有 '+(c.warnings.length-30)+' 条'))]:[]));
+    // What went wrong with the suppliers is said on the page itself, not inside the folded settings.
+    const c=tab.choices;said.replaceChildren();if(!c)return;
+    if(c.error)said.append(E('p','finding warning',L('The suppliers could not be fixed: ','无法固定供应过程：')+say(c.error)));
+    else if(!c.stored)said.append(E('p','finding note',L('This supply chain has '+c.links.toLocaleString()+' links, too many to store in the system. A calculation will tell you if it has changed since now.','该供应链有 '+c.links.toLocaleString()+' 条链接，过多而无法存入系统。若之后发生变化，计算时会提示。')));
+    said.append(...c.warnings.slice(0,30).map(w=>E('div','finding warning',say(w.text)+(w.count>1?' ('+w.count+'×)':''))),...(c.warnings.length>30?[E('p','note',L('and '+(c.warnings.length-30)+' more','另有 '+(c.warnings.length-30)+' 条'))]:[]));
   };paint();drawChain();
-  page.append(E('div','grid2',field(L('Reference process','参考过程'),process),field(L('Functional amount','功能量'),E('div','row',amount,unit))),note,chain,parameterSets(o,touch,tab));
+  page.append(...o.refProcess?[said,chain,settings]:[settings,said,chain],parameterSets(o,touch,tab));
 }
 function parameterFields(page,o,touch){
   const value=numeric(o,'value',touch,{disabled:o.isInputParameter===false}),unsure=uncertaintyFields(o,o.value);

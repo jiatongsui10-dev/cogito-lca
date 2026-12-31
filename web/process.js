@@ -33,7 +33,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
     if(i<0){i=Math.max(0,list.findIndex(u=>u.reference));e.unit=list[i].unit;e.flowProperty=list[i].flowProperty;}
     sel.value=i;sel.onchange=()=>{const u=list[+sel.value];e.unit=u.unit;e.flowProperty=u.flowProperty;mark();};
   };
-  const facts=e=>[uncertaintyText(e.uncertainty)&&'± '+L('uncertain','不确定性'),(e.costFormula||Number.isFinite(e.costValue))&&(e.costFormula||number(e.costValue))+' '+(e.currency?.name||''),e.dqEntry,e.location?.name,e.evidence&&L('evidence','有出处')].filter(Boolean).join(' · ');
+  const facts=e=>[uncertaintyText(e.uncertainty)&&'±\u00a0'+L('uncertain','不确定性'),(e.costFormula||Number.isFinite(e.costValue))&&(e.costFormula||number(e.costValue))+' '+(e.currency?.name||''),e.dqEntry,e.location?.name,e.evidence&&L('evidence','有出处')].filter(Boolean).join(' · ');
   function row(e){
     const amount=E('input',{'data-col':'amount',value:e.amountFormula||String(e.amount??''),'aria-label':L('Amount or formula','数量或公式'),title:L('A number, or a formula with parameters','数字，或含参数的公式'),oninput:ev=>{
       const v=ev.target.value.trim(),n=Number(v);
@@ -50,9 +50,11 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
       picker('Process',L('Provider of ','供应过程：')+e.flow.name,r=>{if(r.id)e.defaultProvider=refOf('Process',r);else delete e.defaultProvider;provider.textContent=r.name;provider.classList.toggle('faded',!r.id);mark();},{rows:list});
     }),'pickfield'+(e.defaultProvider?'':' faded')):E('span','faded',supply(e)?'':'—');
     const more=E('small','facts',facts(e)),canRef=supply(e),place=places[e.flow['@id']];
+    // "Product" is the usual case and shows on demand. Waste, credits and the place of an elementary flow say something about the row and stay.
+    const usual=type(e)==='PRODUCT_FLOW'&&!isCredit(e),kind=E('small',usual?'quiet':'',type(e)==='ELEMENTARY_FLOW'&&place?place.split('/').slice(-2).join(' / '):[two(flowTypes[type(e)]),isCredit(e)&&L('credit','抵扣')].filter(Boolean).join(' · '));
     return E('tr',{class:e.isQuantitativeReference?'ref':''},
       E('td',{},canRef?E('button',{type:'button',class:'star','aria-pressed':String(!!e.isQuantitativeReference),title:L('Quantitative reference','定量参考流'),onclick:()=>{for(const x of o.exchanges)delete x.isQuantitativeReference;e.isQuantitativeReference=true;mark();paint();}},e.isQuantitativeReference?'★':'☆'):null),
-      E('td',{},button(e.flow.name,()=>open('Flow',e.flow['@id'],e.flow.name),'link'),E('small',{},type(e)==='ELEMENTARY_FLOW'&&place?place.split('/').slice(-2).join(' / '):[two(flowTypes[type(e)]),isCredit(e)&&L('credit','抵扣')].filter(Boolean).join(' · ')),more),
+      E('td','flow-cell',E('div',{},E('span',{},button(e.flow.name,()=>open('Flow',e.flow['@id'],e.flow.name),'link'),' ',more),kind)),
       E('td','amount',amount,shown),E('td',{},unit),E('td',{},provider),
       E('td',{},E('input',{'data-col':'note',value:e.description||'','aria-label':L('Note on ','备注：')+e.flow.name,placeholder:L('Source or note','来源或备注'),oninput:ev=>{e.description=ev.target.value;touch();}})),
       E('td',{},button('⋯',()=>detail(e,()=>{more.textContent=facts(e);mark();}),'icon',{'aria-label':L('Details of ','详细信息：')+e.flow.name}),removeButton(e.flow.name,()=>{o.exchanges.splice(o.exchanges.indexOf(e),1);mark();paint();})));

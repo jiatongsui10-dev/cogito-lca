@@ -46,6 +46,7 @@ export function open(kind,id,title,options={}){
     });
     tab.load();
   }
+  if(kind==='find'&&app.active!==tab)app.before=app.active;
   app.active=tab;paintTabs();return tab;
 }
 export async function close(tab){
@@ -65,13 +66,19 @@ async function relabelTabs(){
   await Promise.all(app.tabs.map(async t=>{t.relabel=true;try{await t.load();}finally{t.relabel=false;}}));
   stage.scrollTop=top;
 }
+// Only one main button at a time: a calculation page has its own, so the one in the header steps back there.
+function paintCalculate(){
+  const b=root.querySelector('.topbar [data-calculate]');if(!b)return;const here=app.active?.kind==='calculation',text=here?L('New calculation','新建计算'):L('Calculate','计算');
+  b.classList.toggle('primary',!here);b.title=text;b.lastChild.textContent=text;
+}
 function showTree(show,keep){
   root.classList.toggle('no-tree',!show);if(show&&nav.inert)enter(nav,{x:-16,y:0,duration:280});nav.inert=!show;if(keep)remember('tree',show);
   root.querySelector('.rail [aria-expanded]')?.setAttribute('aria-expanded',String(show));
 }
 // Which columns stand open is a habit of the person at this computer, not a part of the database.
-function remember(name,on){try{localStorage.setItem('cogito.'+name,on?'1':'0');}catch{}}
-function remembered(name,otherwise){try{const v=localStorage.getItem('cogito.'+name);return v===null?otherwise:v==='1';}catch{return otherwise;}}
+// The service keeps it: the address of the window changes at every start of the app, and with it what the browser stores.
+function remember(name,on){call('settings',{columns:{[name]:on}}).catch(()=>{});}
+const remembered=(name,otherwise)=>app.state.columns?.[name]??otherwise;
 export function askAssistant(text){showSide(true);assistant.ask(text);}
 
 const views={
@@ -99,7 +106,7 @@ function paintHeader(){
   const page=(name,text,run,kind=name)=>tool(name,text,run,'',{'data-kind':kind});
   header.replaceChildren(E('div','topbar',E('strong','brand',E('img',{src:'mark.svg',alt:''}),'Cogito LCA'),s.database?list:E('span'),
     E('span','grow'),
-    s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary'),
+    s.database&&tool('calculate',L('Calculate','计算'),()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()}),'primary',{'data-calculate':''}),
     s.database&&tool('assistant',L('Assistant','助手'),()=>showSide(side.inert,true),'',{'aria-pressed':String(!side.inert)})),
    E('div',{class:'rail',role:'group','aria-label':L('Pages','页面')},
     s.database&&tool('tree',L('Data tree','数据目录'),()=>showTree(nav.inert,true),'',{'aria-expanded':String(!nav.inert)}),
@@ -151,6 +158,7 @@ async function paintNav(){
 }
 // The page that is open is marked in the rail, too.
 function paintRail(){
+  paintCalculate();
   const rail=root.querySelector('.rail');if(!rail)return;
   for(const b of rail.querySelectorAll('[data-kind]')){const on=b.dataset.kind===app.active?.kind;b.querySelector('.mark')?.remove();on?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current');}
   glide(rail,rail.querySelector('[aria-current]'));
@@ -208,7 +216,22 @@ function folder(kind,path){
       toast(L(r.count+' data sets moved','已移动 '+r.count+' 个数据集'),{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch:r.batch});await refresh();reloadTabs();})});}),'primary')]);
   to.select();
 }
-const find=()=>open('find','',()=>L('Search','搜索'));
+const find=()=>open('find','',()=>L('Search','搜索')).again?.();
+// What Ctrl+K can do besides finding data. First the actions of the page it was called from, then those of the whole program.
+export function commands(){
+  const s=app.state,dark=document.documentElement.dataset.theme==='dark',page=(kind,icon,name)=>({label:name(),icon,run:()=>open(kind,'',name)}),from=app.tabs.includes(app.before)?app.before:null;
+  const go=run=>()=>{app.active=from;paintTabs();return run();};
+  return {
+    here:from?{title:from.title,list:(from.commands?.()||[]).filter(c=>!c.off).map(c=>({...c,run:go(c.run)}))}:null,
+    all:[{label:L('New calculation','新建计算'),icon:'calculate',run:()=>open('calculation','',()=>L('Calculation','计算'),{key:Date.now()})},
+      ...['Process','ProductSystem','Flow','Project','Parameter','ImpactMethod'].map(k=>({label:L(...freshNames[k]),icon:k,run:()=>fresh(k)})),
+      {label:L('Open a database file','打开数据库文件'),icon:'open',run:()=>choose(openFiles)},{label:L('New database','新建数据库'),icon:'database',run:newDatabase},{label:L('Import / export','导入 / 导出'),icon:'transfer',run:transfer},
+      page('scenarios','scenarios',()=>L('Scenarios','情景')),page('database','database',()=>L('Database','数据库')),page('tools','tools',()=>L('Tools','工具')),page('history','history',()=>L('History','记录')),
+      {label:dark?L('Switch to light colours','切换浅色'):L('Switch to dark colours','切换深色'),icon:'theme',also:'theme 主题 dark light 深色 浅色',stay:true,run:attempt(async()=>{app.state=await call('settings',{theme:dark?'light':'dark'});applyTheme();})},
+      {label:nav.inert?L('Show the data tree','显示数据目录'):L('Hide the data tree','收起数据目录'),icon:'tree',stay:true,run:()=>showTree(nav.inert,true)},
+      {label:side.inert?L('Show the assistant','显示助手'):L('Hide the assistant','收起助手'),icon:'assistant',stay:true,run:()=>showSide(side.inert,true)},
+      {label:L('Settings','设置'),icon:'settings',also:'language 语言',run:settings}]};
+}
 export function newDatabase(){
   const name=E('input',{maxLength:80}),content=select([['empty',L('Empty, with units','空库，含单位')],['flows',L('Units and the complete openLCA flow list (68,000 flows)','单位及完整 openLCA 流清单（68,000 个流）')],['demo',L('Demo battery recycling','示例 电池回收')],['cases',L('Research cases: black mass, salt lake and spodumene lithium','研究案例：黑粉、盐湖锂与锂辉石')]]);
   const d=dialog(L('New database','新建数据库'),[field(L('Name','名称'),name),field(L('Content','内容'),content,L('The flow list is downloaded from GreenDelta on GitHub.','流清单从 GreenDelta 的 GitHub 下载。'))],[button(L('Create','创建'),attempt(async e=>{
@@ -273,13 +296,13 @@ addEventListener('beforeunload',e=>{if(app.tabs.some(t=>t.dirty))e.preventDefaul
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!document.querySelector('dialog[open]'))app.active?.save?.();}});
 
 nav=E('nav',{});tabbar=E('div',{class:'tabs',hidden:true});stage=E('div','stage');side=E('aside',{});
-root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);
-// An assistant that nobody asked yet leaves its room to the page, unless there is plenty.
-if(matchMedia('(max-width:1060px)').matches||!remembered('side',innerWidth>=1680))showSide(false);
-if(!remembered('tree',true))showTree(false);
+root.append(E('header',{}),nav,E('main',{},tabbar,stage),side);showSide(false);
 assistant=assistantPanel(side);
 try{
   app.state=await call('state');if(app.state.language)ui.language=app.state.language;applyTheme();
+  // An assistant that nobody asked yet leaves its room to the page, unless there is plenty.
+  if(!matchMedia('(max-width:1060px)').matches&&remembered('side',innerWidth>=1680))showSide(true);
+  if(!remembered('tree',true))showTree(false);
   opening();await refresh();home();assistant.engines();acceptDrops();if(app.state.job)resume(app.state.job);
   // A script or an AI program can change something while this window is open.
   setInterval(async()=>{

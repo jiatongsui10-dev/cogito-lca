@@ -38,7 +38,7 @@ export function section(tab,id,title,note,build){
   tab.opened??=new Set();
   const small=E('small',{},note||''),d=E('details',{class:'section',open:tab.opened.has(id)},E('summary',{},E('strong',{},title),small)),box=E('div','section-body');
   d.append(box);const fill=()=>{if(!box.childNodes.length)box.append(...[build(t=>{small.textContent=t;})].flat(9).filter(Boolean));};
-  d.firstChild.onclick=fill;d.ontoggle=()=>{tab.opened[d.open?'add':'delete'](id);};if(d.open)fill();return d;
+  d.firstChild.onclick=fill;d.ontoggle=()=>{tab.opened[d.open?'add':'delete'](id);};if(d.open)fill();d.note=t=>{small.textContent=t;};return d;
 }
 
 export const distributions={'':['None','无'],LOG_NORMAL_DISTRIBUTION:['Log-normal','对数正态'],NORMAL_DISTRIBUTION:['Normal','正态'],TRIANGLE_DISTRIBUTION:['Triangular','三角'],UNIFORM_DISTRIBUTION:['Uniform','均匀']};

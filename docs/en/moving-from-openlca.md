@@ -37,7 +37,7 @@ How well both programs agree, and where they differ on purpose, is described in 
 | Database validation | **Database**, Check |
 | Collaboration Server and Git | **Database**, Team |
 | soda4LCA | **Database**, Online data |
-| SQL, Python and formula consoles, log | **Tools** in the header |
+| SQL, Python and formula consoles, log | **Tools** in the bar on the left |
 | IPC server | **Tools**, Connections. Off until you switch it on |
 
 New here: a history in which every change can be undone, reasons for inputs left out on purpose, element balances, optimisation, models from papers with the source of each number, and the assistant.

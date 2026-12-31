@@ -136,13 +136,17 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
   // Another database is read next to the open one, without changing it.
   const beside=(n,run)=>{n=known(n);if(n===name)throw invalid('Choose another database than the open one');const s=new Store(file(n));try{return run(s);}finally{s.close();}};
   const state=()=>({database:name,databases:names(),counts:store?.counts()||{},revision:store?.revision||0,demo:store?.meta('demo')==='1',aiAllowed:store?.meta('ai')==='1',connection:connections.server?{...connections.options,waiting:(connections.run?.proposals||[]).filter(p=>p.state==='open').length}:null,
-    broken,backingUp:!!backups.running,language:settings.language||'',theme:settings.theme||'',engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error},job:jobs.current});
+    broken,backingUp:!!backups.running,language:settings.language||'',theme:settings.theme||'',columns:settings.columns||{},recent:settings.recent?.[name]||[],engine:settings.engine||'',claudePath:settings.claudePath||'',codexPath:settings.codexPath||'',model:settings.model||{},copying:copying&&{done:copying.done,known:copying.known,error:copying.error},job:jobs.current});
   const api={
     state,
     settings(a){
       const next={};
       for(const k of ['language','theme','engine','claudePath','codexPath'])if(typeof a[k]==='string'&&a[k].length<1000)next[k]=a[k];
       if(a.model&&typeof a.model==='object')next.model=Object.fromEntries(Object.entries(a.model).filter(([k,v])=>['claude','codex'].includes(k)&&typeof v==='string'&&v.length<100));
+      // Which columns stand open, and what was calculated last in the open database. The address of the window changes at every start, so the browser cannot keep them.
+      if(a.columns&&typeof a.columns==='object')next.columns={...settings.columns,...Object.fromEntries(Object.entries(a.columns).filter(([k,v])=>['side','tree'].includes(k)&&typeof v==='boolean'))};
+      if(name&&['ProductSystem','Process'].includes(a.recent?.type)&&typeof a.recent.id==='string'&&a.recent.id.length<200)
+        next.recent={...settings.recent,[name]:[{type:a.recent.type,id:a.recent.id},...(settings.recent?.[name]||[]).filter(r=>r.id!==a.recent.id)].slice(0,8)};
       saveSettings(next);return state();
     },
     async 'db.create'(a){await create(a);return state();},
@@ -156,7 +160,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     async 'db.rename'(a){
       const from=known(a.name),to=vacant(a.to,from),current=from===name;idle();if(current)await letGo();
       try{for(const e of ['','-wal','-shm'])if(fs.existsSync(file(from)+e))fs.renameSync(file(from)+e,file(to)+e);}catch(e){if(current)open(from);throw invalid('The database file is in use: '+e.message);}
-      backups.rename(from,to);label(to,settings.folders?.[from]);label(from,'');if(current)open(to);return state();
+      backups.rename(from,to);label(to,settings.folders?.[from]);label(from,'');{const {[from]:moved,...recent}=settings.recent||{};if(moved)saveSettings({recent:{...recent,[to]:moved}});}if(current)open(to);return state();
     },
     async 'db.remove'(a){
       const n=known(a.name);idle();if(n===name){await letGo();saveSettings({database:''});}

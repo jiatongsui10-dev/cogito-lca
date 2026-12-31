@@ -191,6 +191,12 @@ const shapes={
   save:'M4 2.5h8v11L8 10.5l-4 3z',
   download:'M8 2.5V10M5 7.2 8 10l3-2.8M3 13.5h10',
   compare:'M3 5h10M10.3 2.5 12.9 5l-2.6 2.5M13 11H3M5.7 8.5 3.1 11l2.6 2.5',
+  down:'m4.5 6.5 3.5 3.5 3.5-3.5',
+  copy:'M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3',
+  trash:'M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9',
+  balance:'M8 2.5v11M5 13.5h6M2.5 5h11M2.5 5 1 9.5h3zM13.5 5 12 9.5h3z',
+  optimise:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  theme:'M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z',
   chevron:'m6.5 4.5 3.5 3.5-3.5 3.5',
   send:'M8 13V3.2M4 7.2l4-4 4 4',
   check:'m3.5 8.5 3 3 6-7',
@@ -216,6 +222,25 @@ export function toast(text,action){
   (document.querySelector('dialog[open]')||document.body).append(t);enter(t,{y:14,duration:240});
   let timer;const arm=()=>{timer=setTimeout(()=>leave(t,10),action?9000:4500);};
   t.onmouseenter=()=>clearTimeout(timer);t.onmouseleave=arm;arm();
+}
+// A short list of further actions under a button. Items: {label, icon, run, danger}. Arrow keys move, Escape and a click elsewhere close it.
+export function menu(label,items,style=''){
+  // A press on the button closes an open list by itself, so the click that follows must not open it again.
+  const b=button([E('span',{},label),icon('down')],()=>{if(!pressed)show();pressed=false;},style,{'aria-haspopup':'menu','aria-expanded':'false',onpointerdown:()=>{pressed=!!list?.isConnected;}});let list,pressed=false;
+  const show=()=>{
+    list=E('div',{class:'menu',role:'menu',popover:'auto','aria-label':label},items.map(i=>E('button',{type:'button',role:'menuitem',class:i.danger?'danger':'',onclick:()=>{list.hidePopover();i.run();}},icon(i.icon),E('span',{},i.label))));
+    const mine=list,rows=[...list.children];
+    list.addEventListener('keydown',e=>{const at=rows.indexOf(document.activeElement),to=e.key==='ArrowDown'?at+1:e.key==='ArrowUp'?at-1:e.key==='Home'?0:e.key==='End'?-1:null;if(e.key==='Tab')mine.hidePopover();if(to===null)return;e.preventDefault();rows.at(to%rows.length).focus();});
+    // The list stays at its button when the page moves underneath.
+    const place=()=>{
+      if(!b.isConnected)return mine.hidePopover();
+      const r=b.getBoundingClientRect(),w=mine.offsetWidth,h=mine.offsetHeight;mine.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+'px';mine.style.top=(r.bottom+6+h>innerHeight?Math.max(8,r.top-h-6):r.bottom+6)+'px';
+    };
+    list.addEventListener('toggle',e=>{if(e.newState!=='closed')return;removeEventListener('scroll',place,true);removeEventListener('resize',place);b.setAttribute('aria-expanded','false');mine.remove();});
+    document.body.append(list);list.showPopover();b.setAttribute('aria-expanded','true');
+    place();enter(list,{y:-4,duration:120});rows[0].focus({preventScroll:true});addEventListener('scroll',place,true);addEventListener('resize',place);
+  };
+  return b;
 }
 export const attempt=fn=>async(...a)=>{try{return await fn(...a);}catch(e){toast(e.message);}};
 export function dialog(title,content,actions=[]){

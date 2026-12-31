@@ -16,7 +16,7 @@ try{
   const p=(await call('get',{type:'Process',id:root})).object,x=p.exchanges.find(e=>e.amountFormula==='power_use'),q=p.parameters.find(p=>p.name==='power_use');x.amountFormula='sqrt(power_use - 1)';q.uncertainty={distributionType:'UNIFORM_DISTRIBUTION',minimum:.2,maximum:2.2};await put(p);await method([[0,1,1]]);
   // Samples and steps with a formula that fails.
   await page.evaluate(async id=>{const {open,refresh}=await import('/app.js');await refresh();open('calculation','',()=>'Result',{target:{type:'ProductSystem',id,name:'Battery recycling'}});},s.id);
-  await view.getByLabel('Normalisation and weighting').selectOption('w');await b('Calculate').click();await view.locator('.impacts tbody tr').first().waitFor();
+  await view.locator('.setup-line').click();await view.getByLabel('Normalisation and weighting').selectOption('w');await b('Calculate').click();await view.locator('.impacts tbody tr').first().waitFor();
   await b('Normalised and weighted').click();await view.getByText('No factor',{exact:true}).waitFor();await view.getByText(/not an impact of 0/).waitFor();await shot('1-score');
   await b('Sensitivity and uncertainty').click();await view.locator('.tornado tbody tr').first().waitFor();
   await view.locator('h2',{hasText:'Range of one parameter'}).locator('xpath=following::select[1]').selectOption({label:'power_use · Hydrometallurgical battery recycling'});await view.getByLabel('From',{exact:true}).fill('0.5');await view.getByLabel('To',{exact:true}).fill('1.5');await view.getByLabel('Steps').fill('5');await b('Calculate the range').click();
