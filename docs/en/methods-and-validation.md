@@ -48,7 +48,7 @@ The comparison with ecoinvent was made with versions 0.8.1, 0.9.0 and 0.16.0. In
 
 ## What was not checked
 
-- With ecoinvent: allocation methods other than the default, regionalised calculation, and system models other than cut-off.
+- ecoinvent cut-off holds no multi-product processes, and the methods used have no factors for places. So allocation and regionalised calculation were compared with openLCA only on generated models and the research cases. Other system models of ecoinvent were not compared.
 - The reading of `.zolca` files uses openLCA's own import library. A fault in that library would affect both programs alike.
 - Results of optimisation, element balances and models from papers have no counterpart in openLCA. They are covered by the program's own tests.
 - NSGA-II, the search used for non-linear optimisation, may miss the very best solution. Linear models are solved exactly.
