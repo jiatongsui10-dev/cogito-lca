@@ -1,4 +1,5 @@
 import {L,E,call,button,field,select,number,toast,attempt,picker,dialog,flowTypes,two,say,csv,save,mark as labelled} from './ui.js';
+import {oneClick} from './industry.js';
 import {flash} from './motion.js';
 import {open,askAssistant} from './app.js';
 import {refOf,text,long,numeric,formulaInput,date,word,check,refField,refList,head,grid,removeButton,section,uncertaintyFields,uncertaintyText,parameterTable,sheetKeys,dqSystem,dqFields,dqSpread} from './forms.js';
@@ -129,7 +130,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
   if(review.length)checks.append(...review.map(f=>E('p','finding '+f.level,say(f.text))));
   page.append(E('div','grid2',field(L('Kind of process','过程类别'),select([['UNIT_PROCESS',L('Unit process','单元过程')],['LCI_RESULT',L('System process (LCI result)','系统过程（LCI 结果）')]],o.processType||'UNIT_PROCESS',e=>{o.processType=e.target.value;touch();})),check(L('Infrastructure','基础设施'),o,'isInfrastructureProcess',touch)),
     box,parameterTable(o,'PROCESS_SCOPE',mark,touch),allocation,...detailSections(o,touch,tab));
-  if(o['@id'])page.append(E('div','group-head',E('h3',{},L('Checks','检查')),E('span','row',button(L('Export table','导出表格'),()=>save(o.name+'.csv',csv([['Side','Flow','Category','Amount','Unit','Provider','Note'],...o.exchanges.map(e=>[isCredit(e)?'credit':e.isInput?'input':'output',e.flow.name,places[e.flow['@id']],e.amount,e.unit?.name,e.defaultProvider?.name,e.description])])),'small'),
+  if(o['@id'])page.append(E('div','group-head',E('h3',{},L('Checks','检查')),E('span','row',button(L('Export table','导出表格'),()=>save(o.name+'.csv',csv([['Side','Flow','Category','Amount','Unit','Provider','Note'],...o.exchanges.map(e=>[isCredit(e)?'credit':e.isInput?'input':'output',e.flow.name,places[e.flow['@id']],e.amount,e.unit?.name,e.defaultProvider?.name,e.description])])),'small'),button('One Click LCA',()=>oneClick(o,tab.dirty),'small',{title:L('Table for the import of One Click LCA','用于导入 One Click LCA 的表格')}),
     button(L('Review with the assistant','让助手审查'),()=>askAssistant(L('Review the process "','审查过程「')+o.name+L('". Check completeness, units, providers and plausibility of the amounts, and list what I should verify first.','」：检查完整性、单位、供应过程和数值合理性，并列出应优先核实的项目。')),'small'))),review.length?checks:E('div',{},checks,E('p','note',L('No problems found by the rule-based check.','规则检查未发现问题。'))));
   else page.append(checks);
   tab.describe=()=>({unsaved_edits:tab.dirty});

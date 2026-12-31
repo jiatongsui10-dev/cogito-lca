@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import JSZip from 'jszip';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import fs from 'node:fs';
@@ -32,17 +33,19 @@ import {callTool} from './ai/tools.mjs';
 import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
 import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
+import {readFlowSheet,flowSheetWrites,oneClick} from './core/industry.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
 import {Jobs} from './files/jobs.mjs';
 import {readSheet} from './files/sheet.mjs';
+import {Soda,servers} from './bridge/soda.mjs';
 import {lookUp} from './bridge/pubchem.mjs';
 
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','team.merge','team.commit','team.restore'];
+const changes=['save','hsc.create','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run','compare.take','soda.fetch','team.merge','team.commit','team.restore'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
 const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
@@ -71,7 +74,7 @@ export async function startServer({dir,port=0}){
     assistant.stopAll();
     connections.reset();const next=new Store(file(n));store?.close();store=next;compared=null;team=new Team(store,path.join(dir,'repositories'),logins);engine=new Engine(store);name=n;saveSettings({database:n});
   }
-  const jobs=new Jobs(dir),runs=new Runs();
+  const jobs=new Jobs(dir),runs=new Runs(),soda=new Soda();
   // The name of a file becomes the name of its database.
   function freeName(text){
     let base=String(text||'').replace(/\.(zolca|zip|7z|spold|xml|csv|xlsx)$/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/^[. ]+/,'').slice(0,70).replace(/[. ]+$/,'')||'Imported data';
@@ -216,6 +219,14 @@ export async function startServer({dir,port=0}){
     'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
     async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
     'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
+    'hsc.read':a=>readFlowSheet(db(),a.text,a.mapping),
+    'hsc.create'(a){const {process,flows}=flowSheetWrites(db(),a),o=process;return {batch:store.commit('Import flow sheet '+o.name,'person',[...flows,{type:'Process',id:o['@id'],object:o}]),id:o['@id'],name:o.name,flows:flows.filter(f=>f.type==='Flow').length};},
+    async 'oneclick'(a){
+      if(!Array.isArray(a.ids)||!a.ids.length||a.ids.length>500)throw invalid('Choose between 1 and 500 processes');
+      const zip=new JSZip(),total={rows:0,unmapped:0,left:{emissions:0,products:0,transport:0}};let one;
+      for(const id of a.ids){const p=db().need('Process',id),r=oneClick(store,p,a.mapping);one=await workbook(r.sheets);zip.file(('OneClickLCA '+p.name+' ('+id+').xlsx').replace(/[/\\:*?"<>|]/g,'_'),one);total.rows+=r.rows;total.unmapped+=r.unmapped;for(const k in r.left)total.left[k]+=r.left[k];}
+      return {...total,data:(a.ids.length===1?one:await zip.generateAsync({type:'nodebuffer'})).toString('base64')};
+    },
     'map.shape':a=>{const f=map(a.id).features[a.index];if(!f?.geometry)throw invalid('This file holds no shapes');return {geometry:f.geometry};},
     'map.drawing':a=>drawing(map(a.id).features.filter(f=>f.geometry).map(f=>({geometry:f.geometry,name:String(f.properties.name??f.properties.NAME??f.properties.code??''),...(a.property&&typeof f.properties[a.property]==='number'&&{value:f.properties[a.property]})}))),
     'map.draw':a=>{const g=geometry(a.geometry);if(!g)throw invalid('This is not a shape in GeoJSON');return {...drawing([{geometry:g}]),geometry:g};},
@@ -272,6 +283,19 @@ export async function startServer({dir,port=0}){
     'pubchem':a=>lookUp(a.query),
     detach:a=>{db().attach(a.id,null);return {};},
     operations(a){const p=plan(db(),a.operations),batch=store.commit(String(a.label||p.steps[0].title).slice(0,200),'person',p.writes),choices=keepLinks(store,engine,batch,p.writes.map(w=>w.object).filter(Boolean));return {batch,choices,ids:p.writes.map(w=>({type:w.type,id:w.id,name:w.object.name}))};},
+    'soda.servers':()=>servers,
+    'soda.search':a=>soda.search(a),
+    'soda.stocks':a=>soda.stocks(a.url,a.lang),
+    'soda.login':a=>soda.login(a),
+    // Data sets from a server come in like a chosen file.
+    'soda.fetch'(a){
+      db();if(copying)throw invalid('Wait until copying from openLCA has finished');
+      const job=jobs.start(),stop=new AbortController(),folder=path.join(job.folder,'in/00000');fs.mkdirSync(folder);job.stage='download';job.names.push(String(a.name||'soda4LCA').slice(0,200));
+      const alive=setInterval(()=>{job.touched=Date.now();if(jobs.job!==job)stop.abort();},500);
+      soda.fetch(a,folder,{signal:stop.signal,progress:(done,total)=>Object.assign(job,{done,total})}).then(()=>{if(jobs.job===job)api['file.open']({id:job.id,into:true,mode:a.mode});})
+        .catch(e=>{if(jobs.job===job)Object.assign(job,{state:'failed',error:e.message});}).finally(()=>clearInterval(alive));
+      return {id:job.id};
+    },
     'file.start':()=>({id:jobs.start().id}),
     // Files become a database of their own, or are added to the open one.
     'file.open'(a){
