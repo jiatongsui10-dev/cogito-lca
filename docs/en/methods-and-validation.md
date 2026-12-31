@@ -47,7 +47,7 @@ In normal use no result depends on a connection to openLCA.
 |---|---|
 | Random product systems, Monte Carlo simulation, research cases, 100 comparison models, the program's own tests | 0.17.4 |
 | Load test of one hour | 0.17.2 on Linux, 0.17.1 on Windows |
-| ecoinvent 3.12 | 0.8.1, 0.9.0, 0.16.0 and 0.17.1. Not repeated since |
+| ecoinvent 3.12 | 0.17.4 on Windows, and earlier 0.8.1, 0.9.0, 0.16.0 and 0.17.1 |
 | Generated database of 26,000 processes, file formats, maps, system dynamics, team repositories | the version that brought them, 0.17.0 or earlier |
 
 ### Corrected in 0.17.4
