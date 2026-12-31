@@ -6,6 +6,8 @@ export const L=(en,zh)=>ui.language==='zh'?zh:en;
 
 // Messages from the service are English. These patterns give the common ones in Chinese.
 const zh=[
+  [/^A result needs one product$/,'结果需要且仅需要一个产品'],[/^The amount of the product must be positive$/,'产品数量必须为正数'],[/^The product of a result cannot be an elementary flow$/,'结果的产品不能是基本流'],[/^The declared amount must be positive$/,'声明数量必须为正数'],[/^Choose the declared product$/,'请选择声明产品'],[/^A module needs a name$/,'请填写模块名称'],
+  [/^Module "(.*)" is listed twice with the same result$/,'模块「$1」以相同结果重复列出'],[/^The EPD ends before it is published$/,'EPD 的到期日早于发布日期'],[/^Calculate with an impact method first$/,'请先使用评价方法计算'],[/^This product system has no analysis groups$/,'此产品系统没有分析组'],
   [/^This is not a map in GeoJSON or KML$/,'这不是 GeoJSON 或 KML 地图'],[/^This is not a shape in GeoJSON$/,'这不是 GeoJSON 形状'],[/^This file holds no shapes$/,'此文件不含形状'],[/^Open the map again$/,'请重新打开地图'],
   [/^None of the chosen places has a shape$/,'所选地点均无形状'],[/^Every place with a shape has factors already$/,'所有带形状的地点均已有因子'],[/^Wait until the current map calculation has finished, or stop it$/,'请等待当前地图计算完成，或将其停止'],
   [/^The map calculation failed: (.*)$/,'地图计算失败：$1'],[/^Add at least one flow$/,'请至少添加一个流'],[/^The formula "(.*)" gives no number$/,'公式「$1」没有得到数值'],
@@ -139,6 +141,7 @@ const shapes={
   Actor:'M8 8a2.7 2.7 0 1 0 0-5.4A2.7 2.7 0 0 0 8 8zM2.8 13.5a5.2 5.2 0 0 1 10.4 0',
   Currency:'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM10 5.8H7.3a1.3 1.3 0 0 0 0 2.4h1.4a1.3 1.3 0 0 1 0 2.4H6M8 4.5v7',
   DQSystem:'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
+  Result:'M3 13.5V8.5M8 13.5v-11M13 13.5v-7',Epd:'M4 1.8h5.5L12.5 5v9.2H4zM6.3 9.3l1.4 1.5 2.6-3.1',
   SocialIndicator:'M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 8a1.7 1.7 0 1 0 0-3.4A1.7 1.7 0 0 0 11 8zM1.8 13a3.7 3.7 0 0 1 7.4 0M10.5 10a3.2 3.2 0 0 1 3.7 3',
   tools:'M2.5 3.5h11v9h-11zM5 6.5l2 1.75L5 10M8.5 10.5H11',
   database:'M13 4c0 1.1-2.2 2-5 2S3 5.1 3 4s2.2-2 5-2 5 .9 5 2zM3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2',
@@ -195,8 +198,8 @@ export const csv=rows=>rows.map(r=>r.map(v=>{
 export const kinds={Project:['Projects','项目'],ProductSystem:['Product systems','产品系统'],Process:['Processes','过程'],Flow:['Flows','流'],ImpactMethod:['Impact methods','评价方法'],Parameter:['Global parameters','全局参数']};
 // Data sets that processes, flows and methods refer to.
 export const basics={ImpactCategory:['Impact categories','影响类别'],FlowProperty:['Flow properties','流属性'],UnitGroup:['Unit groups','单位组'],Location:['Locations','地点'],Source:['Sources','来源'],Actor:['Actors','人员与机构'],
-  Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标']};
-export const kindName=k=>two(kinds[k]||basics[k]||{Result:['Results','结果'],Epd:['EPDs','EPD']}[k])||k;
+  Currency:['Currencies','货币'],DQSystem:['Data quality systems','数据质量体系'],SocialIndicator:['Social indicators','社会指标'],Result:['Stored results','已保存的结果'],Epd:['EPDs','EPD']};
+export const kindName=k=>two(kinds[k]||basics[k])||k;
 export const flowTypes={PRODUCT_FLOW:['Product','产品'],WASTE_FLOW:['Waste','废物'],ELEMENTARY_FLOW:['Elementary','基本流']};
 export const two=p=>p?L(...p):'';
 

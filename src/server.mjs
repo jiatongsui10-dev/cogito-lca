@@ -29,6 +29,7 @@ import {Assistant} from './ai/assistant.mjs';
 import {callTool} from './ai/tools.mjs';
 import {Connections} from './bridge/connections.mjs';
 import {Log} from './core/log.mjs';
+import {epdTable,epdProblems,epdOf,epdSheets,massOf} from './core/epd.mjs';
 import {Shapes,readMap,properties,factors,drawing,geometry,readPlaces} from './core/geo.mjs';
 import {Consoles} from './core/console.mjs';
 import {Scripts} from './bridge/scripts.mjs';
@@ -39,10 +40,10 @@ import {lookUp} from './bridge/pubchem.mjs';
 const web=fileURLToPath(new URL('../web/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 // Refused while a file is being read into the open database.
-const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
+const changes=['save','map.places','remove','copy','folder.move','currency.reference','flows.create','attach','detach','operations','undo','scenario.save','scenario.remove','result.save','epd.create','olca.copy','ai.accept','db.open','db.create','db.allowAi','db.rename','db.remove','db.compact','bulk.flows','bulk.supplier','bulk.rename','bulk.unused','migrate.run'];
 const software=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const labels={ecospold1:'ecoSpold 1',ecospold2:'ecoSpold 2',ilcd:'ILCD',simapro:'SimaPro',excel:'Excel',jsonld:'openLCA',library:'openLCA library'};
-const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project'];
+const editable=['Flow','Process','ProductSystem','ImpactCategory','ImpactMethod','Parameter','UnitGroup','FlowProperty','Source','Actor','Location','Currency','DQSystem','SocialIndicator','Project','Result','Epd'];
 const nextVersion=v=>{const p=/^(\d+)\.(\d+)\.(\d+)$/.exec(v||'');return p?p[1]+'.'+p[2]+'.'+String(+p[3]+1).padStart(3,'0'):'01.00.001';};
 
 export async function startServer({dir,port=0}){
@@ -175,6 +176,9 @@ export async function startServer({dir,port=0}){
     'migrate.plan':a=>{db();return beside(a.name,s=>planMigration(s,store,a));},
     'migrate.run':a=>{db();return beside(a.name,s=>{const r=migrate(s,store,engine,a);engine.fresh(true);return r;});},
     'migrate.compare':a=>{db();engine.fresh();return beside(a.name,s=>compareVersions(s,store,engine,a));},
+    'epd.view':a=>({...epdTable(db(),a.object),mass:massOf(store,a.object.product),problems:epdProblems(store,a.object)}),
+    async 'epd.excel'(a){const o=db().need('Epd',a.id);return {data:(await workbook(epdSheets(store,o))).toString('base64')};},
+    'epd.create'(a){db();const {epd,results}=epdOf(engine,a);return {batch:store.commit('Create EPD '+epd.name,'person',[...results,epd].map(o=>({type:o['@type'],id:o['@id'],object:o}))),id:epd['@id'],name:epd.name};},
     'map.shape':a=>{const f=map(a.id).features[a.index];if(!f?.geometry)throw invalid('This file holds no shapes');return {geometry:f.geometry};},
     'map.drawing':a=>drawing(map(a.id).features.filter(f=>f.geometry).map(f=>({geometry:f.geometry,name:String(f.properties.name??f.properties.NAME??f.properties.code??''),...(a.property&&typeof f.properties[a.property]==='number'&&{value:f.properties[a.property]})}))),
     'map.draw':a=>{const g=geometry(a.geometry);if(!g)throw invalid('This is not a shape in GeoJSON');return {...drawing([{geometry:g}]),geometry:g};},

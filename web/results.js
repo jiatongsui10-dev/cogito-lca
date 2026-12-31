@@ -1,12 +1,12 @@
 import {L,E,call,button,field,select,number,percent,toast,attempt,picker,say,csv,save,kinds,two,dialog,fill,icon,mark,svg as S} from './ui.js';
 import {enter,motion,glide,morph} from './motion.js';
-import {app,open,askAssistant} from './app.js';
+import {app,open,refresh,askAssistant} from './app.js';
 import {comparison} from './compare.js';
 import {pictures,everyProcess,places,byGroup,weighted,people,dataQuality,distribution,follow,lineChart} from './analysis.js';
 
 const signed=v=>(v>0?'+':'')+percent(v);
 // A supplier can be a process, another product system or a stored result. Results have no page of their own yet.
-const visit=(type,id,name)=>type==='Result'?null:()=>open(type||'Process',id,name);
+const visit=(type,id,name)=>()=>open(type||'Process',id,name);
 const reach=(type,id,name)=>{const run=visit(type,id,name);return run?button(name,run,'link'):name;};
 const allocations=[['DEFAULT',['As set in each process','按各过程设置']],['NONE',['None','不分配']],['PHYSICAL',['Physical','物理']],['ECONOMIC',['Economic','经济']],['CAUSAL',['Causal','因果']]];
 const states={valid:['Complete','完整'],partial:['Incomplete','不完整'],unavailable:['Not available','无结果'],failed:['Failed','计算失败']};
@@ -162,8 +162,8 @@ function exporting(r){
   let kind='Process';
   const d=dialog(L('Export this result','导出此结果'),[E('h3',{},L('As a file','导出为文件')),E('div','row',button(L('Excel workbook','Excel 工作簿'),get('xlsx')),button(L('Matrices (CSV, Excel, NumPy, MatLab)','矩阵（CSV、Excel、NumPy、MatLab）'),get('matrices'))),note,
     E('h3',{},L('As a data set in this database','保存为本数据库中的数据')),E('p','note',L('Other models can use it as a supplier. A process holds the inventory and works with every method. A result also holds the impacts of this method.','其他模型可将其用作供应商。过程只含清单，适用于所有方法；结果还包含该方法的影响值。')),
-    field(L('Name','名称'),n),field(L('Type','类型'),select([['Process',L('Process (inventory)','过程（清单）')],['Result',L('Result (inventory and impacts)','结果（清单与影响）')]],kind,e=>{kind=e.target.value;})),
-    button(L('Save data set','保存数据'),attempt(async()=>{const o=await call('result.save',{result:r.id,name:n.value,kind});d.close();toast(L('Saved: ','已保存：')+o.name,o.type==='Process'?{label:L('Open','打开'),run:()=>open(o.type,o.id,o.name)}:undefined);}),'primary')]);
+    field(L('Name','名称'),n),field(L('Type','类型'),select([['Process',L('Process (inventory)','过程（清单）')],['Result',L('Result (inventory and impacts)','结果（清单与影响）')],...(r.has.groups&&r.impacts.length?[['Epd',L('EPD (one module per analysis group)','EPD（每个分析组为一个模块）')]]:[])],kind,e=>{kind=e.target.value;})),
+    button(L('Save data set','保存数据'),attempt(async()=>{const o=kind==='Epd'?{type:'Epd',...await call('epd.create',{result:r.id,name:n.value})}:await call('result.save',{result:r.id,name:n.value,kind});await refresh();d.close();toast(L('Saved: ','已保存：')+o.name,{label:L('Open','打开'),run:()=>open(o.type,o.id,o.name)});}),'primary')]);
 }
 async function sankey(args,setup,title){
   const o=setup.sankey??={cutoff:1,limit:25},box=E('div',{}),list=E('div',{});

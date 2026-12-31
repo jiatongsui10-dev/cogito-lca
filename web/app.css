@@ -553,3 +553,4 @@ input.short{width:90px}
 .shapes .shape.empty path{fill:none;stroke-dasharray:3 2}.shapes .shape path.line{fill:none;stroke-width:2px}.shapes .shape:hover path{stroke-width:2px}
 dialog.wide{max-width:none}.scroll.short{max-height:260px;overflow:auto}.checks{display:grid;gap:4px;max-height:320px;overflow:auto;margin-top:10px}
 .geo td small{display:block}
+.epd-values td small{display:block;color:var(--ink3)}

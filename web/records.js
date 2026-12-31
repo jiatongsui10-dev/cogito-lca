@@ -1,18 +1,21 @@
 import {L,E,call,button,field,select,toast,attempt,dialog,picker,attach,attachedUrl,mark as labelled} from './ui.js';
 import {open,refresh,reloadTabs} from './app.js';
+import {resultPage,epdPage} from './epd.js';
 import {placeShape,regional} from './maps.js';
 import {section,refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
 
 // Editors of the data sets that processes, flows and methods refer to.
 export const blanks={
   UnitGroup:{units:[]},FlowProperty:{flowPropertyType:'PHYSICAL_QUANTITY'},Location:{code:''},Currency:{code:'',conversionFactor:1},
-  DQSystem:{hasUncertainties:false,indicators:[]},ImpactMethod:{impactCategories:[]},ImpactCategory:{refUnit:'',impactFactors:[],parameters:[]}
+  DQSystem:{hasUncertainties:false,indicators:[]},ImpactMethod:{impactCategories:[]},ImpactCategory:{refUnit:'',impactFactors:[],parameters:[]},Result:{flowResults:[],impactResults:[]},Epd:{product:{amount:1},modules:[]}
 };
 const star=(on,title,run)=>E('button',{type:'button',class:'star','aria-pressed':String(!!on),title,onclick:run},on?'★':'☆');
 const cell=(...c)=>E('td',{},...c);
 const input=(o,key,touch,label,props={})=>E('input',{value:o[key]??'','aria-label':label,'data-col':key,oninput:e=>{o[key]=e.target.value;touch();},...props});
 
 export const records={
+  Result(page,o,touch,_,tab){resultPage(page,o,touch,tab);},
+  Epd(page,o,touch,_,tab){epdPage(page,o,touch,tab);},
   UnitGroup(page,o,touch){
     const box=E('div',{});sheetKeys(box);
     const main=u=>{const by=u.conversionFactor;if(!(by>0))return;for(const x of o.units){x.conversionFactor=x===u?1:+(x.conversionFactor/by).toPrecision(15);delete x.isRefUnit;}u.isRefUnit=true;touch();paint();};
