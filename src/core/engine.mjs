@@ -89,7 +89,7 @@ function given(parameters={}){
 }
 
 export class Engine{
-  constructor(store){this.store=store;this.reset();}
+  constructor(store){this.store=store;this.most=2e6;this.reset();} // most: links of product systems kept in memory, about 100 MB
   reset(){this.known=new Map();this.count=0;this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.sync();}
   sync(){this.revision=this.store.revision;this.store.bumps=0;this.store.touched.clear();}
   // After an edit only the changed objects are read again. An import that ran next to the app changes everything, and so may another
@@ -108,8 +108,23 @@ export class Engine{
   object(type,id){
     let kind=this.kinds.get(type);if(!kind)this.kinds.set(type,kind=new Map());
     let o=kind.get(id);
-    if(o===undefined){o=id?this.store.get(type,id):null;if(o&&type==='Process')o=this.slim(o);kind.set(id,o);}
+    if(o===undefined){
+      o=id?this.store.get(type,id):null;if(o&&type==='Process')o=this.slim(o);if(o&&type==='ProductSystem')o=this.light(o);kind.set(id,o);
+      // A large system holds half a million links, and a database can have a hundred of them. The ones that were read first make room.
+      if(o&&type==='ProductSystem'){let n=0;for(const x of kind.values())n+=x?.suppliers.count||0;for(const [k,x] of kind){if(n<=this.most||k===id)break;if(x?.suppliers.count){n-=x.suppliers.count;kind.delete(k);}}}
+    }
     return o;
+  }
+  needed(type,id){const o=typeof id==='string'&&this.object(type,id);if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');return o;}
+  // A product system without the lists of its processes, links and boxes. The suppliers stay, by process and by exchange or flow.
+  light({processes,processLinks,layout,...o}){
+    const same=new Map(),text=x=>{let t=same.get(x);if(t===undefined)same.set(x,t=x);return t;},suppliers=new Map();
+    for(const l of processLinks||[]){
+      const p=text(String(l.process?.['@id'])),by=suppliers.get(p)||suppliers.set(p,new Map()).get(p),key=text(String(l.exchange?.internalId!==undefined?l.exchange.internalId:l.flow?.['@id'])),to=l.provider?.['@id'];
+      if(!by.has(key))by.set(key,to&&text(to));
+    }
+    suppliers.count=processLinks?.length||0;
+    return {...o,suppliers,linked:!!processLinks?.length||processes?.length>1};
   }
   // A background database has more than a million exchanges. Only what a calculation needs is kept, and equal references are shared.
   slim(p){
@@ -130,7 +145,10 @@ export class Engine{
     if(!u||!(u.conversionFactor>0))throw invalid('Unit does not belong to flow "'+flow.name+'"');
     return u.conversionFactor/(p.conversionFactor||1);
   }
-  unitName(flow){return this.store.referenceUnit((flow?.flowProperties?.find(p=>p.isRefFlowProperty)||flow?.flowProperties?.[0])?.flowProperty?.['@id'])?.name||'';}
+  unitName(flow){
+    const p=(flow?.flowProperties?.find(p=>p.isRefFlowProperty)||flow?.flowProperties?.[0])?.flowProperty?.['@id'];
+    return this.object('UnitGroup',p&&this.object('FlowProperty',p)?.unitGroup?.['@id'])?.units?.find(u=>u.isRefUnit)?.name||'';
+  }
   globals(overrides={},random){
     const list=this.cache.get('#globals')||[...this.store.all('Parameter')].filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE');
     this.cache.set('#globals',list);
@@ -138,7 +156,7 @@ export class Engine{
   }
   target({type,id}){
     if(type==='ProductSystem'){
-      const system=this.store.need('ProductSystem',id);
+      const system=this.needed('ProductSystem',id);
       const process=this.store.need('Process',system.refProcess?.['@id']);
       const e=process.exchanges?.find(e=>e.internalId===system.refExchange?.internalId&&e.internalId!==undefined)||process.exchanges?.find(e=>e.isQuantitativeReference);
       return {system,process,flow:e?.flow?.['@id'],name:system.name};
@@ -168,7 +186,7 @@ export class Engine{
   }
   // The settings of a calculation in the words of openLCA, to run the same one there.
   setup({target,allocation='DEFAULT',regionalized,parameters}){
-    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.store.need('ProductSystem',target.id):null,target.set),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
+    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.needed('ProductSystem',target.id):null,target.set),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
     return {allocation:allocationKey[allocation]||(allocation==='NONE'?'NO_ALLOCATION':'USE_DEFAULT_ALLOCATION'),withRegionalization:!!regionalized,
       parameters:[...redefs.values()].map(p=>({name:p.name,value:p.value,...(p.context&&{context:{'@type':type(p.context),'@id':p.context}})}))};
   }
@@ -188,11 +206,7 @@ export class Engine{
     const dice=random||(()=>{warnings.add('random','A formula uses random(), so this result is another one in every calculation');return Math.random();});
     const globals=this.globals(this.values(this.cache.get('#globals'),'',redefs,random),dice);
     // A system without links follows the providers set in the processes, unless it came from a file: openLCA then leaves the inputs open.
-    const links=system&&system.linking!=='auto'&&(system.processLinks?.length||system.processes?.length>1||system.linking==='given')?new Map():null;
-    for(const l of links?system.processLinks||[]:[]){
-      const key=l.process?.['@id']+'|'+(l.exchange?.internalId!==undefined?l.exchange.internalId:l.flow?.['@id']);
-      if(!links.has(key))links.set(key,l.provider?.['@id']);
-    }
+    const links=system&&system.linking!=='auto'&&(system.linked||system.linking==='given')?system.suppliers:null;
     // Without fixed links, single suppliers can still be set for a system. An input left out on purpose has a reason and is reported apart.
     const at=x=>x.process?.['@id']+'|'+x.exchange?.internalId,single=new Map(links?[]:(system?.overrides||[]).map(x=>[at(x),x.provider?.['@id']])),cuts=new Map((system?.cutoffs||[]).map(x=>[at(x),x.reason||'']));
     const nodes=[],written=[],index=new Map(),columns=[],bio=[],costs=[],evaluated=new Map(),scopes=new Map();
@@ -228,7 +242,7 @@ export class Engine{
     const choose=(p,x)=>{
       const flow=x.flow['@id'];
       if(cuts.size||single.size){const key=p['@id']+'|'+x.e.internalId;if(cuts.has(key))return undefined;if(single.has(key))return single.get(key);}
-      if(links)return links.get(p['@id']+'|'+x.e.internalId)||links.get(p['@id']+'|'+flow);
+      if(links){const by=links.get(p['@id']);return by?.get(String(x.e.internalId))||by?.get(flow);}
       const s=this.supplier(p,flow,x.e.defaultProvider?.['@id']);
       if(s.options>1)warnings.add('ambiguous-provider','"'+x.flow.name+'" has '+s.options+' possible providers. "'+s.name+'" was used because none is set',{id:p['@id'],name:p.name});
       return s.id;
@@ -596,7 +610,7 @@ export class Engine{
     for(const j of keep)for(const [i,z] of s.columns[j])if(keep.has(i))links.push({from:i,to:j,share:q.up[i]*z*s.x[j]/base});
     return {unit:q.unit,total:q.up[0]*s.demand,nodes:rows.filter(r=>keep.has(r.node)),links,hidden:rows.length-keep.size};
   }
-  sets(id){const s=this.store.need('ProductSystem',id).parameterSets||[],b=s.find(x=>x.isBaseline)||s[0];return s.map(x=>({name:x.name,baseline:x===b}));}
+  sets(id){const s=this.needed('ProductSystem',id).parameterSets||[],b=s.find(x=>x.isBaseline)||s[0];return s.map(x=>({name:x.name,baseline:x===b}));}
   parameters(target){
     this.fresh();
     const b=this.build({target}),seen=new Set(),list=[];

@@ -10,6 +10,10 @@ export const folders={UnitGroup:'unit_groups',FlowProperty:'flow_properties',Flo
 export const beside={SdModel:'sd_models'};
 // Raised when a database can no longer be read by older versions of the program.
 export const format=1;
+// The texts stand apart from the keys. Up to 0.18.0 they stood in the tree of the keys (WITHOUT ROWID). SQLite then reads every text it meets
+// on the way to another object, and a product system with half a million links holds 300 MB. Both kinds of files can be read and written.
+const layout=name=>`CREATE TABLE ${name}(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id));`;
+const indexes='CREATE INDEX IF NOT EXISTS by_name ON objects(type,name,id);CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);';
 export const newId=()=>randomUUID();
 export const ref=(o,type=o['@type'])=>({'@type':type,'@id':o['@id'],name:o.name});
 
@@ -37,9 +41,8 @@ export class Store{
     if(made>format)throw invalid('This database was made by a newer version of Cogito LCA. Update the program to open it');
     // A change counts as saved only when it is on the disk, so a power cut takes back nothing that was confirmed.
     this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;PRAGMA journal_size_limit=67108864;
-      CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
-      CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
-      CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
+      ${layout('IF NOT EXISTS objects')}
+      ${indexes}
       CREATE TABLE IF NOT EXISTS providers(flow TEXT NOT NULL,process TEXT NOT NULL,PRIMARY KEY(flow,process)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_process ON providers(process);
       CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY,at TEXT NOT NULL,label TEXT NOT NULL,actor TEXT NOT NULL,undone INTEGER NOT NULL DEFAULT 0);
@@ -61,6 +64,12 @@ export class Store{
     if(made<format)this.db.exec('PRAGMA user_version='+format);
     if(!this.meta('created'))this.meta('created',new Date().toISOString());
   }
+  // Brings a database of 0.18.0 or earlier into the present layout. It copies every object, so this happens only when the database is compacted.
+  renew(){
+    if(!/WITHOUT ROWID/i.test(this.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='objects'").get().sql))return false;
+    this.transaction(()=>this.db.exec(layout('fresh_objects')+'INSERT INTO fresh_objects SELECT type,id,name,category,extra,json FROM objects ORDER BY type,id;DROP TABLE objects;ALTER TABLE fresh_objects RENAME TO objects;'+indexes));
+    return true;
+  }
   close(){this.db.close();}
   meta(key,value){
     if(value===undefined)return this.db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value;
@@ -76,8 +85,8 @@ export class Store{
     if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');
     return o;
   }
-  all(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').all(type).map(r=>JSON.parse(r.json));}
-  each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
+  all(type){return this.db.prepare('SELECT json FROM objects WHERE type=? ORDER BY id').all(type).map(r=>JSON.parse(r.json));}
+  each(type){return this.db.prepare('SELECT json FROM objects WHERE type=? ORDER BY id').iterate(type);}
   // During an import the kinds of flows are kept, because every exchange asks for one.
   flowType(id){
     if(!this.bulk)return this.readFlowType(id);

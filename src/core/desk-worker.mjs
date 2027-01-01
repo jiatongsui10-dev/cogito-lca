@@ -23,7 +23,7 @@ else{
     total(a){const r=engine.calculate(a);engine.results.delete(r.id);return r;},balance:a=>balance(engine,a),project:a=>run(store,engine,a),epd:a=>epdOf(engine,a),dataSet:a=>dataSet(engine,a),freeze:a=>freezing(engine,a.setup,a.name),
     async export(a){const s=engine.state(a.result);return {name:s.name+(a.format==='xlsx'?'.xlsx':' matrices.zip'),data:(await (a.format==='xlsx'?resultWorkbook:matrices)(engine,{result:a.result})).toString('base64')};}};
   parentPort.on('message',async({id,method,args,revision,touched,bumps,all})=>{
-    if(method==='compact')return answer(id,()=>{store.db.exec('VACUUM');store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return {result:{}};});
+    if(method==='compact')return answer(id,()=>{store.renew();store.db.exec('VACUUM');store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return {result:{}};});
     try{
       // What this answer reads must not change while it is being made, and must be what the app knew when it asked.
       store.db.exec('BEGIN');const same=store.revision===revision;
