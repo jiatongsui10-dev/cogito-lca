@@ -711,7 +711,7 @@ public class Convert{
         var config=org.openlca.io.ecospold1.output.EcoSpold1Export.of(db,to.toFile());var file=work.resolveSibling("flows.csv");
         if(Files.exists(file)){
           // The names of another flow list, such as the one of the Swiss BAFU. Every pair that fits nothing here is harmless.
-          var map=org.openlca.core.io.maps.FlowMap.fromCsv(file.toFile());if(map.entries.isEmpty())throw new Stop("This file is no flow mapping of openLCA");
+          var map=org.openlca.core.io.maps.FlowMap.fromCsv(file.toFile());if(map.entries.stream().noneMatch(x->x.sourceFlowId()!=null&&x.targetFlowId()!=null&&x.targetFlowId().length()>20))throw new Stop("This file is no flow mapping of openLCA");
           var index=map.index();int used=0,of=0;
           for(var d:db.getDescriptors(org.openlca.core.model.Flow.class))if(((org.openlca.core.model.descriptors.FlowDescriptor)d).flowType==org.openlca.core.model.FlowType.ELEMENTARY_FLOW){of++;if(index.containsKey(d.refId))used++;}
           line("mapped",used,"of",of);config.withFlowMap(map);
