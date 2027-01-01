@@ -1,6 +1,6 @@
 // Tests the tests: puts one deliberate fault at a time into a copy of the program and demands that the tests notice.
 // A fault that nothing notices is a place where a real mistake could hide. Usage: node test/accept/mutants.mjs
-import {cpSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';import {spawn} from 'node:child_process';import {availableParallelism,tmpdir} from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import {cpSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';import {spawn,spawnSync} from 'node:child_process';import {availableParallelism,tmpdir} from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../..',import.meta.url)),engine='src/core/engine.mjs',solver='src/core/solver.mjs';
 // What goes wrong, where, and the text that is changed. The text must stand in the file exactly once.
 const faults=[
@@ -34,7 +34,7 @@ function copy(n){
 // Ends at the first test that fails.
 const noticed=dir=>new Promise((done,fail)=>{
   const p=spawn(process.execPath,['--no-warnings','--test','--test-reporter=tap','--test-concurrency=2',...tests],{cwd:dir,detached:process.platform!=='win32'});let text='',by='';
-  p.stdout.on('data',d=>{text+=d;const m=!by&&text.match(/^\s*not ok \d+ - (.*)$/m);if(m){by=m[1];try{process.platform==='win32'?p.kill():process.kill(-p.pid,'SIGKILL');}catch{}}});p.on('error',fail);
+  p.stdout.on('data',d=>{text+=d;const m=!by&&text.match(/^\s*not ok \d+ - (.*)$/m);if(m){by=m[1];try{process.platform==='win32'?spawnSync('taskkill',['/PID',String(p.pid),'/T','/F']):process.kill(-p.pid,'SIGKILL');}catch{}}});p.on('error',fail);
   p.on('close',code=>by||code===0?done(by):fail(Error('The tests broke off without naming one: '+text.slice(-500))));
 });
 try{

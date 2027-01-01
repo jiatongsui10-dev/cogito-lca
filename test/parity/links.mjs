@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {Store} from '../../src/core/store.mjs';import {Engine} from '../../src/core/engine.mjs';import {complete} from '../../src/core/model.mjs';import {seed} from '../../src/core/sample.mjs';import {writePackage} from '../../src/core/exchange-zip.mjs';
 const [dir,start]=process.argv.slice(2);
 if(start==='check'){
-  const read=n=>new Map(readFileSync(dir+'/'+n,'utf8').trim().split('\n').map(l=>{const i=l.lastIndexOf('\t');return [l.slice(0,i),l.slice(i+1)];})),a=read('links-ours.tsv'),b=read('links-theirs.tsv');let worst=0;
+  const read=n=>new Map(readFileSync(dir+'/'+n,'utf8').trim().split(/\r?\n/).map(l=>{const i=l.lastIndexOf('\t');return [l.slice(0,i),l.slice(i+1)];})),a=read('links-ours.tsv'),b=read('links-theirs.tsv');let worst=0;
   assert.ok(a.size>50,'nothing to compare');
   // openLCA's library splits groups with an approximate method, so its shares differ. What all groups of a system take together must agree.
   const sums=m=>{const r=new Map();for(const [k,v] of m)if(k.startsWith('group')){const id=k.split('\t')[1];r.set(id,(r.get(id)||0)+Number(v));}return r;},x=sums(a),y=sums(b);let apart=0;

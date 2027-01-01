@@ -16,8 +16,8 @@ rmSync(logs,{recursive:true,force:true});mkdirSync(logs,{recursive:true});mkdirS
 // Nothing that runs here may find the data of the person at this computer: every program gets an empty home and data folder.
 const env={...process.env,COGITO_LCA_DATA:path.join(work,'data'),HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),XDG_CONFIG_HOME:path.join(home,'config'),XDG_DATA_HOME:path.join(home,'share')};
 delete env._JAVA_OPTIONS;delete env.JAVA_TOOL_OPTIONS;delete env.NODE_OPTIONS;
-const run=(log,cmd,list,cwd=root)=>new Promise(done=>{
-  const p=spawn(cmd,list,{cwd,env});let text='';for(const s of [p.stdout,p.stderr])s.on('data',d=>text+=d);
+const run=(log,cmd,list,use=env)=>new Promise(done=>{
+  const p=spawn(cmd,list,{cwd:root,env:use});let text='';for(const s of [p.stdout,p.stderr])s.on('data',d=>text+=d);
   const end=code=>{writeFileSync(path.join(logs,log+'.log'),text.replaceAll(work,'<temporary>').replaceAll(homedir(),'~'),{flag:'a'});done({code,text});};p.on('error',e=>{text+=e.message;end(-1);});p.on('close',end);
 }),node=(log,...list)=>run(log,process.execPath,['--no-warnings',...list]);
 
@@ -61,8 +61,10 @@ async function openLCA(){
 }
 async function mutants(){const {code,text}=await node('deliberate-faults','test/accept/mutants.mjs'),l=last(text,/deliberate faults were noticed/);return code?failed(l||'The check broke off. See the log'):passed(l);}
 async function windows(){
-  const list=['silent','results','trust','epd','projects','layout','check'],bad=[];let gone=false;
-  for(const n of list){const to=path.join(out,'window');mkdirSync(to,{recursive:true});const r=await node('window-'+n,'test/ui-'+n+'.mjs',to);if(/Cannot find module 'playwright'/.test(r.text)){gone=true;break;}if(r.code)bad.push(n);}
+  // On Windows, Edge and Chrome refuse to start when the folders of the user are moved. The tours start the service with folders of their own,
+  // and the data folder of the program stays a temporary one.
+  const use=platform()==='win32'?{...process.env,COGITO_LCA_DATA:env.COGITO_LCA_DATA}:env,list=['silent','results','trust','epd','projects','layout','check'],bad=[];let gone=false;
+  for(const n of list){const to=path.join(out,'window');mkdirSync(to,{recursive:true});const r=await run('window-'+n,process.execPath,['--no-warnings','test/ui-'+n+'.mjs',to],use);if(/Cannot find module 'playwright'/.test(r.text)){gone=true;break;}if(r.code)bad.push(n);}
   return gone?missing('Playwright is not installed'):bad.length?failed('Failed: '+bad.join(', ')):passed(list.length+' tours through the window');
 }
 async function database(from){

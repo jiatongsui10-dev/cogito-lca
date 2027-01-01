@@ -7,9 +7,9 @@ import {optimise} from '../src/core/optimise.mjs';import {readWorkbook} from '..
 const method='demo-indicators',gwp='demo-gwp100',near=(a,b,e=1e-9)=>assert.ok(Math.abs(a-b)<=e*Math.max(1,Math.abs(b)),a+' ≠ '+b);
 function open(t){
   const dir=mkdtempSync(path.join(tmpdir(),'cogito-silent-')),file=path.join(dir,'a.db'),store=new Store(file);demo(store);
-  t.after(()=>{try{store.close();}catch{}rmSync(dir,{recursive:true,force:true,maxRetries:5});});
+  const stores=[store];t.after(()=>{for(const s of stores)try{s.close();}catch{}rmSync(dir,{recursive:true,force:true,maxRetries:5});});
   const system=store.all('ProductSystem')[0],root=system.refProcess['@id'],engine=new Engine(store),target={type:'ProductSystem',id:system['@id']};
-  return {dir,file,store,engine,system,root,target,key:n=>root+'::'+n,save:(...os)=>store.commit('Test','person',os.map(o=>({type:o['@type'],id:o['@id'],object:o}))),
+  return {dir,file,store,stores,engine,system,root,target,key:n=>root+'::'+n,save:(...os)=>store.commit('Test','person',os.map(o=>({type:o['@type'],id:o['@id'],object:o}))),
     process:n=>store.all('Process').find(p=>p.name.startsWith(n)),calc:more=>engine.calculate({target,method,...more})};
 }
 const row=(p,n)=>p.exchanges.find(x=>x.flow.name.startsWith(n)&&!x.isQuantitativeReference),amount=r=>r.impacts.find(i=>i.id===gwp).amount,codes=r=>r.warnings.map(w=>w.code);
@@ -86,7 +86,7 @@ test('an EPD from an incomplete result says so, on its page and in Excel',t=>{
   assert.match(JSON.stringify(epdSheets(o.store,epd).find(s=>s.name==='EPD - Results').rows),/[Ii]ncomplete.*A3/);
 });
 test('a change made by another program counts in the next calculation',t=>{
-  const o=open(t),before=amount(o.calc()),other=new Store(o.file);t.after(()=>other.close());
+  const o=open(t),before=amount(o.calc()),other=new Store(o.file);o.stores.push(other);
   const change=(s,value)=>{const p=s.get('Process',o.root);p.parameters.find(x=>x.name==='nickel_recovery').value=value;s.commit('Test','person',[{type:'Process',id:o.root,object:p}]);};
   change(other,.1);const r=o.calc();assert.ok(before<0&&amount(r)>0);near(amount(r),amount(new Engine(other).calculate({target:o.target,method})));
   // Also when this program saves something else right after it, or has looked at the database with a second engine in between.
