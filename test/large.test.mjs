@@ -1,5 +1,5 @@
 // Product systems with very many links: what stands beside them stays quick to find, and older files give the same results.
-import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';import {DatabaseSync} from 'node:sqlite';
 import {Store} from '../src/core/store.mjs';import {Engine} from '../src/core/engine.mjs';import {demo} from '../src/core/sample.mjs';import {complete} from '../src/core/model.mjs';import {startServer} from '../src/server.mjs';import {client} from './formats/client.mjs';
 const method='demo-indicators',ref=o=>({'@type':o['@type'],'@id':o['@id'],name:o.name});
 // Windows refuses to delete a file that is open, so what is open closes first.
@@ -32,4 +32,17 @@ test('a database of an older version works as it is, and compacting brings it in
   await api('db.open',{name:'Old'});assert.deepEqual(await total(),before);assert.ok(layout().old);
   await api('db.compact',{name:'Old'});const now=layout();assert.ok(!now.old);assert.equal(now.sound,'ok');assert.deepEqual(now.rows,rows);assert.deepEqual(now.indexes,['by_category','by_name']);assert.deepEqual(await total(),before);
   await api('operations',{operations:[{op:'create_flow',key:'a',name:'mine',flowType:'product'}]});assert.ok((await api('list',{type:'Flow'})).some(f=>f.name==='mine'));
+});
+test('an older database stays whole when compacting breaks off halfway, and the next attempt succeeds',t=>{
+  const s=new Store(old(path.join(folder(t,()=>s.close()),'a.db')));demo(s);const rows=()=>s.db.prepare('SELECT * FROM objects ORDER BY type,id').all(),before=rows(),real=s.transaction;let n=0;
+  s.transaction=fn=>{if(++n===2)throw Error('disk full');return real.call(s,fn);};assert.throws(()=>s.renew(),/disk full/);s.transaction=real;
+  assert.deepEqual(rows(),before);assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='fresh_objects'").get().n,0);
+  // What a power cut leaves behind must not stand in the way.
+  s.db.exec('CREATE TABLE fresh_objects(x)');assert.ok(s.renew());assert.deepEqual(rows(),before);assert.ok(!s.renew());
+});
+test('compacting does not start without enough free disk space',async t=>{
+  let app;const dir=folder(t,()=>app?.close());app=await startServer({dir});const {api}=client(app);await api('db.create',{name:'New',content:'demo'});
+  const size=(await api('db.details'))[0].size,real=fs.statfsSync;t.after(()=>{fs.statfsSync=real;});
+  fs.statfsSync=()=>({bavail:size*2,bsize:1});await assert.rejects(api('db.compact',{name:'New'}),/not enough free disk space/);
+  fs.statfsSync=real;assert.ok((await api('db.compact',{name:'New'})).after>0);
 });

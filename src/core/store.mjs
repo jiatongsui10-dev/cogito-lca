@@ -65,9 +65,15 @@ export class Store{
     if(!this.meta('created'))this.meta('created',new Date().toISOString());
   }
   // Brings a database of 0.18.0 or earlier into the present layout. It copies every object, so this happens only when the database is compacted.
+  // Small steps keep the journal short, because SQLite searches all of it for every page. If it breaks off, the old table still holds everything.
   renew(){
     if(!/WITHOUT ROWID/i.test(this.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='objects'").get().sql))return false;
-    this.transaction(()=>this.db.exec(layout('fresh_objects')+'INSERT INTO fresh_objects SELECT type,id,name,category,extra,json FROM objects ORDER BY type,id;DROP TABLE objects;ALTER TABLE fresh_objects RENAME TO objects;'+indexes));
+    this.db.exec('DROP TABLE IF EXISTS fresh_objects;'+layout('fresh_objects'));
+    const keys=this.db.prepare('SELECT type,id FROM objects ORDER BY type,id').all(),copy=this.db.prepare('INSERT INTO fresh_objects SELECT type,id,name,category,extra,json FROM objects WHERE type=? AND id=?'),pages=this.db.prepare('PRAGMA page_count');
+    try{
+      for(let i=0;i<keys.length;)this.transaction(()=>{const from=pages.get().page_count;while(i<keys.length&&pages.get().page_count-from<2e4){const k=keys[i++];copy.run(k.type,k.id);}});
+      this.transaction(()=>this.db.exec('DROP TABLE objects;ALTER TABLE fresh_objects RENAME TO objects;'+indexes));
+    }catch(e){try{this.db.exec('DROP TABLE IF EXISTS fresh_objects');}catch{/* A full disk. The next attempt removes it. */}throw e;}
     return true;
   }
   close(){this.db.close();}

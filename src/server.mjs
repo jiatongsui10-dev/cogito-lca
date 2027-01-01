@@ -172,6 +172,9 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     'db.compact':a=>tidy('compact',async()=>{
       if(a.name===name&&runs.busy)throw invalid('Wait until the current simulation has finished, or stop it');
       const n=known(a.name),before=fs.statSync(file(n)).size;if(teamwork||copying&&!copying.error||jobs.current)throw invalid('Wait until the current import or export has finished');
+      // The compacted data are written beside the old ones, twice, and a third time for a database of 0.18.0 or earlier.
+      let room=Infinity;try{const s=fs.statfsSync(home);room=s.bavail*s.bsize;}catch{}
+      if(room<before*3+5e7)throw invalid('There is not enough free disk space to compact this database. It needs three times its size');
       const d=n===name?desk:new Desk({file:file(n),revision:0});try{await d.ask('compact');}finally{if(d!==desk)await d.close();}return {before,after:fs.statSync(file(n)).size};
     }),
     'db.folder'(a){label(known(a.name),String(a.folder||'').trim().slice(0,80));return state();},

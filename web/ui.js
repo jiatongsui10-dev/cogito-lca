@@ -52,7 +52,7 @@ const zh=[
   [/^"(.+)" is an estimate that still needs a source$/,'「$1」为估计值，仍需补充来源'],[/^"(.+)" is listed twice on the same side$/,'「$1」在同一侧重复列出'],
   [/^"(.+)" has the amount 0$/,'「$1」的数量为 0'],[/^"(.+)" has a negative amount$/,'「$1」的数量为负'],
   [/^Mass in (.+) kg, mass out ([\d.e+-]+) kg(.*)$/,'输入质量 $1 kg，输出质量 $2 kg'],
-  [/^Wait until the database has been copied or compacted$/,'请等待数据库复制或压缩完成'],[/^The database was closed$/,'数据库已关闭'],[/^The database is being changed\. Try again in a moment$/,'数据库正在更改，请稍后再试'],[/^Still used by (.+?) and at least (\d+) more$/,'仍被引用：$1，以及至少另外 $2 项'],[/^Still used by (.+)$/,'仍被引用：$1'],[/^This object was changed elsewhere.*$/,'该对象已在别处修改，请重新打开后再保存'],
+  [/^Wait until the database has been copied or compacted$/,'请等待数据库复制或压缩完成'],[/^There is not enough free disk space to compact this database\. It needs three times its size$/,'可用磁盘空间不足，无法压缩此数据库，需要其大小三倍的空间'],[/^The database was closed$/,'数据库已关闭'],[/^The database is being changed\. Try again in a moment$/,'数据库正在更改，请稍后再试'],[/^Still used by (.+?) and at least (\d+) more$/,'仍被引用：$1，以及至少另外 $2 项'],[/^Still used by (.+)$/,'仍被引用：$1'],[/^This object was changed elsewhere.*$/,'该对象已在别处修改，请重新打开后再保存'],
   [/^The model changed after this proposal.*$/,'提案生成后模型已变化，请让助手更新提案'],[/^Cannot reach openLCA\..*$/,'无法连接 openLCA。请打开数据库、启动 IPC 服务并核对端口'],
   [/^The process network has no stable solution\..*$/,'过程网络没有稳定解。请检查是否有过程耗尽自身产出'],[/^A database with this name already exists$/,'已有同名数据库'],
   [/^No exchange, parameter or impact factor in this system has an uncertainty distribution$/,'该系统的交换、参数和特征化因子均未设置不确定性分布'],

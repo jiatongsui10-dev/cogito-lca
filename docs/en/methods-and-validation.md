@@ -83,7 +83,7 @@ Exported workbooks now name the version of the program, the database and its ver
 
 Up to 0.18.0, product systems with hundreds of thousands of links made the program very slow. In a test with 17,000 invented processes and 510,000 links per system, one calculation was not finished after 100 seconds, and each system read stayed in memory. The same calculation now takes about 7 seconds the first time and 3 to 4 seconds for each further system, and only the links of the last few systems stay in memory. The results are the same.
 
-Databases made by earlier versions can be used as they are. Compact them once (Database, Compact) to bring them into the new layout. This needs free disk space for two more copies of the database.
+Databases made by earlier versions can be used as they are. Compact them once (Database, Compact) to bring them into the new layout. This needs free disk space for about three more copies of the database, and took two and a half minutes for 9 GB in a test. If you still have the original file, such as a .zolca file, and have changed nothing since, importing it again can be quicker for very large databases.
 
 ### Corrected in 0.17.4
 
