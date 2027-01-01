@@ -1,0 +1,28 @@
+# Looks for crashes of the calculation service on Windows with an invented database of the size of ecoinvent.
+name: Windows load
+on:
+  push:
+    branches: [claude/windows-crash]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [check, calculate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node test/scale.mjs scale
+      - run: npx electron test/desktop/load.mjs scale big ${{ matrix.kind }} 20
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crashes-${{ matrix.kind }}
+          path: scale/crashes
