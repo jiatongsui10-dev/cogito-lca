@@ -46,9 +46,32 @@ export async function openFiles(files,{into=false,mode='keep'}={}){
     p.show({stage:'receive'});p.state.id=(await call('file.start')).id;
     for(const [i,f] of files.entries()){if(p.state.cancelled)break;p.show({stage:'receive',done:i,total:files.length>1?files.length:0});await send(p.state.id,f);}
     if(p.state.cancelled)return;
+    p.show({stage:'library'});const seen=await call('file.inspect',{id:p.state.id});if(p.state.cancelled)return;
+    if(seen.libraries.length&&!await libraryCheck(seen)){p.state.cancelled=true;await call('file.cancel',{id:p.state.id});return;}
     await call('file.open',{id:p.state.id,into,mode});await finish(p,into);
   }catch(e){if(!p.state.cancelled)failed(L('The file could not be opened','无法打开文件'),e);}finally{p.close();}
 }
+const table=(heads,rows)=>E('div','scroll',E('table','',E('thead',{},E('tr',{},heads.map(h=>E('th',{},h)))),E('tbody',{},rows)));
+// What a library package holds and what of it cannot be read, before anything is read. Resolves to true to go on.
+function libraryCheck({libraries,missing,database}){
+  const fault=l=>l.encrypted?L('Encrypted. Only openLCA itself can read it.','已加密，只有 openLCA 能读取。'):l.totals?L('Holds only total results, not the inputs of its processes.','仅含总结果，不含各过程的输入。'):l.missing.length?L('Needs '+l.missing.join(', ')+', which is not among the files.','需要 '+l.missing.join('、')+'，但所选文件中没有。'):'';
+  const bad=libraries.some(fault)||missing.length>0;
+  return new Promise(done=>{
+    let go=false;const d=dialog(L('Libraries in these files','文件中的库'),[
+      table([L('Library','库'),L('Contents','内容'),L('Uncertainty','不确定性'),L('Can be read','能否读取')],libraries.map(l=>E('tr',{},
+        E('td',{},E('strong',{},l.name),l.description&&E('small','block',l.description),E('small','block',l.file)),
+        E('td',{},L(l.processes.toLocaleString()+' processes, '+l.categories.toLocaleString()+' impact categories',l.processes.toLocaleString()+' 个过程，'+l.categories.toLocaleString()+' 个影响类别'),l.regional&&E('small','block',L('with values for single places','含分地区数值')),l.needs.length>0&&E('small','block',L('uses ','使用 ')+l.needs.join(', '))),
+        E('td',{},l.uncertain?L('included','包含'):L('none in the library','库中没有')),E('td',fault(l)?'bad':'',fault(l)||L('yes','可以'))))),
+      missing.length>0&&E('p','finding error',L('The package was made with '+missing.join(', ')+'. Choose that library too. Another version has other processes and cannot take its place.','该数据包使用了 '+missing.join('、')+'，请一并选择。其他版本的过程不同，不能替代。')),
+      database&&E('p','note',L('Which libraries the database needs is known once it is unpacked. If one is missing, nothing is changed and its name is shown.','数据库需要哪些库，解压后才能确定。如有缺失，将显示其名称且不做任何更改。')),
+      E('p','note',L('The processes of a library become ordinary processes that can be read and edited here. The version of a library is part of its name.','库中的过程会成为可查看和编辑的普通过程。库的版本包含在名称中。'))],
+      [button(L('Cancel','取消'),()=>d.close()),button(L('Read the data','读取数据'),()=>{go=true;d.close();},'primary',{disabled:bad})]);
+    d.addEventListener('close',()=>done(go));
+  });
+}
+// What was read from each library. Kept with the database, so that it can be looked up later.
+export const libraryTable=list=>[table([L('Library','库'),L('Distributions as written','按原样读取的分布'),L('Fitted','已换算'),L('Left out','未读取')],list.map(l=>E('tr',{},E('td',{},E('strong',{},l.name),l.at&&E('small','block',new Date(l.at).toLocaleString())),...[l.kept,l.fitted,l.left].map(n=>E('td','num',n.toLocaleString()))))),
+  list.some(l=>l.fitted||l.left)&&E('p','note',L('A library states a distribution for the amount as it was first entered, but its own value after conversion to other units, allocation and scaling. Where the two differ, the distribution is moved so that its centre is the value of the library. Uniform distributions have no such centre: they are kept if the value lies between the limits, and left out otherwise.','库中的分布对应最初输入的数量，而数值已经过单位换算、分配和缩放。两者不同时，分布按比例换算，使其中心等于库中的数值。均匀分布没有这样的中心：数值在上下限之间时保留，否则不读取。'))];
 // A window that was reloaded picks up the job that still runs.
 export async function resume(job){
   const p=progress(job.names.join(', '));p.state.id=job.id;
@@ -65,8 +88,8 @@ async function finish(p,into,stay){
   if(!into){dropTabs();resetAssistant();}
   await refresh();if(into&&!stay)reloadTabs();if(!stay)home();p.close();
   const r=v.result,done=into?L(r.added+' added, '+r.updated+' updated, '+r.kept+' kept','新增 '+r.added+'，更新 '+r.updated+'，保留 '+r.kept):L('"'+r.database+'" is open: '+r.added.toLocaleString()+' objects from '+names[v.found],'已打开「'+r.database+'」：来自 '+names[v.found]+' 的 '+r.added.toLocaleString()+' 个对象');
-  if(!r.problems.length){toast(done);return v;}
-  const d=dialog(L('Opened, with remarks','已打开，但有提示'),[E('p',{},done),E('p','note',L('The reader reported the following. Check these points before you rely on results.','读取时出现以下提示，使用结果前请核对。')),
+  if(!r.problems.length&&!r.libraries){toast(done);return v;}
+  const d=dialog(r.problems.length?L('Opened, with remarks','已打开，但有提示'):L('Libraries read','已读取库'),[E('p',{},done),...(r.libraries?libraryTable(r.libraries):[]),r.problems.length>0&&E('p','note',L('The reader reported the following. Check these points before you rely on results.','读取时出现以下提示，使用结果前请核对。')),
     E('ul','problems',r.problems.slice(0,100).map(([t,n])=>E('li',{},say(t)+(n>1?' ('+n.toLocaleString()+'×)':'')))),r.problems.length>100&&E('p','note',L((r.problems.length-100)+' more','另有 '+(r.problems.length-100)+' 条'))],[button(L('Close','关闭'),()=>d.close(),'primary')]);
 }
 async function take(p){const v=await p.follow();if(v)downloadJob(p.state.id);

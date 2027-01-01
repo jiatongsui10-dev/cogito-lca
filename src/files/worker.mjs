@@ -37,6 +37,7 @@ async function read(){
       copyFileSync(new URL('../core/reference.json',import.meta.url),path.join(job.folder,'units.json'));
       await convert(job.folder,['read','in','work','units.json'],(o,text)=>{
         if(o.problem)return result.problems.push([o.problem,o.count]);
+        if(o.library){(result.libraries??=[]).push(o.library);return;}
         if(o.dynamics){try{o={object:{...readXmile(o.xmile,o.name).object,'@id':o.dynamics}};text='';}catch(e){if(!e.statusCode)throw e;return result.problems.push(['A system dynamics model could not be read: '+o.name,1]);}}
         if(!o.object)return tell(o);
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
@@ -51,6 +52,7 @@ async function read(){
         store.db.exec('COMMIT');const r=importObjects(store,objects,job.mode);for(const k of ['added','updated','kept'])result[k]+=r[k];store.db.exec('BEGIN IMMEDIATE');
       }
     }
+    if(result.libraries){const at=new Date().toISOString(),known=JSON.parse(store.meta('libraries')||'[]');store.meta('libraries',JSON.stringify([...known.filter(k=>!result.libraries.some(l=>l.name===k.name)),...result.libraries.map(l=>({...l,at}))]));}
     if(faults)result.problems.push(['Distributions with impossible values, which have no effect in a simulation. "Check" lists them all. For example: '+named.join('; '),faults]);
     store.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),'Import: '+result.added+' added, '+result.updated+' updated','import');
     store.bump();say({stage:'finish',done:0,total:0});store.db.exec('COMMIT');

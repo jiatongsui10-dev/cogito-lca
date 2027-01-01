@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
-import {createReadStream,createWriteStream,existsSync,mkdirSync,rmSync,statSync} from 'node:fs';
+import {closeSync,createReadStream,createWriteStream,existsSync,mkdirSync,openSync,readSync,readdirSync,rmSync,statSync} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {Worker} from 'node:worker_threads';
 import path from 'node:path';
+import {convert,converter} from './converter.mjs';
 import {invalid} from '../core/errors.mjs';
 
 const formats={jsonld:'.zip',zolca:'.zolca',library:'-library.zip',ecospold1:'-ecospold1.zip',ilcd:'-ilcd.zip',simapro:'-simapro.zip',excel:'-excel.zip',study:'-study.zip'};
@@ -32,6 +33,18 @@ export class Jobs{
     req.on('data',()=>{job.touched=Date.now();});
     try{await pipeline(req,createWriteStream(path.join(to,plain)));}
     catch(e){if(this.job===job)this.clear();throw invalid(e.code==='ENOSPC'?'There is not enough free disk space':'The file could not be copied: '+e.message);}
+  }
+  // Names the openLCA libraries among the received files, before anything is read from them. Other files need no such look.
+  async inspect(id){
+    const job=this.need(id),out={libraries:[],uses:[],database:false};if(job.state!=='receiving')throw invalid('This import has already started');
+    const files=readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile()).map(f=>path.join(f.parentPath,f.name));
+    // The list of contents stands at the end of a package.
+    const holds=f=>{const size=statSync(f).size,b=Buffer.alloc(Math.min(size,1<<17)),h=openSync(f,'r');try{readSync(h,b,0,b.length,size-b.length);}finally{closeSync(h);}return b.includes('library.json');};
+    if(!converter()||!files.some(f=>/\.zip$/i.test(f)&&holds(f)))return out;
+    const real=n=>job.plain?.get(n)||n;mkdirSync(path.join(job.folder,'look'));
+    await convert(job.folder,['inspect','in','look'],o=>{job.touched=Date.now();if(o.library)out.libraries.push({...o.library,file:real(o.library.file)});else if(o.uses)out.uses.push(...o.uses);else if(o.database)out.database=true;});
+    const names=new Set(out.libraries.map(l=>l.name));for(const l of out.libraries)l.missing=l.needs.filter(n=>!names.has(n));
+    out.missing=out.uses.filter(n=>!names.has(n));return out;
   }
   run(job,data,done){
     job.state='running';job.stage='start';

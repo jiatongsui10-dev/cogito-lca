@@ -4,7 +4,7 @@ import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase,com
 import {glide} from './motion.js';
 import {removeButton} from './forms.js';
 import {follow} from './analysis.js';
-import {exportFile,choose,openFiles} from './files.js';
+import {exportFile,choose,openFiles,libraryTable} from './files.js';
 import {compare,team,openShared} from './team.js';
 
 // Everything that concerns a database as a whole.
@@ -54,6 +54,7 @@ async function databases(at,s,tab){
         const g=E('input',{value:r.folder,maxLength:80,placeholder:L('No group','未分组')}),x=dialog(L('Group of ','分组：')+r.name,field(L('Group','分组'),g,folders.filter(Boolean).join(', ')),[button(L('Save','保存'),attempt(async()=>{await call('db.folder',{name:r.name,folder:g.value});x.close();await again();}),'primary')]);g.focus();}),
       act(L('Compact','压缩'),async()=>{toast(L('Working…','处理中…'));const k=await call('db.compact',{name:r.name});await again();toast(L('Now '+size(k.after)+', before '+size(k.before),'现为 '+size(k.after)+'，原为 '+size(k.before)));}),
       act(L('Backups','备份'),()=>backups(r)),
+      r.libraries?.length&&act(L('Libraries','库'),()=>{const x=dialog(L('Libraries in ','库：')+r.name,libraryTable(r.libraries),[button(L('Close','关闭'),()=>x.close(),'primary')]);}),
       r.open&&act(L('Save as .zolca','另存为 .zolca'),()=>exportFile('zolca')),
       act(L('Delete','删除'),async()=>{
         if(r.open)clean();const sure=E('input',{placeholder:r.name,'aria-label':L('Name of the database','数据库名称')}),go=working(L('Delete for good','永久删除'),async()=>{await call('db.remove',{name:r.name});x.close();if(r.open){dropTabs(t=>t!==tab);resetAssistant();}await again();if(r.open)home();},'primary');

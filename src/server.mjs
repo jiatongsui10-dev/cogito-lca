@@ -150,7 +150,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
       saveSettings(next);return state();
     },
     async 'db.create'(a){await create(a);return state();},
-    'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name};}),
+    'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name,...(n===name&&{libraries:JSON.parse(store.meta('libraries')||'[]')})};}),
     'db.copy':a=>tidy('copy',async()=>{
       const from=known(a.name),to=vacant(a.to),part=file(to)+'.part';fs.rmSync(part,{force:true});
       try{await copyFile(file(from),part);apart(part);if(fs.existsSync(file(to)))vacant(to);fs.renameSync(part,file(to));}
@@ -456,6 +456,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
       }
       return {};
     },
+    'file.inspect':a=>jobs.inspect(a.id),
     'file.view':a=>jobs.view(a.id),
     'file.cancel':a=>{jobs.cancel(a.id);return {};},
     'file.export':a=>{db();return jobs.export(store.file,name,a.format);},
