@@ -36,7 +36,8 @@ export async function calculation(tab,{target}={}){
   },'pickfield');
   const aim=target=>{setup.target=target;setup.parameters={};setup.amount='';amount.value='';chosen.textContent=target.name;start.remove();return Promise.all([paintOptions(),paintParams()]);};
   const amount=E('input',{type:'number',step:'any',min:0,value:setup.amount,placeholder:L('Stored amount','已设定的量'),oninput:e=>{setup.amount=e.target.value;}});
-  const run=button(mark('calculate',L('Calculate','计算')),()=>go(),'primary');
+  // The button shows before the settings are read. Once they are, a chosen product is calculated anyway.
+  let begin=()=>{};const run=button(mark('calculate',L('Calculate','计算')),()=>begin(),'primary');
   const args=()=>{
     if(!setup.target)throw Error(L('Choose what to calculate','请选择计算对象'));
     return {target:{type:setup.target.type,id:setup.target.id,...(setup.target.set&&{set:setup.target.set})},method:setup.method||null,...(setup.nwSet&&{nwSet:setup.nwSet}),amount:setup.amount===''?undefined:+setup.amount,allocation:setup.allocation,regionalized:!!setup.regionalized,parameters:{...setup.parameters}};
@@ -90,6 +91,7 @@ export async function calculation(tab,{target}={}){
     tab.describe=()=>({result_id:r.id,target:r.target,method:r.method,category_id:category,costs:r.costs,...(r.nw&&{single_score:{set:r.nw.name,score:r.nw.score,unit:r.nw.unit,complete:r.nw.complete}}),impacts:r.impacts.slice(0,30).map(({id,name,unit,amount,status})=>({id,name,unit,amount,status}))});
     return show(r,a,()=>category,c=>{category=setup.category=c;});
   };
+  begin=go;
   if(tab.relabel&&tab.kept){await tab.present();fold(!!setup.folded);}else if(setup.target)go();else{
     // An empty page offers what was calculated last, or the product systems if there is nothing yet.
     const last=(app.state.recent||[]).length?(await call('model.nodes',{ids:app.state.recent.map(r=>r.id)})).filter(n=>!n.missing&&n.type!=='Result').slice(0,6):[];
