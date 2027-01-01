@@ -2,17 +2,19 @@ import {createHash,randomUUID} from 'node:crypto';
 import {invalid} from './errors.mjs';
 
 // Frozen runs: calculated results that are saved with everything needed to repeat them. They never change afterwards.
-export function freeze(store,engine,setup,name,request){
+export function freezing(engine,setup,name,request){
   const n=String(name||'').trim().slice(0,200);if(!n)throw invalid('Give the scenario a name');
   const r=engine.calculate(setup),{id,inventory,has,...kept}=r;engine.results.delete(id);const key=randomUUID();
   // Costs and the single score are compared like impact categories.
   kept.method??={id:'',name:''};
-  if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[]}];
+  if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:r.costs.status,issues:[]}];
   if(Number.isFinite(r.nw?.score))kept.impacts=[...kept.impacts,{id:'score:'+r.nw.id,name:'Single score: '+r.nw.name,unit:r.nw.unit,amount:r.nw.score,status:r.nw.complete?'valid':'partial',issues:[]}];
   if(!kept.impacts.length)throw invalid('A calculation without a method and costs has nothing to compare');
   if(request)kept.request=request;
-  store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(key,r.at,n,JSON.stringify(kept));return key;
+  return [key,r.at,n,JSON.stringify(kept)];
 }
+export const keepFrozen=(store,row)=>{store.db.prepare('INSERT INTO scenarios VALUES(?,?,?,?)').run(...row);return row[0];};
+export const freeze=(store,...setup)=>keepFrozen(store,freezing(...setup));
 export function frozen(store,id){
   const r=store.db.prepare('SELECT id,at,name,json FROM scenarios WHERE id=?').get(id);if(!r)throw invalid('This saved result no longer exists');
   // The digest shows a reader that a result is still the one it read before.

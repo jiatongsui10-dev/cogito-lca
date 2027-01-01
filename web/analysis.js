@@ -39,34 +39,41 @@ export async function places(args,{bars,name}){
     bars(rows.slice(0,40).map(x=>({label:x.label||L('No place','无地点'),note:x.code||'',amount:x.amount})),r.total,r.unit,rows.slice(40).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('places','地点')));
 }
 const table2=(r,name)=>button(L('Export CSV','导出 CSV'),()=>save(name+'.csv',csv([['Name','Amount','Unit'],...r.rows.map(x=>[x.label,x.amount,r.unit]),['Total',r.total,r.unit]])),'small');
-export async function byGroup(args,{bars,name,groups,setup}){
+export async function byGroup(args,{bars,name,groups,setup,reach}){
   const box=E('div',{}),list=E('div',{}),kinds=[['category',L('Process category','过程分类')],['tag',L('Tag','标签')],...(groups?[['group',L('Analysis group of the system','产品系统的分析组')]]:[])];
   if(!kinds.some(([k])=>k===setup.group))setup.group='category';
   const load=attempt(async()=>{
     const r=await call('grouped',{...args,by:setup.group});
     fill(list,r.overlap&&E('p','note',L('A process with several tags counts in each of them.','带有多个标签的过程会在每个标签中计入。')),setup.group==='group'&&E('p','note',L('A process without a group counts for the group that it supplies.','未分组的过程计入其所供应的组。')),
-      bars(r.rows.slice(0,60).map(x=>({label:x.label||(setup.group==='tag'?L('No tag','无标签'):L('No category','无分类')),amount:x.amount})),r.total,r.unit,setup.group==='tag'?0:r.rows.slice(60).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('groups','分组')));
+      bars(r.rows.slice(0,60).map(x=>({label:x.label||(setup.group==='tag'?L('No tag','无标签'):L('No category','无分类')),amount:x.amount})),r.total,r.unit,setup.group==='tag'?0:r.rows.slice(60).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('groups','分组')),setup.group==='group'&&r.left>0&&E('details',{},E('summary',{},L('Processes without a group','未分组的过程')+' '+r.left.toLocaleString()),table([plain(L('Process','过程')),num(L('Direct','直接')),num('%')],r.open.map(x=>E('tr',{},E('td',{},reach?reach(x.type,x.process,x.name):x.name,E('small',{},x.location||'')),E('td','num',number(x.direct)+' '+r.unit),E('td','num share',part(x.direct,r.total))))),r.left>r.open.length&&E('p','note',L('The '+r.open.length+' with the largest direct values are shown.','仅显示直接数值最大的 '+r.open.length+' 个。'))));
   });
   box.append(E('div','row filters',field(L('Group by','分组依据'),select(kinds,setup.group,e=>{setup.group=e.target.value;load();}))),list);await load();return box;
 }
 
+export const coverNames={counted:['Counted','已计入'],'zero-weight':['Weight 0','权重为 0'],'no-factor':['No factor','无因子'],'no-result':['No result','无结果'],incomplete:['Incomplete','不完整']};
 export function weighted(nw,impacts){
   if(!nw)return E('p','empty',L('Choose a set for normalisation and weighting above, then calculate again.','请在上方选择归一化与加权方案后重新计算。'));
   const unit=nw.unit,name=r=>impacts.find(i=>i.id===r.id)?.name||r.name;
   return E('div',{},nw.score!==null&&E('div','detail-head',E('h2',{},L('Single score','单一得分')),E('span','headline',number(nw.score),E('small',{},unit))),
-    !nw.complete&&E('p','finding warning',L('Some categories have no factor in this set or no complete result. They are marked below, and the score leaves them out or is incomplete.','部分类别在该方案中没有因子，或结果不完整，已在下方标出，评分因此不完整。')),
-    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','归一化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',number(r.normalised)),nw.weighting&&E('td','num',number(r.weighted)),nw.weighting&&E('td','num share',part(r.weighted||0,nw.score)),E('td',{},!r.factor?E('span','state partial',L('No factor','无因子')):r.status!=='valid'?E('span','state partial',L('Incomplete','不完整')):'')))));
+    !nw.complete&&E('p','finding warning',L('Some categories have no factor in this set or no complete result. They are marked below. The score leaves them out or is incomplete, and what is left out is not an impact of 0.','部分类别在该方案中没有因子，或结果不完整，已在下方标出，评分因此不完整。未计入不代表影响为 0。')),
+    table([plain(L('Impact category','影响类别')),...(nw.normalisation?[num(L('Normalised','归一化'))]:[]),...(nw.weighting?[num(L('Weighted','加权')+(unit?' ('+unit+')':'')),num('%')]:[]),''],nw.rows.map(r=>E('tr',{},E('td',{},name(r)),nw.normalisation&&E('td','num',r.cover==='no-factor'&&!r.normalised?'—':number(r.normalised)),nw.weighting&&E('td','num',r.cover==='no-factor'?'—':number(r.weighted)),nw.weighting&&E('td','num share',r.cover==='no-factor'?'':part(r.weighted||0,nw.score)),E('td',{},r.cover==='counted'?'':E('span','state '+(r.cover==='zero-weight'?'plain':'partial'),two(coverNames[r.cover])))))));
 }
 
 const risks={NO_OPPORTUNITY:['No opportunity','无机遇'],HIGH_OPPORTUNITY:['High opportunity','高机遇'],MEDIUM_OPPORTUNITY:['Medium opportunity','中等机遇'],LOW_OPPORTUNITY:['Low opportunity','低机遇'],NO_RISK:['No risk','无风险'],VERY_LOW_RISK:['Very low risk','极低风险'],LOW_RISK:['Low risk','低风险'],MEDIUM_RISK:['Medium risk','中等风险'],HIGH_RISK:['High risk','高风险'],VERY_HIGH_RISK:['Very high risk','极高风险'],NOT_APPLICABLE:['Not applicable','不适用'],NO_DATA:['No data','无数据']};
 const risk=k=>two(risks[k]||[k,k]);
-export async function people(args,{reach,name}){
+export async function people(args,{reach,name,tree}){
+  // The supply chain of one indicator, opened step by step like that of an impact category.
+  const chain=o=>{
+    const at=E('div',{}),high=E('input',{type:'checkbox',onchange:()=>load()}),load=attempt(async()=>{fill(at,await tree({...args,category:'social:'+o.id+(high.checked?'@high':'')},{own:L('In this process itself','该过程自身'),level:k=>E('span',{class:'risk-tag'},E('i',{class:'risk dot '+k.toLowerCase()}),risk(k))}));});
+    const d=E('details','chain',E('summary',{},L('Along the supply chain','沿供应链展开')),E('label','check',high,E('span',{},L('Count only high and very high risk','仅计高风险和极高风险'))),at);d.ontoggle=()=>{if(d.open&&!at.childNodes.length)load();};return d;
+  };
   const r=await call('social',{result:args.result});
   if(!r.rows.length)return E('p','empty',L('No process in this system has social aspects.','该系统中没有带社会方面数据的过程。'));
   return E('div',{},E('p','note',L('The activity, for example working hours, behind each indicator, by risk level. '+r.without+' of '+r.processes+' processes have no social data.','各指标背后的活动量（例如工时），按风险等级划分。'+r.processes+' 个过程中有 '+r.without+' 个没有社会数据。')),
     ...r.rows.map(o=>{const order=Object.keys(risks),levels=Object.entries(o.levels).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));return E('details','indicator',E('summary',{},E('strong',{},o.name),' ',E('small',{},number(o.total)+' '+o.unit+(o.activity?' '+o.activity:'')),
       E('span','levels',levels.filter(([,v])=>v>0).map(([k,v])=>E('i',{class:'risk '+k.toLowerCase(),style:'flex:'+v,title:risk(k)+': '+number(v)+' '+o.unit})))),
       table([plain(L('Risk level','风险等级')),num(L('Activity','活动量')),num('%')],levels.map(([k,v])=>E('tr',{},E('td',{},E('i',{class:'risk dot '+k.toLowerCase()}),risk(k)),E('td','num',number(v)+' '+o.unit),E('td','num share',part(v,o.total))))),
+      o.mean!==undefined&&E('p','note',L('Mean value, weighted by activity: ','按活动量加权的平均值：')+number(o.mean)+(o.rawUnit?' '+o.rawUnit:'')+(o.rated<.9995?L('. Only '+percent(o.rated)+' of the activity has a value in numbers.','。仅 '+percent(o.rated)+' 的活动量有数值。'):'')),chain(o),
       table([plain(L('Process','过程')),plain(L('Risk level','风险等级')),plain(L('Value','数值')),num(L('Activity','活动量'))],o.processes.slice(0,50).map(p=>E('tr',{},E('td',{},reach(p.type,p.process,p.name),E('small',{},p.location||'')),E('td',{},risk(p.level)),E('td',{},p.value),E('td','num',number(p.amount)+' '+o.unit)))));}),
     button(L('Export CSV','导出 CSV'),()=>save(name+' '+L('social','社会')+'.csv',csv([['Indicator','Category','Risk level','Activity','Unit'],...r.rows.flatMap(o=>Object.entries(o.levels).map(([k,v])=>[o.name,o.category,k,v,o.unit]))])),'small'));
 }
@@ -104,8 +111,8 @@ export async function follow(id,show,stopped=()=>false){
   }
 }
 export function lineChart(r,category){
-  const s=r.series.find(x=>x.id===category)||r.series[0],p=r.parameters[0],pts=r.rows.map(x=>[x.parameters[p.key],x.values[s.id]]).filter(x=>Number.isFinite(x[1]));if(!pts.length)return E('p','empty',L('No step has a result','没有任何一步得出结果'));
+  const s=r.series.find(x=>x.id===category)||r.series[0],p=r.parameters[0],pts=r.rows.map(x=>[x.parameters[p.key],x.values[s.id],x.status?.[s.id]]).filter(x=>Number.isFinite(x[1]));if(!pts.length)return E('p','empty',L('No step has a result','没有任何一步得出结果'));
   const W=640,H=240,xs=pts.map(x=>x[0]),ys=pts.map(x=>x[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),X=v=>80+(x1>x0?(v-x0)/(x1-x0):.5)*(W-100),Y=v=>H-36-(y1>y0?(v-y0)/(y1-y0):.5)*(H-60);
   return S('svg',{viewBox:'0 0 '+W+' '+H,class:'line-chart',role:'img','aria-label':s.name},S('line',{x1:80,x2:W-20,y1:H-36,y2:H-36,class:'axis'}),S('line',{x1:80,x2:80,y1:20,y2:H-36,class:'axis'}),S('path',{d:'M'+pts.map(([a,b])=>X(a)+' '+Y(b)).join('L'),class:'curve'}),
-    ...pts.length<=60?pts.map(([a,b])=>S('circle',{cx:X(a),cy:Y(b),r:3},S('title',{},number(a)+' → '+number(b)+' '+s.unit))):[],S('text',{x:74,y:Y(y1)+4,'text-anchor':'end'},number(y1,4)),y1>y0?S('text',{x:74,y:Y(y0)+4,'text-anchor':'end'},number(y0,4)):'',S('text',{x:80,y:H-20},number(x0,4)),S('text',{x:W-20,y:H-20,'text-anchor':'end'},number(x1,4)),S('text',{x:(W+60)/2,y:H-6,'text-anchor':'middle'},p.name),S('text',{x:80,y:12},s.unit));
+    ...pts.filter(([,,c],i)=>pts.length<=60||c==='partial').map(([a,b,c])=>S('circle',{cx:X(a),cy:Y(b),r:c==='partial'?4:3,...(c==='partial'&&{class:'partial'})},S('title',{},number(a)+' → '+number(b)+' '+s.unit+(c==='partial'?' · '+L('incomplete','不完整'):'')))),S('text',{x:74,y:Y(y1)+4,'text-anchor':'end'},number(y1,4)),y1>y0?S('text',{x:74,y:Y(y0)+4,'text-anchor':'end'},number(y0,4)):'',S('text',{x:80,y:H-20},number(x0,4)),S('text',{x:W-20,y:H-20,'text-anchor':'end'},number(x1,4)),S('text',{x:(W+60)/2,y:H-6,'text-anchor':'middle'},p.name),S('text',{x:80,y:12},s.unit));
 }

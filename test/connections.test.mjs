@@ -1,3 +1,4 @@
+import {examples,scriptReport,completions,sqlWords} from '../web/script-help.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,existsSync} from 'node:fs';
@@ -94,6 +95,28 @@ test('scripts are kept as files and run with the Python of the computer',{skip:!
   const r=await end((await api('scripts.run',{name:'Totals'})).id);assert.equal(r.text.trim(),'True True True 中文',r.text);assert.equal(r.state,'done');
   await api('scripts.save',{name:'Loop',text:'while True: pass'});const {id}=await api('scripts.run',{name:'Loop'});assert.equal((await api('scripts.stop',{id})).state,'stopped');
   await api('scripts.save',{name:'Bad',text:'print(1/0)'});const bad=await end((await api('scripts.run',{name:'Bad'})).id);assert.equal(bad.state,'failed');assert.match(bad.text,/ZeroDivisionError/);
+});
+test('every example script runs',{skip:!python},async t=>{
+  const {api}=await setup(t),end=async id=>{for(;;){const r=await api('scripts.view',{id});if(r.state!=='running')return r;await new Promise(f=>setTimeout(f,50));}};await api('connections.start',{port:next++,scripts:true,write:true});
+  for(const [i,x] of examples.entries()){await api('scripts.save',{name:'E'+i,text:x.text});const r=await end((await api('scripts.run',{name:'E'+i})).id);assert.equal(r.state,'done',x.name[0]+': '+r.text);if(i!==3)assert.ok(r.text.trim().length>10,x.name[0]);if(i===2)assert.equal(new Set(r.text.trim().split('\n').slice(1).map(l=>l.split('\t')[2])).size,5);assert.equal(scriptReport(x.text).state,'runs',x.name[0]);}
+});
+test('the check of a script names what openLCA\'s own editor allows and this one does not',()=>{
+  const own=`from org.openlca.core.database import ProcessDao  # Java
+from org.openlca.core.math import SystemCalculator, CalculationSetup
+"""db.getAll(nothing)
+App.open()"""
+dao = ProcessDao(db)
+text = 'App.open() and db.insert(x)'
+for p in dao.getAll():
+    log.info(p.refId)
+result = SystemCalculator(db).calculateFull(setup)
+print result.getTotalImpactResults()
+db.insert(p)
+App.openEditor(p)`,r=scriptReport(own),at=id=>r.found.find(f=>f.id===id)?.lines.map(l=>l.n);
+  assert.equal(r.state,'parts');assert.deepEqual(at('java'),[1,2]);assert.deepEqual(at('window'),[12]);assert.deepEqual(at('write'),[11]);assert.deepEqual(at('python2'),[10]);assert.deepEqual(at('field'),[8]);assert.deepEqual(at('log'),[8]);assert.ok(at('dao').includes(5));assert.equal(at('file'),undefined);
+  assert.equal(scriptReport('import olca_ipc as ipc\nclient = ipc.Client(8080)\nprint(client)').state,'runs');assert.equal(scriptReport('x = 1').state,'plain');assert.equal(scriptReport('import olca').state,'change');
+  assert.deepEqual(completions('lca.').list[0],'list(');assert.deepEqual(completions("lca.list('Pro").list,['Process','ProductSystem','Project']);assert.ok(completions("lca.call('result/to").list.includes('result/total-impacts'));assert.deepEqual(completions("p['exch").list,['exchanges']);assert.deepEqual(completions('yield_rate = 1\nyie').list,['yield_rate']);assert.deepEqual(completions("x = 'Pro").list,[]);
+  assert.deepEqual(sqlWords({processes:'id, name'},'SELECT na').list,['name']);
 });
 test("openLCA's own Python client works",{skip:!python||spawnSync(python,['-c','import olca_ipc']).status!==0&&'olca-ipc is not installed'},async t=>{
   const {dir,port}=await setup(t,{scripts:true,write:true});

@@ -8,6 +8,12 @@ export const folders={UnitGroup:'unit_groups',FlowProperty:'flow_properties',Flo
   Currency:'currencies',DQSystem:'dq_systems',SocialIndicator:'social_indicators',Project:'projects',Result:'results',Epd:'epds'};
 // Kept in the database like the others. openLCA has them as files next to its database, not in its packages.
 export const beside={SdModel:'sd_models'};
+// Raised when a database can no longer be read by older versions of the program.
+export const format=1;
+// The texts stand apart from the keys. Up to 0.18.0 they stood in the tree of the keys (WITHOUT ROWID). SQLite then reads every text it meets
+// on the way to another object, and a product system with half a million links holds 300 MB. Both kinds of files can be read and written.
+const layout=name=>`CREATE TABLE ${name}(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id));`;
+const indexes='CREATE INDEX IF NOT EXISTS by_name ON objects(type,name,id);CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);';
 export const newId=()=>randomUUID();
 export const ref=(o,type=o['@type'])=>({'@type':type,'@id':o['@id'],name:o.name});
 
@@ -24,12 +30,19 @@ export function supplies(process,typeOf){
 
 export class Store{
   constructor(file){
-    this.file=file;this.touched=new Set();
+    this.file=file;this.touched=new Set();this.bumps=0;this.desk=null;
     this.db=new DatabaseSync(file);
-    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;
-      CREATE TABLE IF NOT EXISTS objects(type TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',extra TEXT NOT NULL DEFAULT '',json TEXT NOT NULL,PRIMARY KEY(type,id)) WITHOUT ROWID;
-      CREATE INDEX IF NOT EXISTS by_name ON objects(type,name);
-      CREATE INDEX IF NOT EXISTS by_category ON objects(type,category,name,id,extra);
+    try{this.prepare();}catch(e){try{this.db.close();}catch{}throw e;}
+  }
+  prepare(){
+    // First of all, because the calculation of a database that was just left may still be closing the same file.
+    this.db.exec('PRAGMA busy_timeout=5000');
+    const made=this.db.prepare('PRAGMA user_version').get().user_version;
+    if(made>format)throw invalid('This database was made by a newer version of Cogito LCA. Update the program to open it');
+    // A change counts as saved only when it is on the disk, so a power cut takes back nothing that was confirmed.
+    this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA mmap_size=8000000000;PRAGMA journal_size_limit=67108864;
+      ${layout('IF NOT EXISTS objects')}
+      ${indexes}
       CREATE TABLE IF NOT EXISTS providers(flow TEXT NOT NULL,process TEXT NOT NULL,PRIMARY KEY(flow,process)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_process ON providers(process);
       CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY,at TEXT NOT NULL,label TEXT NOT NULL,actor TEXT NOT NULL,undone INTEGER NOT NULL DEFAULT 0);
@@ -48,7 +61,20 @@ export class Store{
       providers:q("SELECT p.process AS id,o.name,o.extra FROM providers p CROSS JOIN objects o ON o.type='Process' AND o.id=p.process WHERE p.flow=? ORDER BY o.name,o.id"),
       kind:q("SELECT extra FROM objects WHERE type='Flow' AND id=?")
     };
+    if(made<format)this.db.exec('PRAGMA user_version='+format);
     if(!this.meta('created'))this.meta('created',new Date().toISOString());
+  }
+  // Brings a database of 0.18.0 or earlier into the present layout. It copies every object, so this happens only when the database is compacted.
+  // Small steps keep the journal short, because SQLite searches all of it for every page. If it breaks off, the old table still holds everything.
+  renew(){
+    if(!/WITHOUT ROWID/i.test(this.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='objects'").get().sql))return false;
+    this.db.exec('DROP TABLE IF EXISTS fresh_objects;'+layout('fresh_objects'));
+    const keys=this.db.prepare('SELECT type,id FROM objects ORDER BY type,id').all(),copy=this.db.prepare('INSERT INTO fresh_objects SELECT type,id,name,category,extra,json FROM objects WHERE type=? AND id=?'),pages=this.db.prepare('PRAGMA page_count');
+    try{
+      for(let i=0;i<keys.length;)this.transaction(()=>{const from=pages.get().page_count;while(i<keys.length&&pages.get().page_count-from<2e4){const k=keys[i++];copy.run(k.type,k.id);}});
+      this.transaction(()=>this.db.exec('DROP TABLE objects;ALTER TABLE fresh_objects RENAME TO objects;'+indexes));
+    }catch(e){try{this.db.exec('DROP TABLE IF EXISTS fresh_objects');}catch{/* A full disk. The next attempt removes it. */}throw e;}
+    return true;
   }
   close(){this.db.close();}
   meta(key,value){
@@ -57,15 +83,16 @@ export class Store{
     return value;
   }
   get revision(){return +(this.meta('revision')||0);}
-  bump(){this.meta('revision',this.revision+1);}
+  // Counts its own changes, so that the engine can tell when another program has changed the database as well.
+  bump(){this.meta('revision',this.revision+1);this.bumps++;if(this.desk)this.desk.bumps++;}
   get(type,id){const row=typeof id==='string'&&this.q.get.get(type,id);return row?JSON.parse(row.json):null;}
   need(type,id){
     const o=typeof id==='string'&&this.get(type,id);
     if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');
     return o;
   }
-  all(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').all(type).map(r=>JSON.parse(r.json));}
-  each(type){return this.db.prepare('SELECT json FROM objects WHERE type=?').iterate(type);}
+  all(type){return this.db.prepare('SELECT json FROM objects WHERE type=? ORDER BY id').all(type).map(r=>JSON.parse(r.json));}
+  each(type){return this.db.prepare('SELECT json FROM objects WHERE type=? ORDER BY id').iterate(type);}
   // During an import the kinds of flows are kept, because every exchange asks for one.
   flowType(id){
     if(!this.bulk)return this.readFlowType(id);
@@ -112,7 +139,7 @@ export class Store{
   write(o,text){
     const type=o?.['@type'],id=o?.['@id'];
     if(!folders[type]&&!beside[type]||typeof id!=='string'||!id||id.length>128||!/^[\w.:-]+$/.test(id))throw invalid('Object has no valid type or ID');
-    this.touched.add(type+'|'+id);
+    this.touch(type+'|'+id);
     this.q.put.run(type,id,String(o.name||id),typeof o.category==='string'?o.category:'',JSON.stringify(this.extra(o)),text||JSON.stringify(o));
     if(type==='Flow')this.bulk?.set(id,o.flowType||null);
     if(type==='Process'){
@@ -120,11 +147,17 @@ export class Store{
       for(const flow of supplies(o,f=>this.flowType(f)))this.q.provide.run(flow,id);
     }
   }
-  erase(type,id){this.touched.add(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  touch(key){this.touched.add(key);this.desk?.touched.add(key);}
+  erase(type,id){this.touch(type+'|'+id);this.q.del.run(type,id);if(type==='Process')this.q.clear.run(id);}
+  // Everything fn reads stays as it was at the start, also while the app or an import saves next to it.
+  steady(fn){
+    this.db.exec('BEGIN');
+    try{this.revision;return fn();}finally{this.db.exec('COMMIT');}
+  }
   transaction(fn){
     this.db.exec('BEGIN IMMEDIATE');
     try{const value=fn();this.db.exec('COMMIT');return value;}
-    catch(e){this.db.exec('ROLLBACK');throw e;}
+    catch(e){try{this.db.exec('ROLLBACK');}catch{/* A full disk has ended the transaction already. */}throw e;}
   }
   // writes: [{type,id,object|null}]. One confirmed action is one batch, and one undo step.
   commit(label,actor,writes,{dated=true}={}){
@@ -184,6 +217,6 @@ export class Store{
   }
   unused(type,id,within=[]){
     const users=this.usedBy(type,id,200).filter(u=>!within.some(c=>c.type===u.type&&c.id===u.id));
-    if(users.length)throw invalid('Still used by '+users.slice(0,3).map(u=>u.name).join(', ')+(users.length>3?' and '+(users.length-3)+' more':''));
+    if(users.length)throw invalid('Still used by '+users.slice(0,3).map(u=>u.name).join(', ')+(users.length>3?' and '+(users.length<200?'':'at least ')+(users.length-3)+' more':''));
   }
 }

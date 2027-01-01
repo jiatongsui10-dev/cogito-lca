@@ -4,15 +4,9 @@ import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {startServer} from '../src/server.mjs';
-import {numbers,judge} from '../src/files/paper.mjs';
+import {numbers,judge,pagesOf} from '../src/files/paper.mjs';
+import {pdf} from './pdf.mjs';
 
-// A small PDF written by hand: one list of lines per page.
-export function pdf(pages){
-  const out=[],at=[];let size=0;const put=s=>{out.push(s);size+=Buffer.byteLength(s,'latin1');},object=(n,s)=>{at[n]=size;put(n+' 0 obj\n'+s+'\nendobj\n');};put('%PDF-1.4\n');
-  object(1,'<</Type/Catalog/Pages 2 0 R>>');object(2,'<</Type/Pages/Count '+pages.length+'/Kids['+pages.map((_,i)=>4+2*i+' 0 R').join(' ')+']>>');object(3,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>');
-  pages.forEach((lines,i)=>{const text='BT /F1 11 Tf '+lines.flatMap((l,y)=>l.split('\t').map((c,x)=>`1 0 0 1 ${60+x*180} ${760-y*20} Tm (${c.replace(/[()\\]/g,'\\$&')}) Tj`)).join(' ')+' ET';object(4+2*i,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents '+(5+2*i)+' 0 R>>');object(5+2*i,'<</Length '+text.length+'>>\nstream\n'+text+'\nendstream');});
-  const start=size;put('xref\n0 '+at.length+'\n0000000000 65535 f \n'+at.slice(1).map(a=>String(a).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<</Size '+at.length+'/Root 1 0 R>>\nstartxref\n'+start+'\n%%EOF');return Buffer.from(out.join(''),'latin1');
-}
 test('numbers as papers write them',()=>{
   assert.deepEqual(numbers('1,150 kg; 0,5; 1.2E-03; 98%; 12 345.6; .7; CO2; H2SO4').map(v=>+v.toPrecision(9)),[1150,.5,.0012,98,12345.6,.7]);assert.ok(Math.abs(numbers('2.1 × 10−2')[0]-.021)<1e-12);
   const page=[{page:3,text:'Sulfuric acid\t1,150\tkg\nleaching con-\nsumes 2.5 kg of water'},{page:4,text:'Power 3 kWh'}],row=(amount,quote,original,more={})=>judge({amount,unit:'kg',evidence:{page:3,quote,original:{unit:'kg',...original},...more}},page);
@@ -49,3 +43,4 @@ test('a model from a paper: sharing, evidence, corrections and one step to undo'
   await api('undo',{batch:done.batch});assert.equal((await api('list',{type:'Process',query:'Leaching'})).length,0);
   await api('paper.share',{id,off:true});assert.deepEqual((await tool('lca_papers')).papers,[]);
 });
+test('a PDF with Chinese text and no fonts of its own',async()=>assert.equal((await pagesOf(pdf([['硫酸 1150 kg']],true)))[0].text,'硫酸 1150 kg'));

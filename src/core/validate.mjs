@@ -1,13 +1,14 @@
 import {folders,supplies} from './store.mjs';
 import {parse,scope} from './formula.mjs';
+import {uncertaintyFaults} from './checks.mjs';
 
 // Looks for damaged or doubtful data in a whole database, as the validation of openLCA does. Nothing is changed.
-const errors=new Set(['no-name','missing','no-reference','no-id','double-id','flow-property','unit','amount','formula','parameter','allocation','no-unit','bad-factor','no-property','supplier','link','set']);
+const errors=new Set(['no-name','missing','no-reference','no-id','double-id','flow-property','unit','amount','formula','parameter','allocation','no-unit','bad-factor','no-property','supplier','link','set','uncertainty']);
 export function validate(store,{limit=2000,progress=()=>true}={}){
   const names=new Map(),flows=new Map(),groups=new Map(),properties=new Map(),gives=new Map(),findings=[],counts={};let checked=0;
   for(const r of store.db.prepare('SELECT type,id FROM objects').all()){if(!names.has(r.type))names.set(r.type,new Set());names.get(r.type).add(r.id);}
   const has=(type,id)=>!!names.get(type)?.has(id),total=[...names.values()].reduce((a,s)=>a+s.size,0);
-  const add=(o,code,detail)=>{counts[code]=(counts[code]||0)+1;if(findings.length<limit&&counts[code]<=300)findings.push({type:o['@type'],id:o['@id'],name:o.name||o['@id'],code,level:errors.has(code)?'error':'warning',...(detail&&{detail:String(detail).slice(0,300)})});};
+  const add=(o,code,detail,more)=>{counts[code]=(counts[code]||0)+1;if(findings.length<limit&&counts[code]<=300)findings.push({type:o['@type'],id:o['@id'],name:o.name||o['@id'],code,level:errors.has(code)?'error':'warning',...(detail&&{detail:String(detail).slice(0,300)}),...more});};
   for(const g of store.all('UnitGroup'))groups.set(g['@id'],new Set((g.units||[]).filter(u=>u.conversionFactor>0).map(u=>u['@id'])));
   for(const p of store.all('FlowProperty'))properties.set(p['@id'],groups.get(p.unitGroup?.['@id']));
   for(const r of store.each('Flow')){const f=JSON.parse(r.json);flows.set(f['@id'],{type:f.flowType,name:f.name,properties:new Set((f.flowProperties||[]).map(p=>p.flowProperty?.['@id'])),side:0});}
@@ -71,6 +72,8 @@ export function validate(store,{limit=2000,progress=()=>true}={}){
     if(stopped)break;const seen=new Set();
     for(const r of store.each(type)){
       const o=JSON.parse(r.json);if(!String(o.name||'').trim())add(o,'no-name');missing(o,o,new Set());run[type]?.(o);
+      // The same rules as in the editors. An unknown kind has no effect in a simulation, here and in openLCA.
+      if(r.json.includes('distributionType'))for(const f of uncertaintyFaults(o))add(o,f.reason==='unknown'?'uncertainty-kind':'uncertainty',f.at+': '+f.field+' = '+f.value,f);
       if(['UnitGroup','FlowProperty','Location','Parameter'].includes(type)){const n=String(type==='Location'?o.code||o.name:o.name).toLowerCase();if(seen.has(n))add(o,'double-name');seen.add(n);}
       if(progress(++checked,total)===false){stopped=true;break;}
     }

@@ -12,13 +12,28 @@ const unique=(list,key,what)=>{const seen=new Set();for(const x of list){const k
 export const globalScope=store=>scope(store.all('Parameter').filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE'));
 
 const fields={LOG_NORMAL_DISTRIBUTION:['geomMean','geomSd'],NORMAL_DISTRIBUTION:['mean','sd'],UNIFORM_DISTRIBUTION:['minimum','maximum'],TRIANGLE_DISTRIBUTION:['minimum','mode','maximum']};
+// What is wrong with a distribution: the field, its value and the reason. Nothing is changed, so the check of a whole database uses it too.
+export function uncertaintyFault(u){
+  if(!u||u.distributionType===undefined||u.distributionType===null||u.distributionType==='NO_DISTRIBUTION')return null;
+  const list=Object.hasOwn(fields,u.distributionType)&&fields[u.distributionType],fault=(reason,...keys)=>({reason,field:keys.join(', '),value:keys.map(k=>u[k]===undefined||u[k]===null?'':String(u[k])).join(', ')});
+  if(!list)return fault('unknown','distributionType');
+  const empty=list.filter(k=>typeof u[k]!=='number'||!Number.isFinite(u[k]));if(empty.length)return fault('number',...empty);
+  if(list.includes('geomSd')&&!(u.geomSd>0))return fault('geomSd','geomSd');
+  if(list.includes('sd')&&u.sd<0)return fault('sd','sd');
+  return list.slice(1).some((k,i)=>list[0]==='minimum'&&!(u[list[i]]<=u[k]))?fault('order',...list):null;
+}
+// Every distribution of a data set that cannot be used, with the place it stands in.
+export function uncertaintyFaults(o){
+  const found=[],look=(x,at)=>{const f=uncertaintyFault(x?.uncertainty);if(f)found.push({at:at||'?',...f});},all=(list,name)=>{for(const x of Array.isArray(list)?list:[])look(x,name(x));};
+  if(o['@type']==='Parameter'){if(o.isInputParameter!==false)look(o,o.name);return found;}
+  all(o.exchanges,e=>e.flow?.name);all(o.impactFactors,f=>f.flow?.name);all(o.parameters?.filter?.(p=>p.isInputParameter!==false),p=>p.name);
+  for(const s of o.parameterSets||[])all(s.parameters,p=>(s.name||'?')+' / '+p.name);
+  return found;
+}
 export function checkUncertainty(x,what){
-  const u=x.uncertainty;if(!u)return;
-  if(!Object.hasOwn(fields,u.distributionType)){delete x.uncertainty;return;}
-  const [a,b,c]=fields[u.distributionType].map(k=>finite(u[k],'The uncertainty of '+what));
-  if(u.distributionType==='LOG_NORMAL_DISTRIBUTION'&&!(b>0))throw invalid('The uncertainty of '+what+' needs a positive geometric standard deviation');
-  if(u.distributionType==='NORMAL_DISTRIBUTION'&&b<0)throw invalid('The uncertainty of '+what+' needs a standard deviation of 0 or more');
-  if(u.distributionType==='UNIFORM_DISTRIBUTION'&&a>b||u.distributionType==='TRIANGLE_DISTRIBUTION'&&!(a<=b&&b<=c))throw invalid('The limits of the uncertainty of '+what+' are in the wrong order');
+  const f=uncertaintyFault(x.uncertainty);if(!f)return;
+  if(f.reason==='unknown'){delete x.uncertainty;return;}
+  throw invalid({number:'The uncertainty of '+what+' needs a number',geomSd:'The uncertainty of '+what+' needs a positive geometric standard deviation',sd:'The uncertainty of '+what+' needs a standard deviation of 0 or more',order:'The limits of the uncertainty of '+what+' are in the wrong order'}[f.reason]);
 }
 export function checkParameters(list=[]){
   for(const p of list){

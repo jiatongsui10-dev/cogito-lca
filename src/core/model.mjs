@@ -1,6 +1,7 @@
 import {supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {automatic} from './links.mjs';
+import {checkUncertainty} from './checks.mjs';
 
 // The links of a product system: what each process can be linked to, building a supply chain, and what is missing or odd in it.
 const providerTypes=['Process','ProductSystem','Result'];
@@ -156,7 +157,7 @@ export function checkSystem(store,o){
     for(const s of o.parameterSets){
       s.name=text(s.name);if(!s.name)throw invalid('A parameter set needs a name');
       if(seen.has(s.name))throw invalid('Parameter set "'+s.name+'" is listed twice');seen.add(s.name);
-      for(const p of s.parameters||[])if(!Number.isFinite(p.value))throw invalid('Parameter "'+p.name+'" needs a number');
+      for(const p of s.parameters||[])if(!Number.isFinite(p.value))throw invalid('Parameter "'+p.name+'" needs a number');else checkUncertainty(p,'"'+p.name+'"');
     }
     const base=o.parameterSets.filter(s=>s.isBaseline);if(base.length!==1)for(const s of o.parameterSets)s.isBaseline=s===(base[0]||o.parameterSets[0]);
   }

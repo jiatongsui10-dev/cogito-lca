@@ -79,6 +79,7 @@ export function parse(text){
 function run(t,look){
   if(t.n!==undefined)return t.n;
   if(t.id!==undefined)return look(t.id,t.name);
+  if(t.fn==='random'||t.fn==='rand')return look.random();
   if(t.fn)return t.fn==='if'?(run(t.args[0],look)?run(t.args[1],look):run(t.args[2],look)):functions[t.fn](...t.args.map(a=>run(a,look)));
   const a=run(t.a,look);
   if(t.op==='neg')return -a;
@@ -92,13 +93,14 @@ function run(t,look){
 }
 
 // A scope of named values and formulas. Names ignore case, inner scopes win, and formulas are resolved on demand.
-export function scope(parameters=[],parent=null,overrides={}){
-  const defs=new Map(),done=new Map(),busy=new Set();
+// random is the source of random numbers of the formulas in it. Without one the source of the outer scope counts.
+export function scope(parameters=[],parent=null,overrides={},random=parent?.look.random||Math.random){
+  const defs=new Map(),done=new Map(),busy=new Set(),used=new Set();look.random=random;
   for(const p of parameters)if(p?.name)defs.set(p.name.toLowerCase(),p);
   const fixed=new Map(Object.entries(overrides).map(([k,v])=>[k.toLowerCase(),v]));
   function look(key,name=key){
     if(done.has(key))return done.get(key);
-    if(!defs.has(key)&&fixed.has(key))return fixed.get(key);
+    if(!defs.has(key)&&fixed.has(key)){used.add(key);return fixed.get(key);}
     if(!defs.has(key)){
       if(parent)return parent.look(key,name);
       if(Object.hasOwn(constants,key))return constants[key];
@@ -114,7 +116,8 @@ export function scope(parameters=[],parent=null,overrides={}){
       return value;
     }finally{busy.delete(key);}
   }
-  return {look,has:key=>defs.has(key.toLowerCase()),evaluate(text){
+  // A replaced value is known here if a parameter has this name, or if a formula has asked for it.
+  return {look,has:key=>defs.has(key.toLowerCase()),known:key=>defs.has(key)||used.has(key),evaluate(text){
     const value=run(parse(text),look);
     if(!Number.isFinite(value))throw invalid('Formula "'+text+'" has no finite value');
     return value;

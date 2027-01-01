@@ -34,6 +34,13 @@ try{
   const target={type:'ProductSystem',id:id('9',1)},a={target,method:id('f',1)},r=await step('first calculation','calculate',a);
   if(r){console.log(r.check,r.warnings.map(w=>w.code+' '+w.count));
     await step('second calculation','calculate',a);const c={result:r.id,category:r.impacts[0].id};await step('contributions','contributions',{...c,limit:20});await step('tree','tree',{...c,path:[0]});await step('graph','graph',{...c,limit:24});}
+  // Other questions while a calculation, a copy and a compacting run.
+  for(const [name,m,x] of [['calculating','calculate',a],['copying','db.copy',{name:'big',to:'big copy'}],['compacting','db.compact',{name:'big'}]]){
+    let busy=true,worst=0,asked=0;const work=step(name,m,x).finally(()=>{busy=false;});
+    while(busy){const t=performance.now();await api('list',{type:'Process',query:'market lithium'});worst=Math.max(worst,performance.now()-t);asked++;await new Promise(f=>setTimeout(f,50));}
+    await work;console.log('  search while '+name+': '+asked+' times, longest '+Math.round(worst)+' ms');
+  }
+  await step('delete the copy','db.remove',{name:'big copy'});
   await step('parameters','parameters',{target});await step('get a process','get',{type:'Process',id:id('c',5)});await step('check the system','model.inspect',{id:id('9',1)});
   const p=await api('get',{type:'Process',id:id('c',9)});p.object.exchanges[1].amount*=1.1;await step('save a process','save',{object:p.object});await step('calculation after a change','calculate',a);
   await step('where a flow is used','usage',{type:'Flow',id:id('b',9)});

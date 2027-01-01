@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {scope,parse} from './formula.mjs';
 import {Matrix} from './solver.mjs';
+import {holes} from './engine.mjs';
 import {whole,sweep,freedom,nearest,evolve,front,spread,randomly,mend} from './programming.mjs';
 
 // Optimisation: which values of the chosen parameters give the best results within the limits?
@@ -69,7 +70,8 @@ export function problem(engine,args,study){
   const goals=study.goals.map((g,k)=>{const c=used.find(c=>c.id===g.result);return {name:g.name?.trim()||(g.result===cost?'Costs':c?.name||g.formula),unit:g.result===cost?home?.code||home?.name||'':c?.unit||g.unit||'',goal:g.goal==='max'?'max':'min',weight:g.weight??1,result:g.result,formula:g.formula};});
   const limits=study.limits.map(l=>{const c=used.find(c=>c.id===l.result);return {name:l.name?.trim()||'',left:l.result?l.result===cost?'Costs':c.name:l.left,is:l.is,right:String(l.right),result:l.result,unit:l.result===cost?home?.code||'':c?.unit||''};});
   for(const t of [...goals.map(g=>g.formula),...limits.flatMap(l=>[!l.result&&l.left,l.right]),...items.map(i=>i.amount)])if(t)parse(t);
-  let solved=0;const globals=[...store.all('Parameter')].filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE');
+  // A solution in which more is missing than today would look good for that reason alone.
+  const usual=new Set(plain.warnings.map(w=>w.code+w.text));let solved=0;const globals=[...store.all('Parameter')].filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE');
   // Formulas of the study know every parameter by its name. A name that several processes use means the one that was chosen as variable.
   const words=x=>{
     const all={...fixed,...Object.fromEntries(variables.map((v,i)=>[v.key,x[i]]))},over={},inner=[];
@@ -80,8 +82,8 @@ export function problem(engine,args,study){
   const model=all=>{
     if(!solves)return {impacts:new Map(),cost:0};
     const b=engine.build({...args,amount:first.demand,parameters:all}),d=new Float64Array(b.nodes.length);d[0]=b.demand;solved++;
-    const wrong=b.warnings.list().find(w=>w.code==='formula');if(wrong)throw invalid(wrong.text);
-    const {x}=new Matrix(b.nodes.length,b.columns).solve(d),side=engine.directions(b),sum=v=>{let s=0;for(let j=0;j<x.length;j++)s+=v[j]*x[j];if(!Number.isFinite(s))throw invalid('No finite result');return s;};
+    const wrong=b.warnings.list().find(w=>w.code==='formula'||holes.has(w.code)&&!usual.has(w.code+w.text));if(wrong)throw invalid(wrong.text);
+    const {x}=engine.needs(b,new Matrix(b.nodes.length,b.columns),d),side=engine.directions(b),sum=v=>{let s=0;for(let j=0;j<x.length;j++)s+=v[j]*x[j];if(!Number.isFinite(s))throw invalid('No finite result');return s;};
     return {impacts:new Map(used.map(c=>{c.renew(b);return [c.id,sum(engine.intensity(c,b,side))];})),cost:sum(b.costs)};
   };
   const at=x=>{
@@ -155,7 +157,7 @@ export function optimise(engine,job,{progress=()=>{}}={}){
   const show=x=>{
     const r=measure(x);if(r.error)return null;
     const c=engine.calculate({...args,amount:p.demand,parameters:r.all});engine.results.delete(c.id);
-    const status={};for(const g of goals)if(g.result&&g.result!==cost)status[g.result]=c.impacts.find(i=>i.id===g.result)?.status;
+    const status={};for(const g of goals)if(g.result)status[g.result]=g.result===cost?c.costs&&study.costs.model?c.costs.status:'valid':c.impacts.find(i=>i.id===g.result)?.status;
     const off=Math.max(0,...goals.map((g,i)=>{if(!g.result||g.result===cost)return 0;const v=c.impacts.find(i=>i.id===g.result).amount;return Math.abs(v-r.f[i])/Math.max(Math.abs(v),1e-300);}));if(off>1e-6)throw invalid('The result failed its internal check and is not shown');
     return {x:Object.fromEntries(variables.map((v,i)=>[v.key,x[i]])),f:r.f,costs:r.costs,status:c.status,partial:Object.values(status).some(s=>s!=='valid'),impacts:c.impacts.filter(i=>i.amount!==null).map(i=>({id:i.id,amount:i.amount})),
       limits:r.limits.map((v,i)=>({...v,slack:slack(limits[i],v),missed:missed(limits[i],v),tight:Math.abs(slack(limits[i],v))<=1e-6*size(v)}))};

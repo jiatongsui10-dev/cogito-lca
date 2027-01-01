@@ -27,10 +27,12 @@ try{
   assert.equal(await page.locator('header select').inputValue(),'ecospold2');
   assert.deepEqual(readdirSync(path.join(dir,'temp')),[]);
   await pick(b('Open a database file').first(),path.join(from,'sample.zolca'));await page.getByRole('heading',{name:'sample 2'}).waitFor();await gone();
-  for(const f of ['zolca','jsonld','ilcd','ecospold1','simapro','excel']){
-    await b('Import / export').click();if(f==='zolca')await shot('transfer');await page.locator('dialog select').last().selectOption(f);const d=page.waitForEvent('download');await b('Export this database').click();
+  for(const f of ['zolca','jsonld','ilcd','ecospold1','simapro','excel','library']){
+    await b('Import / export').click();if(f==='zolca')await shot('transfer');await page.locator('dialog select').last().selectOption(f);const d=page.waitForEvent('download');await b('Export this database').click();if(f==='ecospold1'){await page.getByText('BAFU',{exact:false}).first().waitFor();await shot('ecospold1');await b('Export',{exact:true}).click();}
     const file=await d;await file.saveAs(path.join(out,'exported',f+path.extname(file.suggestedFilename())));console.log(file.suggestedFilename(),statSync(path.join(out,'exported',f+path.extname(file.suggestedFilename()))).size);await gone();
   }
+  // A library package says what it holds before it is read, and what came of it afterwards.
+  await pick(b('Open a database file').first(),path.join(out,'exported/library.zip'));await page.getByText('Libraries in these files').waitFor();await shot('library');await b('Read the data').click();await page.getByText('Libraries read').or(page.getByText('Opened, with remarks')).waitFor();await shot('library-read');await b('Close',{exact:true}).last().click();await gone();
   await page.locator('#app>header').getByRole('button',{name:'Settings'}).click();await page.locator('dialog select').first().selectOption('zh');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await gone();
   await b('导入 / 导出').click();await shot('transfer-zh');await page.keyboard.press('Escape');await gone();
   await pick(b('打开数据库文件').first(),path.join(from,'ecospold2.zip'));await page.getByText('已打开，但有提示').waitFor();await page.getByText('文件中未能导入的过程数据集').waitFor();await shot('remarks-zh');

@@ -19,6 +19,10 @@ try{
   await page.locator('nav').getByRole('button',{name:/^Processes/}).click();await page.locator('nav .tree summary').first().click().catch(()=>{});await page.locator('nav input[type=search]').fill('script');await page.locator('nav').getByText('Made by a script').waitFor({timeout:9000});
   await part('Python scripts');await shot('scripts-new');await view.getByLabel('Name of the script').fill('Totals');await b('Run').click();await view.getByText(/Finished in/).waitFor({timeout:20000});
   assert.match(await view.locator('.output').textContent(),/kg CO|GWP|warming|climate/i);await shot('scripts');
+  // Examples, completion, and a script written for openLCA's own editor.
+  await view.getByLabel('Examples').selectOption({label:'Inputs without a supplier'});const area=view.getByLabel('Script',{exact:true});await page.waitForFunction(()=>document.querySelector('.code').value.includes('defaultProvider'));
+  await area.fill('');await area.pressSequentially('lca.');await view.locator('.words li').first().waitFor();await page.keyboard.press('ArrowDown');await shot('scripts-words');await page.keyboard.press('Enter');assert.equal(await area.inputValue(),'lca.get(');
+  await area.fill('from org.openlca.core.database import ProcessDao\nfor p in ProcessDao(db).getAll():\n    print p.name\nApp.openEditor(p)');await b('Check for openLCA').click();await view.getByText(/4 lines have to be rewritten/).waitFor();await shot('scripts-check');await view.getByLabel('Name of the script').fill('Old');await b('Save').click();await page.locator('.toast').getByText('Saved',{exact:true}).waitFor();
   await view.getByLabel('Script',{exact:true}).fill('raise SystemExit(3)');await part('SQL');await b('Leave',box).click();
   await b('Run').click();await view.locator('table.sql-rows tbody tr').first().waitFor();await shot('sql');
   const w=page.waitForEvent('download');await b('CSV').click();assert.match(readFileSync(await (await w).path()).toString(),/process.*exchanges.*inputs/);

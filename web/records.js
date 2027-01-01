@@ -5,6 +5,7 @@ import {open,refresh,reloadTabs} from './app.js';
 import {resultPage,epdPage} from './epd.js';
 import {dynamicsPage} from './dynamics.js';
 import {placeShape,regional} from './maps.js';
+import {similarCategories} from './coverage.js';
 import {section,refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
 
 // Editors of the data sets that processes, flows and methods refer to.
@@ -48,7 +49,7 @@ export const records={
     if(!o['@id']){page.append(E('p','note',L('Save the source before attaching a file.','请先保存来源，再添加附件。')));return;}
     const choose=E('input',{type:'file',hidden:true,onchange:attempt(async()=>{const f=choose.files[0];if(!f)return;await attach(o['@id'],f);const kept=tab.dirty;tab.kept.file={name:f.name,size:f.size,readable:/\.(pdf|txt|md|csv|tsv|xlsx)$/i.test(f.name)};toast(L('File attached','已添加附件'));paint(tab.kept.file);if(!kept)tab.load();})}),box=E('div','row');
     const paint=f=>box.replaceChildren(...[...(f?[E('a',{class:'btn',href:attachedUrl(o['@id']),download:f.name},f.name),E('span','unit',Math.ceil(f.size/1024).toLocaleString()+' kB'),f.readable&&button(L('Read','阅读'),()=>open('paper',o['@id'],o.name)),f.readable&&button(L('Build a model…','建立模型…'),()=>build(o['@id'],o.name)),button(L('Remove file','移除附件'),attempt(async()=>{await call('detach',{id:o['@id']});tab.kept.file=null;paint(null);}))]:[]),button(f?L('Replace…','替换…'):L('Attach a file…','添加附件…'),()=>choose.click()),choose].filter(Boolean));
-    paint(file);page.append(box,zoteroSection(o,file,tab),E('p','note',L('Files stay in this database and are not part of exports.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'附件保存在此数据库中，不随导出文件带出。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
+    paint(file);page.append(box,zoteroSection(o,file,tab),E('p','note',L('A .zolca or JSON-LD export asks whether to include attached files. Other formats leave them out.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'导出 .zolca 或 JSON-LD 时会询问是否包含附件，其他格式不含附件。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
   },
   Actor(page,o,touch){
     page.append(E('div','grid2',text(L('E-mail','电子邮箱'),o,'email',touch),text(L('Website','网站'),o,'website',touch),text(L('Telephone','电话'),o,'telephone',touch),text(L('Fax','传真'),o,'telefax',touch),
@@ -141,6 +142,7 @@ export const records={
     page.append(E('div','grid2',text(L('Reference unit','参考单位'),o,'refUnit',touch,{placeholder:'kg CO2 eq'}),text(L('Code','代码'),o,'code',touch),
       field(L('Direction','方向'),select([['',L('Not given: decided by the flow','未指定：由流决定')],['OUTPUT',L('Outputs to nature count as positive','向自然的输出为正')],['INPUT',L('Inputs from nature count as positive','来自自然的输入为正')]],o.direction||'',e=>{if(e.target.value)o.direction=e.target.value;else delete o.direction;touch();})),
       refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch),
+      o['@id']?section(tab,'similar',L('Similar categories','相似的类别'),'',()=>similarCategories(o,open)):'',
       section(tab,'regional',L('Factors for places from a map','根据地图计算地点因子'),'',()=>regional(o,touch,paint,places,tab.regional??={})));
   }
 };

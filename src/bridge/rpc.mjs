@@ -147,9 +147,10 @@ export class Rpc{
   draw({args,costs,nw}){
     return this.apart(engine=>{
       const b=engine.build(args,Math.random),{method,categories}=engine.factors(args.method,b,Math.random),n=b.nodes.length,matrix=new Matrix(n,b.columns),d=new Float64Array(n);d[0]=b.demand;
-      const {x}=matrix.solve(d),direction=engine.directions(b),intensity=categories.map(c=>engine.intensity(c,b,direction));
+      const {x}=engine.needs(b,matrix,d),direction=engine.directions(b),intensity=categories.map(c=>engine.intensity(c,b,direction));
       const s={...b,groups:args.target.type==='ProductSystem'?engine.object('ProductSystem',args.target.id).analysisGroups:undefined,currency:'',method:method?.['@id']||null,dead:new Set(),x,intensity,upstream:intensity.map(g=>matrix.solve(g,true).x),categories,matrix,direction};
-      return {s,costs,nw,args,warnings:b.warnings.list().map(w=>w.text)};
+      const failed=categories.filter(c=>[...c.broken.values()].includes('')).map(c=>'"'+c.name+'": The formula of a factor cannot be calculated, so the stored value is used');
+      return {s,costs,nw,args,revision:this.store.revision,warnings:[...b.warnings.list().map(w=>w.text),...failed]};
     });
   }
   view(p){
@@ -321,7 +322,8 @@ export const methods={
   'result/simulate'(p){const setup=this.setup(p),id=randomUUID();try{return this.keep(id,{...this.draw(setup),simulation:true});}catch(e){if(!e.statusCode)throw e;return this.keep(id,{error:'Calculation failed: '+e.message});}},
   'result/simulate/next'(p){
     const r=this.results.get(p['@id']);if(!r?.simulation)return {...(p['@id']&&{'@id':p['@id']}),error:'no simulator available: id='+p['@id']};
-    this.engine.fresh();return this.keep(p['@id'],{...this.draw(r),simulation:true});
+    this.engine.fresh();const next=this.draw(r),since=r.since??r.revision;if(next.revision!==since)next.warnings.push('The database has changed since this simulation began, so its runs do not belong together');
+    return this.keep(p['@id'],{...next,simulation:true,since});
   },
   'result/state'(p){if(!p['@id'])throw wrong('no result ID @id provided');return this.state(p['@id']);},
   'result/dispose'(p){if(!p['@id'])throw wrong('no result ID @id provided');this.results.delete(p['@id']);return {'@id':p['@id']};},
