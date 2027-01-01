@@ -608,8 +608,10 @@ public class Convert{
       for(int i=0;i<threads;i++)exports.add(new JsonExport(db,sink).withReferences(false).skipExternalFiles(true));
       for(var t:order){
         var jobs=new ArrayList<Future<?>>();var a=ids.get(t);
-        for(int from=0;from<a.length;from+=50){
-          int start=from,end=Math.min(a.length,from+50);
+        // A product system can have half a million links and take gigabytes while it is written, so they come one at a time.
+        int step=t==ModelType.PRODUCT_SYSTEM?a.length:50;
+        for(int from=0;from<a.length;from+=step){
+          int start=from,end=Math.min(a.length,from+step);
           jobs.add(pool.submit(()->{
             var export=exports.poll();
             try{for(int i=start;i<end;i++){one(db,export,t,a[i]);progress("write",done.incrementAndGet(),all);}}
