@@ -1,24 +1,32 @@
 // The acceptance of the whole program. It answers one question: can results of exactly this state of the program be trusted?
-//   node test/accept.mjs [--quick] [--window] [--database=<file.sqlite>] [--out=<folder>]
+//   node test/accept.mjs [--quick] [--window] [--database=<file.sqlite>] [--limit=<minutes>] [--out=<folder>]
 // --quick     leaves out the comparison with openLCA's library and the deliberate faults. It can never end with VERIFIED.
 // --window    also runs the tests in a browser. They need Playwright.
 // --database  also calculates a real database. Only a copy is opened, and the original must stay the same byte for byte.
+// --limit     stops a single step that takes longer, and counts it as failed. Without it: 30 minutes.
 // VERIFIED: everything that is required ran and passed. NOT VERIFIED: something failed. INCONCLUSIVE: nothing failed, but something required did not run.
 // The record lies in acceptance/. Without a record for the present state no installer is built (test/accept/lock.cjs).
-import {createHash} from 'node:crypto';import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';import {spawn,spawnSync} from 'node:child_process';
 import {copyFileSync,createReadStream,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {homedir,tmpdir,platform,release,cpus} from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {fingerprint,file} from './accept/record.mjs';
-const args=process.argv.slice(2),has=n=>args.includes('--'+n),value=n=>args.find(a=>a.startsWith('--'+n+'='))?.slice(n.length+3),unknown=args.find(a=>!/^--(quick|window|(database|out)=.+)$/.test(a));
+const args=process.argv.slice(2),has=n=>args.includes('--'+n),value=n=>args.find(a=>a.startsWith('--'+n+'='))?.slice(n.length+3),unknown=args.find(a=>!/^--(quick|window|(database|out)=.+|limit=\d+(\.\d+)?)$/.test(a));
 if(unknown){console.error('Unknown option '+unknown);process.exit(64);}
 const root=fileURLToPath(new URL('..',import.meta.url)),work=mkdtempSync(path.join(tmpdir(),'cogito-accept-')),home=path.join(work,'home'),out=path.resolve(value('out')||path.join(root,'acceptance/last')),logs=path.join(out,'logs');
 rmSync(logs,{recursive:true,force:true});mkdirSync(logs,{recursive:true});mkdirSync(home);
 // Nothing that runs here may find the data of the person at this computer: every program gets an empty home and data folder.
 const env={...process.env,COGITO_LCA_DATA:path.join(work,'data'),HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),XDG_CONFIG_HOME:path.join(home,'config'),XDG_DATA_HOME:path.join(home,'share')};
 delete env._JAVA_OPTIONS;delete env.JAVA_TOOL_OPTIONS;delete env.NODE_OPTIONS;
+const limit=+(value('limit')||30);
 const run=(log,cmd,list,use=env)=>new Promise(done=>{
   const p=spawn(cmd,list,{cwd:root,env:use});let text='';for(const s of [p.stdout,p.stderr])s.on('data',d=>text+=d);
-  const end=code=>{writeFileSync(path.join(logs,log+'.log'),text.replaceAll(work,'<temporary>').replaceAll(homedir(),'~'),{flag:'a'});done({code,text});};p.on('error',e=>{text+=e.message;end(-1);});p.on('close',end);
+  const end=code=>{clearTimeout(alarm);writeFileSync(path.join(logs,log+'.log'),text.replaceAll(work,'<temporary>').replaceAll(homedir(),'~'),{flag:'a'});done({code,text});};
+  // A program that never ends must not keep the answer back: it is stopped and counts as failed.
+  const alarm=setTimeout(()=>{
+    p.removeAllListeners('close');for(const s of [p.stdout,p.stderr])s.destroy();p.unref();text+='\nStopped: it took longer than '+limit+' minutes\n';
+    if(platform()==='win32')spawnSync('taskkill',['/PID',p.pid,'/T','/F']);else p.kill();end(-1);
+  },limit*6e4);
+  p.on('error',e=>{text+=e.message;end(-1);});p.on('close',end);
 }),node=(log,...list)=>run(log,process.execPath,['--no-warnings',...list]);
 
 // The own data of the person: the folder of the program without a window, and the one of the desktop program.
@@ -37,7 +45,7 @@ const optional=/olca-ipc is not installed/;
 async function suite(log,...files){
   const {code,text}=await node(log,'--test','--test-reporter=tap',...files),n=k=>+(text.match(new RegExp('^# '+k+' (\\d+)','m'))?.[1]??NaN),bad=[...text.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map(m=>m[1]),left=[...text.matchAll(/^\s*ok \d+ - (.*?) # SKIP ?(.*)$/gm)],hard=left.filter(m=>!optional.test(m[2]));
   const detail=n('pass')+' of '+n('tests')+' tests passed'+(left.length?'. Left out: '+left.map(m=>m[1].replaceAll('\\','')+' ('+(m[2]||'no reason given')+')').join('; '):'');
-  if(code||n('fail')||!(n('pass')>0))return failed(detail+(bad.length?'. Failed: '+bad.join('; '):'. See the log'));
+  if(code||n('fail')||!(n('pass')>0))return failed((/Stopped: it took/.test(text)?'Stopped after '+limit+' minutes. ':'')+detail+(bad.length?'. Failed: '+bad.join('; '):'. See the log'));
   return hard.length?missing(detail):passed(detail);
 }
 // Every comparison makes random models here, calculates them in both programs and compares all values.
