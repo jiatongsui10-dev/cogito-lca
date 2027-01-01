@@ -116,7 +116,7 @@ export function compare(old,now){
 }
 export function sheets(r){
   const names=r.variants.map(v=>v.name),out=[{name:'Results',rows:[['Project',r.project.name],['Impact method',r.method.name,r.method.version],['Regionalised',r.regionalized?'yes':'no'],['Calculated',r.at],[],['Impact category','Unit',...names.flatMap(n=>[n,'Status']),'ID'],
-    ...r.categories.map((c,k)=>[c.name,c.unit,...r.variants.flatMap(v=>[v.impacts[k].amount,v.impacts[k].status]),c.id]),...(r.costs?[['Life cycle costs',r.costs.currency,...r.variants.flatMap(v=>[v.costs?.net,v.costs?'':'no prices'])]]:[])],head:5},
+    ...r.categories.map((c,k)=>[c.name,c.unit,...r.variants.flatMap(v=>[v.impacts[k].amount,v.impacts[k].status]),c.id]),...(r.costs?[['Life cycle costs',r.costs.currency,...r.variants.flatMap(v=>[v.costs?.net,v.costs?v.costs.status:'no prices'])]]:[])],head:5},
     {name:'Variants',rows:[['Variant',...names],['Product system',...r.variants.map(v=>v.system.name)],['Product',...r.variants.map(v=>v.product)],['Amount',...r.variants.map(v=>v.amount)],['Unit',...r.variants.map(v=>v.unit)],['Allocation',...r.variants.map(v=>v.allocation)],['Description',...r.variants.map(v=>v.description)],[],['Parameter','Process',...names],
       ...[...new Map(r.variants.flatMap(v=>v.parameters).map(p=>[p.key,p])).values()].map(p=>[p.name,p.context,...r.variants.map(v=>v.parameters.find(x=>x.key===p.key)?.value??'')])]}];
   const first=r.variants[0].weighed;

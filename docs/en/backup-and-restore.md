@@ -16,7 +16,7 @@ If the calculation service stops unexpectedly, the program starts it again and s
 
 ## Make a backup yourself
 
-1. Open **Database** in the header.
+1. Open **Database** in the bar on the left.
 2. Open **Manage** next to the database and choose **Backups**.
 3. Choose **Back up now**.
 

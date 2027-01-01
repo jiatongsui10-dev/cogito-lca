@@ -1,6 +1,7 @@
 import {folders,ref} from './store.mjs';
 import {Engine} from './engine.mjs';
 import {settle} from './links.mjs';
+import {scaled} from './bulk.mjs';
 import {invalid} from './errors.mjs';
 
 // Brings a model from one database into another, for example into one with a newer background database.
@@ -84,7 +85,7 @@ export function migrate(from,to,engine,choice){
         if(!units.some(u=>u['@id']===id(e.unit))){
           const flow=from.need('Flow',f),k=engineOld.toReference(flow,id(e.flowProperty),id(e.unit)),u=to.referenceUnit(id(main?.flowProperty)),before=engineOld.unitName(flow);
           if(!u||u.name!==before)throw invalid('"'+now.name+'" is measured in '+(u?.name||'?')+' in this database, not in '+before);
-          e.amount*=k;if(e.amountFormula?.trim())e.amountFormula='('+e.amountFormula+')*'+k;delete e.uncertainty;Object.assign(e,{unit:{'@type':'Unit','@id':u['@id'],name:u.name},flowProperty:main.flowProperty});
+          e.amount*=k;if(e.amountFormula?.trim())e.amountFormula='('+e.amountFormula+')*'+k;if(e.uncertainty)e.uncertainty=scaled(e.uncertainty,k);Object.assign(e,{unit:{'@type':'Unit','@id':u['@id'],name:u.name},flowProperty:main.flowProperty});
         }
         e.flow={...ref(now),flowType:now.flowType};
       }

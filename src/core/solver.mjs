@@ -124,4 +124,45 @@ export class Matrix{
     return x;
   }
 }
+// Loops in which one unit of a product needs, all the way round, one unit or more of itself. The equations still have a solution there,
+// often a plausible one with turned signs, but no amount of production could meet the demand. Gives the members of the first such loop.
+// A group of processes that need each other (a strongly connected part) is sound if some production in it leaves something over for others.
+// The solution x mostly shows that already, otherwise the group is solved for one unit of each product. A group with credits inside is not
+// judged, because a credit can make up for the need.
+export function overdrawn(columns,x){
+  const n=columns.length,order=new Int32Array(n).fill(-1),low=new Int32Array(n),on=new Uint8Array(n),stack=[];let count=0;
+  for(let s=0;s<n;s++){
+    if(order[s]>=0)continue;
+    const work=[[s,null]];
+    while(work.length){
+      const top=work.at(-1),j=top[0];
+      if(!top[1]){order[j]=low[j]=count++;stack.push(j);on[j]=1;top[1]=columns[j].entries();}
+      let down=false;
+      for(let e=top[1].next();!e.done;e=top[1].next()){
+        const [i,v]=e.value;if(!v)continue;
+        if(order[i]<0){work.push([i,null]);down=true;break;}
+        if(on[i])low[j]=Math.min(low[j],order[i]);
+      }
+      if(down)continue;
+      work.pop();if(work.length)low[work.at(-1)[0]]=Math.min(low[work.at(-1)[0]],low[j]);
+      if(low[j]!==order[j])continue;
+      const part=[];let i;do{i=stack.pop();on[i]=0;part.push(i);}while(i!==j);
+      if((part.length>1||columns[j].get(j))&&!sound(columns,x,part))return part;
+    }
+  }
+  return null;
+}
+function sound(columns,x,part){
+  if(part.every(j=>!x[j]))return true;
+  const at=new Map(part.map((j,k)=>[j,k])),inside=part.map(()=>new Map()),left=part.map(j=>x[j]),size=part.map(j=>Math.abs(x[j]));
+  for(const [k,j] of part.entries())for(const [i,v] of columns[j]){
+    const r=at.get(i);if(r===undefined||!v)continue;
+    if(v<0)return true;
+    inside[k].set(r,v);left[r]-=v*x[j];size[r]+=Math.abs(v*x[j]);
+  }
+  // All of it runs the same way and something is left over.
+  for(const way of [1,-1])if(part.every((j,k)=>x[j]*way>0&&left[k]*way>=-1e-12*size[k])&&left.some((v,k)=>v*way>1e-9*size[k]))return true;
+  let y;try{y=new Matrix(part.length,inside).solve(new Float64Array(part.length).fill(1)).x;}catch(e){if(!e.statusCode)throw e;return false;}
+  return y.every(v=>v>0);
+}
 const singular=()=>invalid('The process network has no stable solution. Check for a process that consumes as much of its own product as it makes.');

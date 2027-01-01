@@ -65,7 +65,7 @@ export function callTool({store,engine,run},name,a={}){
   if(name==='lca_calculate'){
     const r=engine.calculate({target:{type:a.target_type,id:a.target_id,...(a.parameter_set&&{set:a.parameter_set})},method:a.method_id||null,nwSet:a.nw_set_id,amount:a.amount,allocation:a.allocation,regionalized:a.regionalized===true,parameters:a.parameters});
     run.results.push(r.id);
-    return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method?.name||'none',allocation:r.allocation,parameter_set:r.target.set,costs:r.costs?{net:round(r.costs.net),currency:r.costs.currency}:undefined,
+    return {result_id:r.id,target:r.target.name,product:r.product,amount:r.amount,unit:r.unit,method:r.method?.name||'none',allocation:r.allocation,parameter_set:r.target.set,costs:r.costs?{net:round(r.costs.net),currency:r.costs.currency,status:r.costs.status}:undefined,
       weighting:r.nw&&{set:r.nw.name,unit:r.nw.unit,score:round(r.nw.score),complete:r.nw.complete,rows:r.nw.rows.map(x=>({name:x.name,normalised:round(x.normalised),weighted:round(x.weighted),...(x.cover!=='counted'&&{in_score:x.cover})}))},...(!r.method&&{inventory:r.inventory.slice(0,200).map(f=>({id:f.id,name:f.name,input:f.input,amount:round(f.amount),unit:f.unit})),inventory_count:r.inventory.length}),regionalized:r.regionalized,processes:r.check.processes,
       status:r.status,impacts:r.impacts.map(({issues,more,...i})=>({...i,amount:round(i.amount),...(issues.length&&{issue_count:issues.length+(more||0),issues:issues.slice(0,8).map(x=>({code:x.code,flow:x.flow?.name,places:x.places,processes:x.processes.map(p=>p.name),times:x.count}))})})),warnings:r.warnings.map(w=>({text:w.text,count:w.count,where:w.where.map(x=>x.name)}))};
   }

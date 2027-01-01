@@ -2,12 +2,15 @@ import {L,E,call,button,field,select,number,toast,attempt,ask,save,csv,two,mark,
 import {app,refresh} from './app.js';
 import {glide,enter} from './motion.js';
 import {card} from './assistant.js';
+import {scriptReport,examples,completions,sqlWords} from './script-help.js';
+import {completing} from './complete.js';
 
 // Doors to other programs, and tools for people who like to write their questions themselves.
 const code=(text,rows=10,props={})=>{
   const t=E('textarea',{class:'code',rows,spellcheck:false,autocapitalize:'off',...props});t.value=text;
   // Tab indents. Escape first lets the key leave the field as usual.
   let leave=false;t.onkeydown=e=>{
+    if(t.choosing?.(e))return;
     if(e.key==='Escape'){leave=true;return;}
     if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();t.run?.();return;}
     if(e.key==='Tab'&&!e.shiftKey&&!leave){e.preventDefault();t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input'));}leave=false;};
@@ -62,12 +65,12 @@ async function connections(at,s,tab){
   await watch();if(v.open)every(tab,at,2000,watch);
 }
 
-const example=()=>L('# Totals of every product system with the first impact method\n','# 用第一个评价方法计算所有产品系统\n')+"from cogito_lca import lca\n\nmethod = lca.list('ImpactMethod')[0]['name']\nfor system in lca.list('ProductSystem'):\n    result = lca.calculate(system['@id'], method)\n    print(system['name'])\n    for category, amount in result.impacts().items():\n        print('   ', category, amount)\n";
+const example=()=>examples[0].text;
 async function scripts(at,s,tab){
   const {scripts:list,folder}=await call('scripts.list'),chosen=list.find(x=>x.name===s.script)||(s.script===null?null:list[0]),name=E('input',{value:chosen?.name||'',maxLength:80,placeholder:L('Name','名称'),'aria-label':L('Name of the script','脚本名称')}),text=code(chosen?.text??example(),18,{'aria-label':L('Script','脚本')}),out=E('pre',{class:'output','aria-live':'polite'}),state=E('span','note');
   if(chosen)s.script=chosen.name;
   const dirty=()=>{if(!tab.dirty)tab.dirty=true;},store=async()=>{if(!name.value.trim()){name.focus();throw Error(L('Give the script a name','请填写脚本名称'));}const r=await call('scripts.save',{name:name.value,text:text.value,old:chosen?.name});tab.dirty=false;return r.name;};
-  name.oninput=text.oninput=dirty;tab.save=attempt(async()=>{s.script=await store();await tab.load();toast(L('Saved','已保存'));});
+  name.oninput=text.oninput=dirty;const typed=completing(text,completions);tab.save=attempt(async()=>{s.script=await store();await tab.load();toast(L('Saved','已保存'));});
   const go=attempt(async()=>{
     const fresh=!chosen||name.value!==chosen.name;s.script=await store();
     const {connection}=app.state;if(!connection?.scripts){
@@ -83,10 +86,22 @@ async function scripts(at,s,tab){
     state.textContent={running:L('Running…','运行中…'),done:L('Finished in ','已完成，用时 ')+seconds(r.ms||0),failed:L('Ended with an error','因错误结束'),stopped:L('Stopped','已停止')}[r.state];
     if(r.state==='running')setTimeout(()=>{if(out.isConnected||tab.node.contains(out))follow();},300);else if(s.seen!==r.id){s.seen=r.id;const old=app.state.revision,now=await call('state');if(now.revision!==old)await refresh();}
   };
+  const report=E('div',{'aria-live':'polite'}),put=(title,t)=>{text.value=t;if(title&&!name.value)name.value=title.slice(0,80);dirty();report.replaceChildren();};
+  const replace=async(title,t)=>{if(text.value.trim()&&text.value!==chosen?.text&&text.value!==example()&&!await ask(L('Replace the text?','替换文本？'),L('The changes in the editor are not saved.','编辑器中的修改尚未保存。'),L('Replace','替换')))return;if(chosen&&!tab.dirty){s.draft={title,text:t};s.script=null;s.run=null;return tab.load();}put(title,t);};
+  const samples=select([['',L('Examples','示例')],...examples.map((x,i)=>[i,two(x.name)])],'',attempt(async e=>{const x=examples[+e.target.value];if(e.target.value==='')return;e.target.value='';await replace(two(x.name).replace(/[<>:"/\\|?*]/g,''),x.text);}),{'aria-label':L('Examples','示例')});
+  const choose=E('input',{type:'file',accept:'.py,.txt',hidden:true,onchange:attempt(async()=>{const f=choose.files[0];choose.value='';if(!f)return;if(f.size>2e6)throw Error(L('This script is too long','脚本过长'));await replace(f.name.replace(/\.\w+$/,''),await f.text());if(text.isConnected)judge();})});
+  // Names what a script written for openLCA's own editor calls, and what stands for it here.
+  const judge=()=>{
+    const r=scriptReport(text.value),kinds={runs:['finding note',L('Runs','可运行')],change:['finding warning',L('Rewrite','需改写')],none:['finding error',L('Not in a script','脚本中不可用')]};
+    fill(report,E('p','strong',{runs:L('Nothing in this script depends on Java classes of openLCA. It should run as it is.','此脚本不依赖 openLCA 的 Java 类，应可直接运行。'),plain:L('This script calls nothing of openLCA that is known here.','此脚本未调用已知的 openLCA 功能。'),change:L(r.lines+(r.lines===1?' line has':' lines have')+' to be rewritten. Each has a counterpart here.','有 '+r.lines+' 行需要改写，均有对应写法。'),parts:L(r.lines+(r.lines===1?' line has':' lines have')+' to be rewritten, and some of it is not possible in a script.','有 '+r.lines+' 行需要改写，其中部分无法在脚本中实现。')}[r.state]),
+      ...r.found.map(f=>E('div',kinds[f.kind][0],E('div',{},E('strong',{},kinds[f.kind][1]+': '),two(f.why),f.use&&E('pre','use',f.use),f.kind!=='runs'&&E('small','block',f.lines.slice(0,6).map(l=>L('Line ','第 ')+l.n+L(': ',' 行：')+l.text).join('\n')+(f.lines.length>6?'\n'+L('and '+(f.lines.length-6)+' more','另有 '+(f.lines.length-6)+' 行'):''))))),
+      E('p','note',L('The check reads the text only. It knows the usual classes, so a line it does not name can still fail.','此检查仅分析文本，只识别常用类，未列出的行仍可能出错。')));
+  };
+  if(s.draft){const d=s.draft;delete s.draft;put(d.title,d.text);if(/\bopenlca\b/.test(d.text))judge();}
   const pick=select([...list.map(x=>[x.name,x.name]),['',L('New script','新建脚本')]],chosen?.name||'',attempt(async e=>{const to=e.target.value;if(tab.dirty&&!await ask(L('Unsaved changes','未保存的修改'),L('Leave the script and lose the changes?','离开脚本并放弃修改？'),L('Leave','离开'))){e.target.value=chosen?.name||'';return;}tab.dirty=false;s.script=to||null;s.run=null;await tab.load();}),{'aria-label':L('Choose a script','选择脚本')});
   fill(at,E('p','lead',L('Scripts run with the Python on this computer and work with the open database. cogito_lca needs no installation, and the package olca-ipc of openLCA works too.','脚本使用本机的 Python 运行并操作当前数据库。cogito_lca 无需安装，也可使用 openLCA 的 olca-ipc 程序包。')),
     E('div','row',pick,name,run,stop,button(L('Save','保存'),tab.save),chosen&&button(L('Delete','删除'),attempt(async()=>{if(!await ask(L('Delete script','删除脚本'),L('Delete "'+chosen.name+'"? This cannot be undone.','删除「'+chosen.name+'」？此操作无法撤销。'),L('Delete','删除')))return;await call('scripts.remove',{name:chosen.name});tab.dirty=false;s.script=undefined;s.run=null;await tab.load();})),state),
-    text,out,E('p','note',L('The scripts are files in ','脚本保存在：')+folder+L('. To let them change the database, allow it under Connections.','。如需让脚本修改数据库，请在「连接」中允许。')));
+    typed,E('div','row',samples,button(L('Open a script…','打开脚本…'),()=>choose.click(),'small'),button(L('Check for openLCA','检查 openLCA 兼容性'),()=>judge(),'small'),choose,E('span','note',L('Ctrl+Space completes a word','Ctrl+空格 补全'))),report,out,E('p','note',L('The scripts are files in ','脚本保存在：')+folder+L('. To let them change the database, allow it under Connections.','。如需让脚本修改数据库，请在「连接」中允许。')));
   await follow();
 }
 
@@ -102,9 +117,9 @@ async function sql(at,s){
   const text=code(s.sql??queries()[0][1],8,{'aria-label':L('Query','查询'),oninput:()=>{s.sql=text.value;}}),out=E('div',{});
   const paint=()=>{const r=s.answer;fill(out,!r?null:[E('div','row',E('span','note',L(r.rows.length.toLocaleString()+(r.more?' rows shown, there are more':r.rows.length===1?' row':' rows'),r.more?'仅显示前 '+r.rows.length.toLocaleString()+' 行':r.rows.length.toLocaleString()+' 行')+' · '+seconds(r.ms)),r.rows.length>0&&button('CSV',()=>save('query.csv',csv([r.columns,...r.rows])),'small')),
     r.rows.length?table(r.columns,r.rows.slice(0,1000).map(x=>E('tr',{},x.map(v=>E('td',typeof v==='number'?'num':{},v===null?'':typeof v==='number'?number(v,7):String(v))))),'sql-rows'):E('p','empty',L('No rows','没有结果'))]);};
-  const run=button(mark('calculate',L('Run','运行')),attempt(async()=>{run.disabled=true;stop.hidden=false;try{s.answer=await call('console.sql',{text:text.value});paint();}finally{run.disabled=false;stop.hidden=true;}}),'primary',{title:'Ctrl+Enter'}),stop=button(L('Stop','停止'),attempt(()=>call('console.stop')));stop.hidden=true;text.run=()=>run.click();
+  const run=button(mark('calculate',L('Run','运行')),attempt(async()=>{run.disabled=true;stop.hidden=false;try{s.answer=await call('console.sql',{text:text.value});paint();}finally{run.disabled=false;stop.hidden=true;}}),'primary',{title:'Ctrl+Enter'}),stop=button(L('Stop','停止'),attempt(()=>call('console.stop')));stop.hidden=true;text.run=()=>run.click();const typed=completing(text,b=>sqlWords(fields,b));
   const samples=select([['',L('Examples','示例')],...queries().map(([n],i)=>[i,n])],'',e=>{if(e.target.value==='')return;s.sql=text.value=queries()[+e.target.value][1];e.target.value='';text.focus();},{'aria-label':L('Examples','示例')});
-  fill(at,E('p','lead',L('Ask the open database in SQL (SQLite). Queries only read. To change many data sets at once, use Database, Replace.','用 SQL（SQLite）查询当前数据库。查询只读；如需批量修改，请使用「数据库」中的「批量替换」。')),text,E('div','row',run,stop,samples),out,
+  fill(at,E('p','lead',L('Ask the open database in SQL (SQLite). Queries only read. To change many data sets at once, use Database, Replace.','用 SQL（SQLite）查询当前数据库。查询只读；如需批量修改，请使用「数据库」中的「批量替换」。')),typed,E('div','row',run,stop,samples),out,
     E('details',{},E('summary',{},L('Tables and columns','数据表与列')),table([L('Table','数据表'),L('Columns','列')],Object.entries(fields).map(([k,v])=>E('tr',{},E('td',{},E('code',{},k)),E('td',{},v))))));paint();
 }
 

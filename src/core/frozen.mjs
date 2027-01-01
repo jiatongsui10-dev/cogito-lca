@@ -7,7 +7,7 @@ export function freezing(engine,setup,name,request){
   const r=engine.calculate(setup),{id,inventory,has,...kept}=r;engine.results.delete(id);const key=randomUUID();
   // Costs and the single score are compared like impact categories.
   kept.method??={id:'',name:''};
-  if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[]}];
+  if(r.costs)kept.impacts=[...kept.impacts,{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency,amount:r.costs.net,status:r.costs.status,issues:[]}];
   if(Number.isFinite(r.nw?.score))kept.impacts=[...kept.impacts,{id:'score:'+r.nw.id,name:'Single score: '+r.nw.name,unit:r.nw.unit,amount:r.nw.score,status:r.nw.complete?'valid':'partial',issues:[]}];
   if(!kept.impacts.length)throw invalid('A calculation without a method and costs has nothing to compare');
   if(request)kept.request=request;

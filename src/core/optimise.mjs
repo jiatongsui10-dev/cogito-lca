@@ -83,7 +83,7 @@ export function problem(engine,args,study){
     if(!solves)return {impacts:new Map(),cost:0};
     const b=engine.build({...args,amount:first.demand,parameters:all}),d=new Float64Array(b.nodes.length);d[0]=b.demand;solved++;
     const wrong=b.warnings.list().find(w=>w.code==='formula'||holes.has(w.code)&&!usual.has(w.code+w.text));if(wrong)throw invalid(wrong.text);
-    const {x}=new Matrix(b.nodes.length,b.columns).solve(d),side=engine.directions(b),sum=v=>{let s=0;for(let j=0;j<x.length;j++)s+=v[j]*x[j];if(!Number.isFinite(s))throw invalid('No finite result');return s;};
+    const {x}=engine.needs(b,new Matrix(b.nodes.length,b.columns),d),side=engine.directions(b),sum=v=>{let s=0;for(let j=0;j<x.length;j++)s+=v[j]*x[j];if(!Number.isFinite(s))throw invalid('No finite result');return s;};
     return {impacts:new Map(used.map(c=>{c.renew(b);return [c.id,sum(engine.intensity(c,b,side))];})),cost:sum(b.costs)};
   };
   const at=x=>{
@@ -157,7 +157,7 @@ export function optimise(engine,job,{progress=()=>{}}={}){
   const show=x=>{
     const r=measure(x);if(r.error)return null;
     const c=engine.calculate({...args,amount:p.demand,parameters:r.all});engine.results.delete(c.id);
-    const status={};for(const g of goals)if(g.result&&g.result!==cost)status[g.result]=c.impacts.find(i=>i.id===g.result)?.status;
+    const status={};for(const g of goals)if(g.result)status[g.result]=g.result===cost?c.costs&&study.costs.model?c.costs.status:'valid':c.impacts.find(i=>i.id===g.result)?.status;
     const off=Math.max(0,...goals.map((g,i)=>{if(!g.result||g.result===cost)return 0;const v=c.impacts.find(i=>i.id===g.result).amount;return Math.abs(v-r.f[i])/Math.max(Math.abs(v),1e-300);}));if(off>1e-6)throw invalid('The result failed its internal check and is not shown');
     return {x:Object.fromEntries(variables.map((v,i)=>[v.key,x[i]])),f:r.f,costs:r.costs,status:c.status,partial:Object.values(status).some(s=>s!=='valid'),impacts:c.impacts.filter(i=>i.amount!==null).map(i=>({id:i.id,amount:i.amount})),
       limits:r.limits.map((v,i)=>({...v,slack:slack(limits[i],v),missed:missed(limits[i],v),tight:Math.abs(slack(limits[i],v))<=1e-6*size(v)}))};
