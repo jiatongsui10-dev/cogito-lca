@@ -1,12 +1,14 @@
 // Writes product systems that use every calculation rule, plus our results, for Systems.java to compare with olca-core:
 // node test/parity/systems.mjs <folder> [seed] [mc]
+// With details instead of mc it adds prices, scores, tags, groups and weights, and Details.java checks every way to break down a result.
 // With mc, amounts, parameters and factors get distributions, and Simulation.java compares the spread of the results.
 import {writeFileSync} from 'node:fs';
 import {Store} from '../../src/core/store.mjs';
 import {Engine,allocations} from '../../src/core/engine.mjs';
+import {normalised,processes as perProcess,grouped,sankey,quality} from '../../src/core/analysis.mjs';
 import {seed} from '../../src/core/sample.mjs';
 import {writePackage} from '../../src/core/exchange-zip.mjs';
-const [dir,start,mc]=process.argv.slice(2);
+const [dir,start,mode]=process.argv.slice(2),mc=mode==='mc',details=mode==='details';
 let q=+(start||5);const rnd=()=>(q=q*16807%2147483647)/2147483647,pick=l=>l[Math.floor(rnd()*l.length)],range=n=>Array.from({length:n},(_,i)=>i);
 const s=new Store(':memory:');seed(s);
 const ref=o=>({'@type':o['@type'],'@id':o['@id'],name:o.name}),mass=s.all('FlowProperty').find(p=>p.name==='Mass'),units=s.get('UnitGroup',mass.unitGroup['@id']).units;
@@ -73,10 +75,12 @@ for(const n of range(8)){
     parameterSets:n%3?[{name:'set',isBaseline:true,parameters:[redef('g1',1.1+n/10,null,n%2),redef('PART',.45,pick(processes),true),redef('l1',.7,root),redef('l2',.4,pick(processes)),redef('w',2,categories[0])]}]:[]});
   systems.push({system,product:e.flow['@id']});
 }
+if(details)extras();
 s.bump();
 const e=new Engine(s),lines=[],codes=new Map();
 // The simulation of olca-core forgets the places inside sub-systems, although its calculation keeps them. So places are only compared without sub-systems.
-if(mc)for(const {system} of systems)for(const regionalized of [false,true]){
+if(details)breakdown();
+else if(mc)for(const {system} of systems)for(const regionalized of [false,true]){
   if(regionalized&&system.processLinks.some(l=>l.provider['@type']==='ProductSystem'))continue;
   const u=e.uncertainty({target:{type:'ProductSystem',id:system['@id']},method:'m',regionalized,runs:5000});
   for(const r of u.rows)lines.push([system['@id'],'DEFAULT',regionalized,'impact',r.id,r.mean,r.sd,r.p5,r.p95].join('\t'));
@@ -88,3 +92,41 @@ if(mc)for(const {system} of systems)for(const regionalized of [false,true]){
 }
 writeFileSync(dir+'/data.zip',await writePackage(s));writeFileSync(dir+'/ours.tsv',lines.join('\n'));
 console.log(lines.length+' values',JSON.stringify([...codes]));
+
+function extras(){
+  put({'@type':'Currency','@id':'eur',name:'Euro',code:'EUR',conversionFactor:1,refCurrency:{'@type':'Currency','@id':'eur',name:'Euro'}});
+  put({'@type':'Currency','@id':'cny',name:'Yuan',code:'CNY',conversionFactor:.13,refCurrency:{'@type':'Currency','@id':'eur',name:'Euro'}});
+  const dq=(id,n)=>put({'@type':'DQSystem','@id':id,name:id,hasUncertainties:false,indicators:range(n).map(i=>({name:'i'+i,position:i+1,scores:range(5).map(k=>({position:k+1,label:String(k+1),description:''}))}))});
+  const flows=dq('dq-flows',3),own=dq('dq-process',2),entry=n=>'('+range(n).map(()=>rnd()<.15?'n.a.':1+Math.floor(rnd()*5)).join(';')+')';
+  for(const p of s.all('Process')){
+    p.tags=['red','green','blue'].filter(()=>rnd()<.4);p.category=pick(['a','a/b','c']);
+    p.dqSystem=ref(own);p.dqEntry=entry(2);if(rnd()<.8||p['@id']==='p2')p.exchangeDqSystem=ref(flows);
+    for(const e of p.exchanges){
+      if(rnd()<.5)Object.assign(e,{costValue:rnd()*4-.5,currency:{'@type':'Currency','@id':pick(['eur','cny'])},...(rnd()<.3&&{costFormula:'2 * part'})});
+      if(s.get('Flow',e.flow['@id']).flowType==='ELEMENTARY_FLOW'&&rnd()<.8)e.dqEntry=entry(3);
+    }
+    s.write(p);
+  }
+  for(const {system} of systems){
+    // All systems start at a process with scores, or openLCA has no data quality system to use.
+    const p=s.get('Process',system.refProcess['@id']);p.exchangeDqSystem=ref(flows);s.write(p);
+  }
+  const m=s.get('ImpactMethod','m');m.nwSets=[['both',1,1],['norm',1,0],['weight',0,1]].map(([id,n,w])=>({'@id':id,name:id,weightedScoreUnit:'Pt',factors:categories.slice(0,4).map((c,k)=>({impactCategory:ref(c),...(n&&{normalisationFactor:k===2?0:1+rnd()*9}),...(w&&{weightingFactor:rnd()})}))}));s.write(m);
+}
+function breakdown(){
+  for(const {system} of systems)for(const allocation of ['DEFAULT','NONE'])for(const regionalized of [false,true]){
+    const target={type:'ProductSystem',id:system['@id']},r=e.calculate({target,method:'m',allocation,regionalized}),key=[system['@id'],allocation,regionalized],add=(kind,...x)=>lines.push([...key,kind,...x].join('\t'));
+    add('cost','net','',r.costs?.net??0);
+    for(const id of ['both','norm','weight']){const n=normalised(s.get('ImpactMethod','m'),r.impacts,id);for(const x of n.rows)for(const what of ['normalised','weighted'])if(x[what]!==undefined)add('nw',id+' '+what,x.id,x[what]);}
+    for(const [name,category] of [['k0','k0'],['k1','k1'],['k3','k3'],['air0','flow:air0'],['cost','cost:net']]){
+      if(category==='flow:air0'&&!r.inventory.some(f=>f.id==='air0')||category==='cost:net'&&!r.costs)continue;
+      for(const x of perProcess(e,{result:r.id,category,limit:1000}).rows){const at=x.process+' '+x.flow;add('direct',name,at,x.direct);add('upstream',name,at,x.upstream);}
+      for(const x of grouped(e,{result:r.id,category,by:'location'}).rows)add('place',name,x.key||'none',x.amount);
+      if(!system.processLinks.some(l=>l.provider['@type']==='ProductSystem'))for(const x of grouped(e,{result:r.id,category,by:'tag'}).rows)if(x.key)add('tag',name,x.key,x.amount);
+      if(name==='cost'||name==='air0'&&regionalized)continue;
+      const g=sankey(e,{result:r.id,category,cutoff:0,limit:200});for(const l of g.links)add('link',name,g.nodes.find(n=>n.node===l.from).process+' '+g.nodes.find(n=>n.node===l.to).process,l.amount);
+    }
+    const q=quality(e,{result:r.id});for(const x of q.impacts)x.values.forEach((v,i)=>add('dq','impact '+i,x.id,v));
+    if(!regionalized)for(const x of q.flows)x.values.forEach((v,i)=>add('dq','flow '+i,x.id,v));
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "cogito-lca",
   "productName": "Cogito LCA",
-  "version": "0.5.1",
+  "version": "0.18.1",
   "private": true,
   "description": "Standalone life cycle assessment workbench with an AI assistant",
   "type": "module",
@@ -13,12 +13,16 @@
     "start": "node src/main.mjs",
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
+    "accept": "node test/accept.mjs",
     "dist": "node converter/build.mjs win32 && electron-builder",
     "converter": "node converter/build.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
-    "jszip": "^3.10.2"
+    "isomorphic-git": "^1.47.2",
+    "jsts": "2.12.1",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -31,18 +35,23 @@
       "output": "release"
     },
     "asar": false,
+    "beforePack": "./test/accept/lock.cjs",
     "files": [
       "src/**",
       "web/**",
       "desktop/**",
       "LICENSE",
       "!node_modules/.cache/**",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/{web,types,image_decoders,wasm,iccs}/**",
+      "!node_modules/pdfjs-dist/build/{pdf,pdf.renderer,pdf.sandbox,pdf.worker,pdf.renderer.min,pdf.sandbox.min}.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/{pdf.min,pdf.renderer,pdf.sandbox,pdf.renderer.min,pdf.sandbox.min,pdf.worker.min}.mjs",
       "!**/*.{map,md,ts}"
     ],
     "win": {
       "target": "nsis",
       "icon": "desktop/Cogito.ico",
-      "artifactName": "Cogito-LCA-${version}-${arch}-setup.${ext}",
+      "artifactName": "Cogito-LCA-${version}-${arch}-setup-unsigned.${ext}",
       "extraResources": [
         {
           "from": "converter/dist/win32",
@@ -57,7 +66,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "include": "desktop/installer.nsh"
     }
   }
 }

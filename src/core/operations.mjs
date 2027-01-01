@@ -1,6 +1,10 @@
+import {checkModel} from './dynamics.mjs';
 import {newId,ref,supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
+import {checkSystem} from './model.mjs';
+import {checkProject} from './projects.mjs';
+import {checks,checkFlow,checkParameters,checkProcessDetails} from './checks.mjs';
 
 // Named steps that the assistant may propose and a person confirms. plan() works on copies and writes nothing.
 const version='01.00.000';
@@ -57,6 +61,10 @@ export function plan(store,operations){
   const note=(e,x)=>{
     const s=origin(x.source),d=text(x.description);
     if(d||s)e.description=[s&&'['+s+']',d].filter(Boolean).join(' ');
+    const v=x.evidence;if(!v)return;
+    const paper=find('Source',v.source_id),o=v.original;
+    e.evidence={source:ref(paper),...(v.page!==undefined&&{page:number(v.page,'The page')}),...(text(v.table)&&{table:text(v.table,200)}),...(text(v.quote)&&{quote:text(v.quote,2000)}),
+      ...(o&&{original:{amount:number(o.amount,'The original value'),unit:text(o.unit,60),factor:o.factor===undefined?1:number(o.factor,'The conversion'),...(text(o.note)&&{note:text(o.note,500)})}}),...(v.checked===true&&{checked:true})};
   };
   const supplier=(p,flow)=>supplies(p,id=>id===flow['@id']?flow.flowType:read('Flow',id)?.flowType).includes(flow['@id']);
   function setProvider(e,flow,value){
@@ -80,7 +88,7 @@ export function plan(store,operations){
     note(e,x);process.exchanges.push(e);return {e,flow};
   }
   const show=(e,name)=>name+' '+(e.amountFormula?e.amountFormula+' = ':'')+e.amount+' '+(e.unit?.name||'')+(e.defaultProvider?.name?' ← '+e.defaultProvider.name:'');
-  const line=(p,x,e,flow)=>({label:e.isAvoidedProduct?'credit':e.isInput?'input':'output',after:show(e,flow.name),source:x.source,note:text(x.description,300)});
+  const line=(p,x,e,flow)=>({label:e.isAvoidedProduct?'credit':e.isInput?'input':'output',after:show(e,flow.name),source:x.source,note:text(x.description,300),...(e.evidence&&{evidence:e.evidence}),flow:flow['@id'],...(e.defaultProvider&&{provider:e.defaultProvider['@id'],providerName:e.defaultProvider.name})});
   function parameter(list,x,scopeName){
     const name=text(x.name,80);
     if(!nameKey(name))throw invalid('Parameter name "'+name+'" may only hold letters, digits and _');
@@ -120,7 +128,7 @@ export function plan(store,operations){
       if(!(e.amount>0))throw invalid('The reference amount must be positive');
       lines.unshift({...line(o,x.reference,e,f),label:'reference'});
       if((x.exchanges||[]).length>300)throw invalid('A process may have up to 300 exchanges here');
-      for(const row of x.exchanges||[]){const {e,flow}=exchange(o,row);lines.push(line(o,row,e,flow));}
+      (x.exchanges||[]).forEach((row,i)=>{const {e,flow}=exchange(o,row);lines.push({...line(o,row,e,flow),row:i});});
       return {title:name,kind:'Process',lines};
     },
     add_exchange(x){
@@ -200,13 +208,18 @@ export function plan(store,operations){
 export function settle(process,globals){
   const local=scope(process.parameters||[],globals);
   for(const p of process.parameters||[])p.value=local.look(p.name.toLowerCase(),p.name);
-  for(const e of process.exchanges||[])if(e.amountFormula?.trim())e.amount=local.evaluate(e.amountFormula);
+  for(const e of process.exchanges||[]){
+    if(e.amountFormula?.trim())e.amount=local.evaluate(e.amountFormula);
+    if(e.costFormula?.trim())e.costValue=local.evaluate(e.costFormula);
+  }
+  for(const f of process.allocationFactors||[])if(f.formula?.trim())f.value=local.evaluate(f.formula);
 }
 
 // Checks an object edited by hand before it is stored.
 export function check(store,o){
-  const type=o?.['@type'];
+  const type=o?.['@type'],old=store.get(type,o?.['@id']);
   if(!text(o?.name,255))throw invalid('A name is required');
+  if(o.tags)o.tags=[...new Set(o.tags.map(t=>text(t,100).replaceAll(',',' ')).filter(Boolean))];
   if(type==='Process'){
     for(const e of o.exchanges||[])if(e.isAvoidedProduct)e.isInput=store.flowType(e.flow?.['@id'])==='PRODUCT_FLOW';
     const list=o.exchanges||[],main=list.filter(e=>e.isQuantitativeReference),ids=new Set();
@@ -226,7 +239,13 @@ export function check(store,o){
     }
     const flow=store.need('Flow',main[0].flow['@id']);
     if(flow.flowType==='ELEMENTARY_FLOW'||!!main[0].isInput!==(flow.flowType==='WASTE_FLOW'))throw invalid('The reference must be a product output or a waste input');
-    for(const p of o.parameters||[])if(!nameKey(p.name))throw invalid('Parameter name "'+(p.name||'')+'" may only hold letters, digits and _');
+    checkParameters(o.parameters);checkProcessDetails(store,o);
+    // Factors of products and exchanges that are gone would stay in the file without any effect.
+    if(o.allocationFactors){
+      const made=new Set(supplies(o,id=>store.flowType(id)));
+      o.allocationFactors=o.allocationFactors.filter(f=>made.has(f.product?.['@id'])&&(f.allocationType!=='CAUSAL_ALLOCATION'||ids.has(f.exchange?.internalId)));
+      for(const f of o.allocationFactors)if(!f.formula?.trim()){delete f.formula;number(f.value,'The allocation factor of "'+(f.product.name||'?')+'"');}
+    }
     settle(o,scope(store.all('Parameter').filter(p=>p.parameterScope!=='PROCESS_SCOPE')));
     if(!(main[0].amount>0))throw invalid('The reference amount must be positive');
     o.lastInternalId=Math.max(o.lastInternalId||0,...ids);
@@ -235,19 +254,21 @@ export function check(store,o){
     if(!['PRODUCT_FLOW','WASTE_FLOW','ELEMENTARY_FLOW'].includes(o.flowType))throw invalid('Choose a flow type');
     if(list.filter(p=>p.isRefFlowProperty).length!==1)throw invalid('A flow needs one reference property');
     for(const p of list){store.need('FlowProperty',p.flowProperty?.['@id']);if(!(p.conversionFactor>0))throw invalid('Conversion factors must be positive');}
-    const old=store.get('Flow',o['@id']);
+    checkFlow(store,o,old);
     if(old&&old.flowType!==o.flowType&&store.usedBy('Flow',o['@id'],1).length)throw invalid('The type of a flow in use cannot change');
   }else if(type==='Parameter'){
     if(!nameKey(o.name))throw invalid('Parameter names may only hold letters, digits and _');
     const rest=store.all('Parameter').filter(p=>p['@id']!==o['@id']&&p.parameterScope!=='PROCESS_SCOPE');
     if(rest.some(p=>p.name.toLowerCase()===o.name.toLowerCase()))throw invalid('A parameter with this name already exists');
-    o.value=scope([...rest,o]).look(o.name.toLowerCase(),o.name);
+    checkParameters([o]);o.value=scope([...rest,o]).look(o.name.toLowerCase(),o.name);
   }else if(type==='ProductSystem'){
     store.need('Process',o.refProcess?.['@id']);
     if(o.targetAmount!==undefined&&!(o.targetAmount>0))throw invalid('The amount must be positive');
-  }else if(type==='ImpactCategory'){
-    for(const f of o.impactFactors||[]){store.need('Flow',f.flow?.['@id']);if(!f.formula)number(f.value,'Factor');}
-  }else if(type!=='ImpactMethod')throw invalid(type+' cannot be edited here');
+    checkSystem(store,o);
+  }else if(type==='Project')checkProject(store,o);
+  else if(type==='SdModel')checkModel(o);
+  else if(Object.hasOwn(checks,type))checks[type](store,o,old);
+  else throw invalid(type+' cannot be edited here');
   return o;
 }
 

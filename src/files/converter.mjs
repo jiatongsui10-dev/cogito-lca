@@ -27,7 +27,7 @@ export function convert(folder,args,line,started=()=>{}){
     const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
     lines.on('line',text=>{
       if(failed)return;
-      try{const o=JSON.parse(text);if(o.error)failed=o.error;else if(o.end)ended=true;else line(o);}
+      try{const o=JSON.parse(text);if(o.error)failed=o.error;else if(o.end)ended=true;else line(o,text);}
       catch(e){failed=e.message;child.kill();}
     });
     let code;const finish=()=>{if(code===undefined||!lines.closed)return;ended&&!failed?resolve():reject(invalid(failed||'The file converter stopped unexpectedly'+(log.trim()?': '+log.trim().split('\n').at(-1):'')));};

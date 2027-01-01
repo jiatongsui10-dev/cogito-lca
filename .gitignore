@@ -4,3 +4,4 @@ release/
 *.log
 converter/cache/
 converter/dist/
+acceptance/
