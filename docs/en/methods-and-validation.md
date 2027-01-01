@@ -79,6 +79,12 @@ Earlier versions showed these results as complete, or showed a number where ther
 
 Exported workbooks now name the version of the program, the database and its version. A loop that contains a credit is not judged, because a credit can make up for the need.
 
+### Large product systems
+
+Up to 0.18.0, product systems with hundreds of thousands of links made the program very slow. In a test with 17,000 invented processes and 510,000 links per system, one calculation was not finished after 100 seconds, and each system read stayed in memory. The same calculation now takes about 7 seconds the first time and 3 to 4 seconds for each further system, and only the links of the last few systems stay in memory. The results are the same.
+
+Databases made by earlier versions can be used as they are. Compact them once (Database, Compact) to bring them into the new layout. This needs free disk space for two more copies of the database.
+
 ### Corrected in 0.17.4
 
 These faults of 0.17.3 and earlier can concern results you already have:
