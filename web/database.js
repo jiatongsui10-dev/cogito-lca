@@ -1,8 +1,11 @@
-import {L,E,call,sheet,button,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
-import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase} from './app.js';
+import {ui,L,E,excel,faultText,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
+import {online} from './online.js';
+import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase,commands} from './app.js';
 import {glide} from './motion.js';
+import {removeButton} from './forms.js';
 import {follow} from './analysis.js';
-import {exportFile,choose,openFiles} from './files.js';
+import {exportFile,choose,openFiles,libraryTable} from './files.js';
+import {compare,team,openShared} from './team.js';
 
 // Everything that concerns a database as a whole.
 const size=n=>n>=1e9?number(n/1e9,3)+' GB':number(Math.max(n/1e6,.01),3)+' MB';
@@ -16,11 +19,10 @@ async function changed(text,batch){
   await refresh();reloadTabs();
   toast(text,batch&&{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch});await refresh();reloadTabs();})});
 }
-const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows});save(name+'.xlsx',new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));};
 
 const parts={
   databases:[['Databases','数据库'],databases],tables:[['Tables','数据表'],tables],check:[['Check','检查'],check],
-  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move]
+  replace:[['Replace','批量替换'],replace],mapping:[['Flow mapping','流映射'],mapping],move:[['Move a model','迁移模型'],move],compare:[['Compare','比较'],compare],online:[['Online data','在线数据'],online],team:[['Team','协作'],team]
 };
 export function databasePage(tab,{part}={}){
   const s=tab.state??={part:part||'databases'},body=E('div',{}),any=!!app.state.database,shown=any?Object.entries(parts):[];if(!any)s.part='databases';
@@ -34,6 +36,14 @@ async function databases(at,s,tab){
   const again=async()=>{await refresh();await tab.load();};
   const into=attempt(async n=>{clean();await call('db.open',{name:n});dropTabs();resetAssistant();await refresh();home();});
   const named=(title,value,label,run)=>{const name=E('input',{value,maxLength:80}),d=dialog(title,field(L('Name','名称'),name),[working(label,async()=>{await run(name.value);d.close();},'primary')]);name.select();};
+  const backups=async r=>{
+    const list=E('div',{}),kinds={daily:L('Daily','每日'),import:L('Before an import','导入前'),own:L('Your own','手动')},on=E('input',{type:'checkbox',onchange:attempt(e=>call('backups.daily',{on:e.target.checked}))});
+    const show=async()=>{const b=await call('backups.list',{name:r.name});on.checked=b.daily;fill(list,table([L('Made','时间'),L('Kind','类型'),L('Size','大小'),''],b.rows.map(x=>E('tr',{},E('td',{},new Date(x.at).toLocaleString()),E('td',{},kinds[x.kind]),E('td','num',size(x.size)),E('td','row',
+      button(L('Open as a copy','打开为副本'),()=>named(L('Open the backup','打开备份'),(r.name+' '+x.at.slice(0,10)).slice(0,80),L('Open','打开'),async to=>{clean();await call('backups.restore',{name:r.name,file:x.file,to});d.close();dropTabs();resetAssistant();await refresh();home();toast(L('The backup is open as "'+to+'"','备份已打开为「'+to+'」'));}),'small'),
+      removeButton(new Date(x.at).toLocaleString(),attempt(async()=>{if(await ask(L('Delete the backup','删除备份'),L('Delete this backup for good?','永久删除此备份？'),L('Delete','删除'))){await call('backups.remove',{name:r.name,file:x.file});await show();}})))))),!b.rows.length&&E('p','empty',L('No backups yet','还没有备份')));};
+    const d=dialog(L('Backups of ','备份：')+r.name,[E('p','note',L('A backup holds the whole database with its history. It opens as a database of its own and never replaces the current one. The last seven daily backups stay (two for databases above 500 MB).','备份包含整个数据库及其修改记录，打开后为独立的数据库，不会覆盖当前数据库。保留最近七个每日备份（500 MB 以上的数据库保留两个）。')),list,E('label','check',on,E('span',{},L('Back up every database once a day after changes, and before an import','数据库有修改时每日备份一次，并在导入前备份')))],
+      [working(L('Back up now','立即备份'),async()=>{await call('backups.make',{name:r.name});await show();toast(L('Backup made','备份完成'));},'primary')]);await show();
+  };
   const manage=r=>{
     const act=(label,run,style)=>button(label,()=>{d.close();attempt(run)();},style);
     const d=dialog(r.name,[E('p','note',size(r.size)+' · '+L('last changed ','最后修改：')+new Date(r.changed).toLocaleString()),E('div','actions',[
@@ -42,14 +52,17 @@ async function databases(at,s,tab){
       act(L('Group','分组'),()=>{
         const g=E('input',{value:r.folder,maxLength:80,placeholder:L('No group','未分组')}),x=dialog(L('Group of ','分组：')+r.name,field(L('Group','分组'),g,folders.filter(Boolean).join(', ')),[button(L('Save','保存'),attempt(async()=>{await call('db.folder',{name:r.name,folder:g.value});x.close();await again();}),'primary')]);g.focus();}),
       act(L('Compact','压缩'),async()=>{toast(L('Working…','处理中…'));const k=await call('db.compact',{name:r.name});await again();toast(L('Now '+size(k.after)+', before '+size(k.before),'现为 '+size(k.after)+'，原为 '+size(k.before)));}),
-      r.open&&act(L('Back up as .zolca','备份为 .zolca'),()=>exportFile('zolca')),
+      act(L('Backups','备份'),()=>backups(r)),
+      r.libraries?.length&&act(L('Libraries','库'),()=>{const x=dialog(L('Libraries in ','库：')+r.name,libraryTable(r.libraries),[button(L('Close','关闭'),()=>x.close(),'primary')]);}),
+      r.open&&act(L('Save as .zolca','另存为 .zolca'),()=>exportFile('zolca')),
       act(L('Delete','删除'),async()=>{
         if(r.open)clean();const sure=E('input',{placeholder:r.name,'aria-label':L('Name of the database','数据库名称')}),go=working(L('Delete for good','永久删除'),async()=>{await call('db.remove',{name:r.name});x.close();if(r.open){dropTabs(t=>t!==tab);resetAssistant();}await again();if(r.open)home();},'primary');
         go.disabled=true;sure.oninput=()=>{go.disabled=sure.value!==r.name;};
-        const x=dialog(L('Delete ','删除 ')+r.name,[E('p',{},L('The database and its history are deleted and cannot be restored. Type its name to confirm.','数据库及其修改记录将被删除且无法恢复。请输入名称以确认。')),sure],[button(L('Cancel','取消'),()=>x.close()),go]);sure.focus();})
+        const x=dialog(L('Delete ','删除 ')+r.name,[E('p',{},L('The database, its history and its backups are deleted and cannot be restored. Type its name to confirm.','数据库、修改记录及备份将被删除且无法恢复。请输入名称以确认。')),sure],[button(L('Cancel','取消'),()=>x.close()),go]);sure.focus();})
     ].filter(Boolean))]);
   };
-  fill(at,E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles))),
+  const bad=app.state.broken;
+  fill(at,bad&&E('div','finding error',E('span',{},say(bad.error)),button(L('Backups of ','备份：')+bad.name,()=>attempt(backups)({name:bad.name}),'small')),E('div','row',button(mark('plus',L('New database','新建数据库')),newDatabase,'primary'),button(mark('open',L('Open a database file','打开数据库文件')),()=>choose(openFiles)),button(L('Open a shared database','打开共享数据库'),openShared)),
     folders.map(f=>[folders.length>1||f?E('h3',{},f||L('No group','未分组')):null,table([L('Name','名称'),L('Size','大小'),L('Last changed','最后修改'),''],rows.filter(r=>r.folder===f).map(r=>E('tr',{},
       E('td',{},r.open?E('strong',{},r.name+L(' (open)','（已打开）')):button(r.name,()=>into(r.name),'link')),E('td','num',size(r.size)),E('td',{},new Date(r.changed).toLocaleString()),E('td',{},button(L('Manage','管理'),()=>manage(r),'small',{'aria-label':L('Manage ','管理 ')+r.name})))),'databases')]).flat(),
     !rows.length&&E('p','empty',L('No databases yet','还没有数据库')));
@@ -102,6 +115,7 @@ const texts={
   'flow-property':['The flow does not have this quantity','该流没有此流属性'],unit:['The unit does not fit the quantity','单位与流属性不符'],amount:['The amount is not a number','数量不是数值'],formula:['A formula cannot be calculated','公式无法计算'],parameter:['A parameter name is not valid or is used twice','参数名称无效或重复'],
   allocation:['An allocation factor for a product or input that is not there','分配因子指向不存在的产品或交换'],'allocation-sum':['The allocation factors do not add up to 1','分配因子之和不为 1'],'allocation-none':['Several products and no allocation','多产品过程未设分配'],'no-unit':['No single reference unit','没有唯一的参考单位'],
   'bad-factor':['A conversion factor is not positive','换算系数不是正数'],'no-property':['No single reference quantity','没有唯一的参考流属性'],supplier:['The chosen supplier does not make this product','指定的供应过程不供应该产品'],link:['A supplier link does not fit','供应链接有误'],set:['No single baseline parameter set','没有唯一的基准参数集'],
+  uncertainty:['A distribution is not possible','不确定性分布无效'],'uncertainty-kind':['An unknown kind of distribution, which has no effect','未知的分布类型，不起作用'],
   'double-factor':['Two factors for the same flow and place','同一流和地点有两个因子'],'double-name':['Two have the same name','名称重复'],'both-sides':['Used as an input and as an output','既作输入又作输出']
 };
 function check(at,s){
@@ -111,8 +125,8 @@ function check(at,s){
     fill(out,r.stopped&&E('p','warn-note',L('Stopped after '+r.checked.toLocaleString()+' of '+r.total.toLocaleString()+' data sets','已停止，检查了 '+r.checked.toLocaleString()+' / '+r.total.toLocaleString()+' 个数据集')),
       E('p',{role:'status'},E('strong',{},codes.length?L(r.errors.toLocaleString()+' errors, '+r.warnings.toLocaleString()+' warnings',r.errors.toLocaleString()+' 个错误，'+r.warnings.toLocaleString()+' 个警告'):L('Nothing found','没有发现问题')),L(' in '+r.checked.toLocaleString()+' data sets','，共检查 '+r.checked.toLocaleString()+' 个数据集')),
       !!codes.length&&E('div','row filters',field(L('Show','显示'),select([['',L('Everything','全部')],...codes.map(c=>[c,two(texts[c])+' ('+r.counts[c].toLocaleString()+')'])],wanted,e=>{s.code=e.target.value;show(r);})),
-        button(mark('download','Excel'),attempt(()=>excel(L('Check','检查'),[[L('Level','级别'),L('Finding','问题'),L('Detail','详情'),L('Type','类型'),L('Name','名称'),'ID'],...r.findings.map(f=>[f.level==='error'?L('Error','错误'):L('Warning','警告'),two(texts[f.code]),f.detail||'',kindName(f.type),f.name,f.id])])))),
-      !!rows.length&&table([L('Level','级别'),L('Finding','问题'),L('Data set','数据集')],rows.slice(0,500).map(f=>E('tr',{},E('td',f.level==='error'?'bad':'faded',f.level==='error'?L('Error','错误'):L('Warning','警告')),E('td',{},two(texts[f.code]),f.detail&&E('small','block',say(f.detail))),E('td',{},link(f.type,f.id,f.name),E('small','block',kindName(f.type)))))),
+        button(mark('download','Excel'),attempt(()=>excel(L('Check','检查'),[[L('Level','级别'),L('Finding','问题'),L('Detail','详情'),L('Type','类型'),L('Name','名称'),'ID',L('Place','位置'),L('Field','字段'),L('Value','原值'),L('Reason','原因')],...r.findings.map(f=>[f.level==='error'?L('Error','错误'):L('Warning','警告'),two(texts[f.code]),f.detail||'',kindName(f.type),f.name,f.id,f.at||'',f.field||'',f.value||'',f.reason?faultText(f):''])])))),
+      !!rows.length&&table([L('Level','级别'),L('Finding','问题'),L('Data set','数据集')],rows.slice(0,500).map(f=>E('tr',{},E('td',f.level==='error'?'bad':'faded',f.level==='error'?L('Error','错误'):L('Warning','警告')),E('td',{},two(texts[f.code]),f.detail&&E('small','block',say(f.detail)+(f.reason?' – '+faultText(f):''))),E('td',{},link(f.type,f.id,f.name),E('small','block',kindName(f.type)))))),
       rows.length>500&&E('p','note',L('The first 500 are shown. The Excel file holds more.','仅显示前 500 条，Excel 文件包含更多。')));
   };
   let stop=false;const halt=button(L('Stop','停止'),()=>{stop=true;});
@@ -218,12 +232,29 @@ async function move(at,s,tab){
 }
 
 // Finds something in every kind of data.
+// Finds data, and what can be done. Both languages find an action, whichever the window shows.
 export function findPage(tab){
-  const s=tab.state??={query:''},out=E('div',{});let timer,seq=0;
+  const s=tab.state??={query:''},out=E('div',{}),acts=E('div','commands');let timer,seq=0;
+  const paint=()=>{
+    const q=s.query.trim().toLowerCase(),words=q.split(/\s+/).filter(Boolean),{here,all}=commands(),was=ui.language;
+    // The names in the other language, so that "dark" and "深色" both work.
+    ui.language=was==='zh'?'en':'zh';const other=commands();ui.language=was;
+    const fits=(list,twin)=>list.filter((c,i)=>words.every(w=>[c.label,twin[i].label,c.also].join(' ').toLowerCase().includes(w)));
+    const group=(title,list)=>list.length>0&&E('section',{},E('h3',{},title),E('div','command-list',list.map(c=>E('button',{type:'button',class:'command',onclick:()=>{c.run();if(c.stay)paint();}},icon(c.icon),E('span',{},c.label)))));
+    fill(acts,here&&group(L('On the page ','页面操作：')+(was==='zh'?'「'+here.title+'」':'"'+here.title+'"'),fits(here.list,other.here.list)),group(L('Actions','操作'),fits(all,other.all)));
+  };
   const load=attempt(async()=>{
-    const n=++seq;if(!s.query.trim()){out.replaceChildren();return;}const found=await call('find',{query:s.query});if(n!==seq)return;
-    fill(out,found.length?found.map(g=>E('section','found',E('h3',{},kindName(g.type)+' ',E('small',{},g.count.toLocaleString())),E('ul','problems',g.rows.map(r=>E('li',{},link(g.type,r.id,r.name),E('small',{},' '+[two(flowTypes[r.flowType]),r.location,r.code,r.category].filter(Boolean).join(' · '))))),g.count>g.rows.length&&E('p','note',L((g.count-g.rows.length).toLocaleString()+' more. Add another word to narrow it down.','另有 '+(g.count-g.rows.length).toLocaleString()+' 条，可增加关键词缩小范围。')))):E('p','empty',L('Nothing found','没有找到')));
+    paint();const n=++seq;if(!s.query.trim()){out.replaceChildren();return;}const found=await call('find',{query:s.query});if(n!==seq)return;
+    fill(out,found.length?found.map(g=>E('section','found',E('h3',{},kindName(g.type)+' ',E('small',{},g.count.toLocaleString())),E('ul','problems',g.rows.map(r=>E('li',{},link(g.type,r.id,r.name),E('small',{},' '+[two(flowTypes[r.flowType]),r.location,r.code,r.category].filter(Boolean).join(' · '))))),g.count>g.rows.length&&E('p','note',L((g.count-g.rows.length).toLocaleString()+' more. Add another word to narrow it down.','另有 '+(g.count-g.rows.length).toLocaleString()+' 条，可增加关键词缩小范围。')))):acts.childNodes.length?'':E('p','empty',L('Nothing found','没有找到')));
   });
-  const input=E('input',{type:'search',value:s.query,placeholder:L('Name, folder, place, code or ID','名称、分类、地点、代码或 ID'),'aria-label':L('Search all data','搜索全部数据'),oninput:e=>{s.query=e.target.value;clearTimeout(timer);timer=setTimeout(load,180);}});
-  fill(tab.node,E('h1',{},L('Search all data','搜索全部数据')),E('div','find',input),out);setTimeout(()=>input.focus());return load();
+  const input=E('input',{type:'search',value:s.query,placeholder:L('Name, folder, place, code, ID or an action','名称、分类、地点、代码、ID 或操作'),'aria-label':L('Search all data and actions','搜索全部数据和操作'),oninput:e=>{s.query=e.target.value;paint();clearTimeout(timer);timer=setTimeout(load,180);}});
+  // Down goes into the list and up comes back. Enter takes the first entry, but only once something was typed.
+  const rows=()=>[...tab.node.querySelectorAll('.command,.found .link')];
+  tab.node.onkeydown=e=>{
+    if(e.isComposing)return;const list=rows(),at=list.indexOf(document.activeElement);
+    if(e.key==='Enter'&&e.target===input){if(s.query.trim()&&acts.querySelector('.command')){e.preventDefault();acts.querySelector('.command').click();}else if(s.query.trim()&&list[0]){e.preventDefault();list[0].click();}}
+    else if(e.key==='ArrowDown'&&at<list.length-1){e.preventDefault();list[at+1].focus();}else if(e.key==='ArrowUp'&&at>=0){e.preventDefault();(list[at-1]||input).focus();}
+  };
+  tab.again=()=>{paint();input.focus();input.select();};
+  fill(tab.node,E('h1',{},L('Search and actions','搜索与操作')),E('div','find',input),acts,out);setTimeout(()=>input.focus());return load();
 }

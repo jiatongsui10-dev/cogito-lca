@@ -1,9 +1,9 @@
 // Writes data sets with every editable field to an openLCA database and reads them back with GreenDelta's library.
-// Usage, after "npm run converter": node test/formats/roundtrip.mjs
+// Usage, after "npm run converter": node test/formats/roundtrip.mjs. With a folder, it only leaves the database there.
 import {mkdtempSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {startServer} from '../../src/server.mjs';import {converter} from '../../src/files/converter.mjs';
-if(!converter())throw Error('Build the converter first: npm run converter');
-const app=await startServer({dir:mkdtempSync(path.join(tmpdir(),'lca-round-'))}),at='http://127.0.0.1:'+app.port;
+const folder=process.argv[2];if(!folder&&!converter())throw Error('Build the converter first: npm run converter');
+const app=await startServer({dir:folder||mkdtempSync(path.join(tmpdir(),'lca-round-'))}),at='http://127.0.0.1:'+app.port;
 const post=async(p,body,h={})=>{const r=await fetch(at+p,{method:'POST',headers:{'X-Key':app.secret,...h},body}),d=await r.json();if(!r.ok)throw Error(d.error);return d;},api=(m,a={})=>post('/api/'+m,JSON.stringify(a));
 const ref=o=>({'@type':o['@type'],'@id':o['@id'],name:o.name}),find=async(type,name)=>{const row=(await api('list',{type})).find(x=>x.name===name);return (await api('get',{type,id:row.id})).object;},save=async o=>(await api('save',{object:o,...(o['@id']&&{lastChange:o.lastChange||''})})).object;
 const wait=async id=>{for(;;){const j=await api('file.view',{id});if(j.state==='failed')throw Error(j.error);if(j.state==='done')return j;await new Promise(f=>setTimeout(f,150));}};
@@ -33,15 +33,19 @@ try{
   sys.parameterSets=[{name:'Base',isBaseline:true,description:'b',parameters:[nickel]},{name:'Other',isBaseline:false,parameters:[{...nickel,value:.5,uncertainty:undefined}]}];sys.analysisGroups=[{name:'Core',color:'#257de0',processes:[sys.refProcess]}];
   const saved=await api('save',{object:sys}),method=await find('ImpactMethod','Mine'),facts=await api('project.system',{id:sys['@id']});made.unshift((await api('get',{type:'ProductSystem',id:sys['@id']})).object);
   made.unshift(await save({'@type':'Project',name:'Two ways',isWithRegionalization:true,isWithCosts:true,impactMethod:ref(method),nwSet:{'@type':'NwSet','@id':'nw-1',name:'World'},variants:[1,2].map(n=>({name:'V'+n,productSystem:ref(sys),amount:n,unit:facts.unit,flowProperty:facts.flowProperty,allocationMethod:['PHYSICAL_ALLOCATION','USE_DEFAULT_ALLOCATION'][n-1],description:'d'+n,isDisabled:n===2,parameterRedefs:[{...nickel,value:n/4,uncertainty:undefined}]}))}));
+  const kg=(await api('units',{flow:main.flow['@id']})).find(u=>u.reference),quantity={flow:ref({...main.flow,'@type':'Flow'}),unit:kg.unit,flowProperty:kg.flowProperty},stored=await save({'@type':'Result',name:'Stored',impactMethod:ref(method),productSystem:ref(sys),flowResults:[{...quantity,isRefFlow:true,isInput:false,amount:2},{...quantity,flow:ref(acid),isInput:true,amount:3,location:ref(place)}],impactResults:[{indicator:ref(cat),amount:7.5}]});
+  const declared=await save({'@type':'Epd',name:'Declared',product:{...quantity,amount:4},modules:[{name:'A1A2A3',multiplier:2,result:ref(stored)}],manufacturer:ref(actor),verifier:ref(actor),programOperator:ref(actor),dataGenerator:ref(actor),pcr:ref(source),originalEpd:ref(source),location:ref(place),epdType:'AVERAGE_DATASET',validFrom:'2025-02-03',validUntil:'2030-02-03',manufacturing:'m',productUsage:'p',useAdvice:'u',registrationId:'r',urn:'urn:x'});
+  const shape=await save({'@type':'Location',name:'Shape',code:'SH',geometry:{type:'MultiPolygon',coordinates:[[[[0,0],[4,0],[4,4],[0,0]]],[[[8,8],[9,8],[9,9],[8,8]]]]}});made.unshift(stored,declared,shape);
+  if(folder){app.close();process.exit(0);}
   const {id}=await api('file.export',{format:'zolca'});await wait(id);const file=Buffer.from(await (await fetch(at+'/download?id='+id)).arrayBuffer());
   const job=await api('file.start');await post('/file?id='+job.id,file,{'X-Name':'b.zolca'});await api('file.open',{id:job.id});await wait(job.id);
   // openLCA 2.7.1 loses the source of an impact method when it reads a file, so that field is not compared.
   delete made.at(-1).source;
   // Everything that was written must be there again. openLCA adds fields of its own and orders some lists differently.
-  const lost=[],key=x=>JSON.stringify([x?.process?.['@id'],x?.['@id'],x?.internalId,x?.aspect,x?.allocationType,x?.product?.['@id'],x?.exchange?.internalId,x?.name,x?.flowProperty?.['@id'],x?.position]);
+  const lost=[],key=x=>JSON.stringify([x?.flow?.['@id'],x?.process?.['@id'],x?.['@id'],x?.internalId,x?.aspect,x?.allocationType,x?.product?.['@id'],x?.exchange?.internalId,x?.name,x?.flowProperty?.['@id'],x?.position]);
   const compare=(a,b,where)=>{
     if(a===undefined||a===null||a===''||a===false||Array.isArray(a)&&!a.length)return;
-    if(Array.isArray(a)){if(!Array.isArray(b)||a.length!==b.length)return lost.push(where+' has another length');const B=b.map(x=>typeof x==='object'?[key(x),x]:[x,x]);a.forEach((x,i)=>{const k=typeof x==='object'?key(x):x,hit=B.find(y=>y[0]===k);compare(x,hit?hit[1]:b[i],where+'['+i+']');});return;}
+    if(Array.isArray(a)){if(!Array.isArray(b)||a.length!==b.length)return lost.push(where+' has another length');if(where.includes('.geometry.'))return a.forEach((x,i)=>compare(x,b[i],where+'['+i+']'));const B=b.map(x=>typeof x==='object'?[key(x),x]:[x,x]);a.forEach((x,i)=>{const k=typeof x==='object'?key(x):x,hit=B.find(y=>y[0]===k);compare(x,hit?hit[1]:b[i],where+'['+i+']');});return;}
     if(typeof a==='object'){for(const [k,v] of Object.entries(a))if(!['lastChange','version','@type','evidence','lastInternalId','flowType','refUnit','linking','linksDigest'].includes(k)||k==='refUnit'&&!a['@type'])compare(v,b?.[k],where+'.'+k);return;}
     if(typeof a==='number'?!(Math.abs(a-b)<1e-12*Math.max(1,Math.abs(a))):a!==b&&!(typeof b==='string'&&b.startsWith(a)))lost.push(where+': '+JSON.stringify(a)+' became '+JSON.stringify(b));
   };

@@ -1,8 +1,10 @@
 import {L,E,call,button,field,select,number,toast,attempt,picker,dialog,flowTypes,two,say,csv,save,mark as labelled} from './ui.js';
+import {oneClick} from './industry.js';
 import {flash} from './motion.js';
 import {open,askAssistant} from './app.js';
 import {refOf,text,long,numeric,formulaInput,date,word,check,refField,refList,head,grid,removeButton,section,uncertaintyFields,uncertaintyText,parameterTable,sheetKeys,dqSystem,dqFields,dqSpread} from './forms.js';
 import {inventoryWizard} from './inventory.js';
+import {showEvidence} from './paper.js';
 
 const methods={PHYSICAL_ALLOCATION:['Physical','物理'],ECONOMIC_ALLOCATION:['Economic','经济'],CAUSAL_ALLOCATION:['Causal','因果']};
 export function processFields(page,o,touch,{flows,review,places={}},tab){
@@ -31,7 +33,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
     if(i<0){i=Math.max(0,list.findIndex(u=>u.reference));e.unit=list[i].unit;e.flowProperty=list[i].flowProperty;}
     sel.value=i;sel.onchange=()=>{const u=list[+sel.value];e.unit=u.unit;e.flowProperty=u.flowProperty;mark();};
   };
-  const facts=e=>[uncertaintyText(e.uncertainty)&&'± '+L('uncertain','不确定性'),(e.costFormula||Number.isFinite(e.costValue))&&(e.costFormula||number(e.costValue))+' '+(e.currency?.name||''),e.dqEntry,e.location?.name,e.evidence&&L('evidence','有出处')].filter(Boolean).join(' · ');
+  const facts=e=>[uncertaintyText(e.uncertainty)&&'±\u00a0'+L('uncertain','不确定性'),(e.costFormula||Number.isFinite(e.costValue))&&(e.costFormula||number(e.costValue))+' '+(e.currency?.name||''),e.dqEntry,e.location?.name,e.evidence&&L('evidence','有出处')].filter(Boolean).join(' · ');
   function row(e){
     const amount=E('input',{'data-col':'amount',value:e.amountFormula||String(e.amount??''),'aria-label':L('Amount or formula','数量或公式'),title:L('A number, or a formula with parameters','数字，或含参数的公式'),oninput:ev=>{
       const v=ev.target.value.trim(),n=Number(v);
@@ -48,9 +50,11 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
       picker('Process',L('Provider of ','供应过程：')+e.flow.name,r=>{if(r.id)e.defaultProvider=refOf('Process',r);else delete e.defaultProvider;provider.textContent=r.name;provider.classList.toggle('faded',!r.id);mark();},{rows:list});
     }),'pickfield'+(e.defaultProvider?'':' faded')):E('span','faded',supply(e)?'':'—');
     const more=E('small','facts',facts(e)),canRef=supply(e),place=places[e.flow['@id']];
+    // "Product" is the usual case and shows on demand. Waste, credits and the place of an elementary flow say something about the row and stay.
+    const usual=type(e)==='PRODUCT_FLOW'&&!isCredit(e),kind=E('small',usual?'quiet':'',type(e)==='ELEMENTARY_FLOW'&&place?place.split('/').slice(-2).join(' / '):[two(flowTypes[type(e)]),isCredit(e)&&L('credit','抵扣')].filter(Boolean).join(' · '));
     return E('tr',{class:e.isQuantitativeReference?'ref':''},
       E('td',{},canRef?E('button',{type:'button',class:'star','aria-pressed':String(!!e.isQuantitativeReference),title:L('Quantitative reference','定量参考流'),onclick:()=>{for(const x of o.exchanges)delete x.isQuantitativeReference;e.isQuantitativeReference=true;mark();paint();}},e.isQuantitativeReference?'★':'☆'):null),
-      E('td',{},button(e.flow.name,()=>open('Flow',e.flow['@id'],e.flow.name),'link'),E('small',{},type(e)==='ELEMENTARY_FLOW'&&place?place.split('/').slice(-2).join(' / '):[two(flowTypes[type(e)]),isCredit(e)&&L('credit','抵扣')].filter(Boolean).join(' · ')),more),
+      E('td','flow-cell',E('div',{},E('span',{},button(e.flow.name,()=>open('Flow',e.flow['@id'],e.flow.name),'link'),' ',more),kind)),
       E('td','amount',amount,shown),E('td',{},unit),E('td',{},provider),
       E('td',{},E('input',{'data-col':'note',value:e.description||'','aria-label':L('Note on ','备注：')+e.flow.name,placeholder:L('Source or note','来源或备注'),oninput:ev=>{e.description=ev.target.value;touch();}})),
       E('td',{},button('⋯',()=>detail(e,()=>{more.textContent=facts(e);mark();}),'icon',{'aria-label':L('Details of ','详细信息：')+e.flow.name}),removeButton(e.flow.name,()=>{o.exchanges.splice(o.exchanges.indexOf(e),1);mark();paint();})));
@@ -60,7 +64,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
     const keys=['uncertainty','baseUncertainty','costValue','costFormula','currency','dqEntry','location','evidence'],draft=structuredClone(Object.fromEntries(keys.map(k=>[k,e[k]]).filter(x=>x[1]!==undefined&&x[1]!==null)));
     const system=await dqSystem(o.exchangeDqSystem).catch(()=>null),currencies=await call('list',{type:'Currency'}),proof=draft.evidence||{},nothing=()=>{};
     if(!draft.currency&&currencies.length)draft.currency=refOf('Currency',currencies[0]);
-    const unsure=uncertaintyFields(draft,e.amount),each=E('small',{}),price=formulaInput(draft,'costValue','costFormula',()=>shownPrice()),shownPrice=()=>{each.textContent=Number.isFinite(draft.costValue)&&!draft.costFormula&&e.amount?number(draft.costValue/e.amount)+' '+(draft.currency?.name||'')+' / '+(e.unit?.name||''):'';};shownPrice();
+    const unsure=uncertaintyFields(draft,e.amount,e.unit?.name),each=E('small',{}),price=formulaInput(draft,'costValue','costFormula',()=>shownPrice()),shownPrice=()=>{each.textContent=Number.isFinite(draft.costValue)&&!draft.costFormula&&e.amount?number(draft.costValue/e.amount)+' '+(draft.currency?.name||'')+' / '+(e.unit?.name||''):'';};shownPrice();
     const spread=E('p','note'),showSpread=()=>{spread.textContent=system?.hasUncertainties&&draft.dqEntry?L('Geometric standard deviation from these scores: ','由评分得到的几何标准差：')+number(dqSpread(system,draft.dqEntry,draft.baseUncertainty)):'';};showSpread();
     const d=dialog(e.flow.name,[
       E('h3',{},L('Uncertainty','不确定性')),unsure,
@@ -69,6 +73,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
         draft.uncertainty={'@type':'Uncertainty',distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:e.amount,geomSd:+dqSpread(system,draft.dqEntry,draft.baseUncertainty).toPrecision(8)};unsure.repaint();})),spread]:E('p','note',L('Choose a system for inputs and outputs under "Data quality" on the process page.','请在过程页面的「数据质量」中为输入输出选择体系。')),
       E('h3',{},L('Evidence','出处')),E('div','grid3',refField(L('Source','来源'),proof,'source','Source',nothing),text(L('Page','页码'),proof,'page',nothing),text(L('Table or figure','表或图'),proof,'table',nothing)),long(L('Quoted text','原文'),proof,'quote',nothing),
       proof.original&&E('p','note',L('Original value: ','原始数值：')+proof.original.amount+' '+proof.original.unit+(proof.original.factor!==1?' × '+number(proof.original.factor,8):'')+(proof.original.note?' ('+proof.original.note+')':'')),
+      e.evidence?.source?.['@id']&&e.evidence.quote&&button(L('Show in the paper','在文献中查看'),()=>{d.close();showEvidence(e.evidence);},'small'),
       check(L('Checked against the source','已与来源核对'),proof,'checked',nothing),
       refField(L('Location of this input or output','此输入或输出的地点'),draft,'location','Location',nothing)
     ].flat(),[button(L('Cancel','取消'),()=>d.close()),button(L('Apply','应用'),()=>{
@@ -129,7 +134,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
   if(review.length)checks.append(...review.map(f=>E('p','finding '+f.level,say(f.text))));
   page.append(E('div','grid2',field(L('Kind of process','过程类别'),select([['UNIT_PROCESS',L('Unit process','单元过程')],['LCI_RESULT',L('System process (LCI result)','系统过程（LCI 结果）')]],o.processType||'UNIT_PROCESS',e=>{o.processType=e.target.value;touch();})),check(L('Infrastructure','基础设施'),o,'isInfrastructureProcess',touch)),
     box,parameterTable(o,'PROCESS_SCOPE',mark,touch),allocation,...detailSections(o,touch,tab));
-  if(o['@id'])page.append(E('div','group-head',E('h3',{},L('Checks','检查')),E('span','row',button(L('Export table','导出表格'),()=>save(o.name+'.csv',csv([['Side','Flow','Category','Amount','Unit','Provider','Note'],...o.exchanges.map(e=>[isCredit(e)?'credit':e.isInput?'input':'output',e.flow.name,places[e.flow['@id']],e.amount,e.unit?.name,e.defaultProvider?.name,e.description])])),'small'),
+  if(o['@id'])page.append(E('div','group-head',E('h3',{},L('Checks','检查')),E('span','row',button(L('Export table','导出表格'),()=>save(o.name+'.csv',csv([['Side','Flow','Category','Amount','Unit','Provider','Note'],...o.exchanges.map(e=>[isCredit(e)?'credit':e.isInput?'input':'output',e.flow.name,places[e.flow['@id']],e.amount,e.unit?.name,e.defaultProvider?.name,e.description])])),'small'),button(L('One Click LCA','One Click LCA 表格'),()=>oneClick(o,tab.dirty),'small',{title:L('Table for the import of One Click LCA','用于导入 One Click LCA 的表格')}),
     button(L('Review with the assistant','让助手审查'),()=>askAssistant(L('Review the process "','审查过程「')+o.name+L('". Check completeness, units, providers and plausibility of the amounts, and list what I should verify first.','」：检查完整性、单位、供应过程和数值合理性，并列出应优先核实的项目。')),'small'))),review.length?checks:E('div',{},checks,E('p','note',L('No problems found by the rule-based check.','规则检查未发现问题。'))));
   else page.append(checks);
   tab.describe=()=>({unsaved_edits:tab.dirty});

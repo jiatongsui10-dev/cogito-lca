@@ -1,4 +1,4 @@
-import {folders,newId,ref,supplies} from './store.mjs';
+import {folders,beside,newId,ref,supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 
 // Work on whole data sets: names, copies, folders, currencies, allocation factors, and matching rows of a table with flows.
@@ -41,7 +41,7 @@ export function copyOf(store,type,id){
 export function folderMoves(store,type,from,to){
   const clean=v=>String(v||'').split('/').map(x=>x.trim()).filter(Boolean).join('/');
   from=clean(from);to=clean(to);
-  if(!Object.hasOwn(folders,type)||!from)throw invalid('Choose a folder');
+  if(!Object.hasOwn(folders,type)&&!Object.hasOwn(beside,type)||!from)throw invalid('Choose a folder');
   if(to.length>500)throw invalid('The name of the folder is too long');
   if(to===from)throw invalid('The folder already has this name');
   if(to.startsWith(from+'/'))throw invalid('A folder cannot move into itself');

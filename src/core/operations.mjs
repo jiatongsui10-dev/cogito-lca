@@ -1,3 +1,4 @@
+import {checkModel} from './dynamics.mjs';
 import {newId,ref,supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
@@ -60,6 +61,10 @@ export function plan(store,operations){
   const note=(e,x)=>{
     const s=origin(x.source),d=text(x.description);
     if(d||s)e.description=[s&&'['+s+']',d].filter(Boolean).join(' ');
+    const v=x.evidence;if(!v)return;
+    const paper=find('Source',v.source_id),o=v.original;
+    e.evidence={source:ref(paper),...(v.page!==undefined&&{page:number(v.page,'The page')}),...(text(v.table)&&{table:text(v.table,200)}),...(text(v.quote)&&{quote:text(v.quote,2000)}),
+      ...(o&&{original:{amount:number(o.amount,'The original value'),unit:text(o.unit,60),factor:o.factor===undefined?1:number(o.factor,'The conversion'),...(text(o.note)&&{note:text(o.note,500)})}}),...(v.checked===true&&{checked:true})};
   };
   const supplier=(p,flow)=>supplies(p,id=>id===flow['@id']?flow.flowType:read('Flow',id)?.flowType).includes(flow['@id']);
   function setProvider(e,flow,value){
@@ -83,7 +88,7 @@ export function plan(store,operations){
     note(e,x);process.exchanges.push(e);return {e,flow};
   }
   const show=(e,name)=>name+' '+(e.amountFormula?e.amountFormula+' = ':'')+e.amount+' '+(e.unit?.name||'')+(e.defaultProvider?.name?' ← '+e.defaultProvider.name:'');
-  const line=(p,x,e,flow)=>({label:e.isAvoidedProduct?'credit':e.isInput?'input':'output',after:show(e,flow.name),source:x.source,note:text(x.description,300)});
+  const line=(p,x,e,flow)=>({label:e.isAvoidedProduct?'credit':e.isInput?'input':'output',after:show(e,flow.name),source:x.source,note:text(x.description,300),...(e.evidence&&{evidence:e.evidence}),flow:flow['@id'],...(e.defaultProvider&&{provider:e.defaultProvider['@id'],providerName:e.defaultProvider.name})});
   function parameter(list,x,scopeName){
     const name=text(x.name,80);
     if(!nameKey(name))throw invalid('Parameter name "'+name+'" may only hold letters, digits and _');
@@ -123,7 +128,7 @@ export function plan(store,operations){
       if(!(e.amount>0))throw invalid('The reference amount must be positive');
       lines.unshift({...line(o,x.reference,e,f),label:'reference'});
       if((x.exchanges||[]).length>300)throw invalid('A process may have up to 300 exchanges here');
-      for(const row of x.exchanges||[]){const {e,flow}=exchange(o,row);lines.push(line(o,row,e,flow));}
+      (x.exchanges||[]).forEach((row,i)=>{const {e,flow}=exchange(o,row);lines.push({...line(o,row,e,flow),row:i});});
       return {title:name,kind:'Process',lines};
     },
     add_exchange(x){
@@ -261,6 +266,7 @@ export function check(store,o){
     if(o.targetAmount!==undefined&&!(o.targetAmount>0))throw invalid('The amount must be positive');
     checkSystem(store,o);
   }else if(type==='Project')checkProject(store,o);
+  else if(type==='SdModel')checkModel(o);
   else if(Object.hasOwn(checks,type))checks[type](store,o,old);
   else throw invalid(type+' cannot be edited here');
   return o;

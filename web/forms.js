@@ -1,3 +1,4 @@
+import {trialPanel} from './trial.js';
 import {L,E,call,button,field,select,number,toast,picker,dialog,mark as labelled} from './ui.js';
 
 // Building blocks of the editors. Each one writes into the object it is given and calls touch() after a change.
@@ -38,23 +39,23 @@ export function section(tab,id,title,note,build){
   tab.opened??=new Set();
   const small=E('small',{},note||''),d=E('details',{class:'section',open:tab.opened.has(id)},E('summary',{},E('strong',{},title),small)),box=E('div','section-body');
   d.append(box);const fill=()=>{if(!box.childNodes.length)box.append(...[build(t=>{small.textContent=t;})].flat(9).filter(Boolean));};
-  d.firstChild.onclick=fill;d.ontoggle=()=>{tab.opened[d.open?'add':'delete'](id);};if(d.open)fill();return d;
+  d.firstChild.onclick=fill;d.ontoggle=()=>{tab.opened[d.open?'add':'delete'](id);};if(d.open)fill();d.note=t=>{small.textContent=t;};return d;
 }
 
 export const distributions={'':['None','无'],LOG_NORMAL_DISTRIBUTION:['Log-normal','对数正态'],NORMAL_DISTRIBUTION:['Normal','正态'],TRIANGLE_DISTRIBUTION:['Triangular','三角'],UNIFORM_DISTRIBUTION:['Uniform','均匀']};
 const spread={LOG_NORMAL_DISTRIBUTION:[['geomMean',['Geometric mean','几何平均值']],['geomSd',['Geometric standard deviation','几何标准差']]],NORMAL_DISTRIBUTION:[['mean',['Mean','平均值']],['sd',['Standard deviation','标准差']]],
   TRIANGLE_DISTRIBUTION:[['minimum',['Minimum','最小值']],['mode',['Most likely','众数']],['maximum',['Maximum','最大值']]],UNIFORM_DISTRIBUTION:[['minimum',['Minimum','最小值']],['maximum',['Maximum','最大值']]]};
-export function uncertaintyFields(o,value){
-  const box=E('div','grid3'),v=Number.isFinite(value)?value:1,start={geomMean:v,geomSd:1.1,mean:v,sd:Math.abs(v)*.1,minimum:v-Math.abs(v)*.1,mode:v,maximum:v+Math.abs(v)*.1};
+export function uncertaintyFields(o,value,unit){
+  const box=E('div','grid3'),amount=()=>typeof value==='function'?value():value,all=E('div',{}),test=trialPanel(()=>({uncertainty:o.uncertainty,value:amount()}),()=>unit),v0=amount(),v=Number.isFinite(v0)?v0:1,start={geomMean:v,geomSd:1.1,mean:v,sd:Math.abs(v)*.1,minimum:v-Math.abs(v)*.1,mode:v,maximum:v+Math.abs(v)*.1};
   const paint=()=>{const kind=o.uncertainty?.distributionType||'';box.replaceChildren(field(L('Distribution','分布'),select(Object.entries(distributions).map(([k,t])=>[k,L(...t)]),kind,e=>{
     const k=e.target.value;if(k)o.uncertainty={'@type':'Uncertainty',distributionType:k,...Object.fromEntries(spread[k].map(([f])=>[f,+start[f].toPrecision(6)]))};else delete o.uncertainty;paint();})),
-    ...(spread[kind]||[]).map(([k,t])=>field(L(...t),numeric(o.uncertainty,k,()=>{}))));};
-  paint();box.repaint=paint;return box;
+    ...(spread[kind]||[]).map(([k,t])=>field(L(...t),numeric(o.uncertainty,k,()=>{}))));test.clear();test.hidden=!spread[kind];};
+  box.addEventListener('input',test.clear);paint();all.append(box,test);all.repaint=paint;return all;
 }
 export const uncertaintyText=u=>u?.distributionType&&distributions[u.distributionType]?L(...distributions[u.distributionType])+' '+spread[u.distributionType].map(([k])=>number(u[k],3)).join(' / '):'';
-export function uncertaintyButton(o,value,touch,name){
+export function uncertaintyButton(o,value,touch,name,unit){
   const b=button('',()=>{
-    const draft=structuredClone({uncertainty:o.uncertainty}),d=dialog(L('Uncertainty of ','不确定性：')+name,uncertaintyFields(draft,value()),[button(L('Cancel','取消'),()=>d.close()),button(L('Apply','应用'),()=>{if(draft.uncertainty)o.uncertainty=draft.uncertainty;else delete o.uncertainty;paint();touch();d.close();},'primary')]);
+    const draft=structuredClone({uncertainty:o.uncertainty}),d=dialog(L('Uncertainty of ','不确定性：')+name,uncertaintyFields(draft,value(),unit),[button(L('Cancel','取消'),()=>d.close()),button(L('Apply','应用'),()=>{if(draft.uncertainty)o.uncertainty=draft.uncertainty;else delete o.uncertainty;paint();touch();d.close();},'primary')]);
   },'pickfield'),paint=()=>{b.textContent=uncertaintyText(o.uncertainty)||L('None','无');b.title=b.textContent;b.classList.toggle('faded',!o.uncertainty);};
   b.setAttribute('aria-label',L('Uncertainty of ','不确定性：')+name);paint();return b;
 }
