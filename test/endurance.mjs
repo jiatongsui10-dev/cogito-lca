@@ -4,7 +4,9 @@
 import {execFileSync,spawn} from 'node:child_process';import {appendFileSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync,existsSync} from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {client} from './formats/client.mjs';
 const [folder,hours=1,order=11]=process.argv.slice(2);if(!folder)throw Error('Name a folder');
-const root=fileURLToPath(new URL('..',import.meta.url)),data=path.join(folder,'data'),log=path.join(folder,'endurance.jsonl'),windows=process.platform==='win32',start=Date.now(),end=start+hours*3600e3;mkdirSync(data,{recursive:true});
+const root=fileURLToPath(new URL('..',import.meta.url)),data=path.join(folder,'data'),log=path.join(folder,'endurance.jsonl'),windows=process.platform==='win32',length=hours*3600e3;mkdirSync(data,{recursive:true});
+// Only the time in which the computer was awake counts. A gap between two looks is time asleep.
+let active=0,slept=0,seen=Date.now();const look=()=>{const d=Date.now()-seen;seen+=d;if(d>60000)slept+=d;else active+=Math.max(0,d);return active;};setInterval(look,2000).unref();
 const pause=ms=>new Promise(f=>setTimeout(f,ms)),problems=[],counts={},times={};let state=+order,p,c,expected=true,output='';
 const random=()=>{state=state+0x6d2b79f5|0;let t=Math.imul(state^state>>>15,state|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;},pick=l=>l[Math.floor(random()*l.length)];
 const problem=text=>{problems.push(text);console.log('PROBLEM '+text);};
@@ -60,8 +62,8 @@ if(existsSync(path.join(data,'databases')))throw Error('Use an empty folder');
 await begin();await api('db.create',{name:'Load',content:'cases'});await api('operations',{operations:[{op:'create_flow',name:'Marker',flowType:'product',property:'Mass'}]});processes=(await api('list',{type:'Process'})).map(x=>x.id);
 processes=(await Promise.all(processes.map(async id=>row((await api('get',{type:'Process',id})).object)?id:null))).filter(Boolean);base.set('processes',(await api('list',{type:'Process'})).length);
 const machine=os.cpus()[0].model+', '+os.cpus().length+' cores, '+Math.round(os.totalmem()/1e9)+' GB, '+os.type()+' '+os.release()+', Node '+process.versions.node;console.log(machine);appendFileSync(log,JSON.stringify({machine,at:new Date().toISOString(),hours:+hours,order:+order})+'\n');
-for(let round=1;Date.now()<end;round++){
-  for(let i=0;i<60&&Date.now()<end;i++){
+for(let round=1;look()<length;round++){
+  for(let i=0;i<60&&look()<length;i++){
     const k=choose(),t=performance.now();try{await steps[k]();}catch(e){
       problem(k+' in step '+(i+1)+' of round '+round+': '+e.message);if(p.exitCode!==null||p.signalCode)await begin();
       // A step that broke off may have left another database open. The check needs the right one.
@@ -70,9 +72,9 @@ for(let round=1;Date.now()<end;round++){
     counts[k]=(counts[k]||0)+1;const ms=performance.now()-t;(times[k]??=[]).push(ms);if(times[k].length>4000)times[k].shift();
   }
   await verify().catch(e=>problem('verify: '+e.message));
-  const line={round,minutes:Math.round((Date.now()-start)/6e4*10)/10,...use(),steps:Object.values(counts).reduce((a,b)=>a+b,0),confirmed:book.size,problems:problems.length};appendFileSync(log,JSON.stringify(line)+'\n');console.log(JSON.stringify(line));
+  const line={round,minutes:Math.round(look()/6e4*10)/10,...use(),steps:Object.values(counts).reduce((a,b)=>a+b,0),confirmed:book.size,problems:problems.length};appendFileSync(log,JSON.stringify(line)+'\n');console.log(JSON.stringify(line));
 }
 const at=(l,q)=>Math.round(l.slice().sort((a,b)=>a-b)[Math.floor(q*(l.length-1))]);
-const last={finished:new Date().toISOString(),hours:Math.round((Date.now()-start)/36e3)/100,counts,times:Object.fromEntries(Object.entries(times).map(([k,l])=>[k,{median:at(l,.5),p95:at(l,.95),longest:at(l,1)}])),problems};
-appendFileSync(log,JSON.stringify(last)+'\n');console.log((problems.length?'FAIL ':'PASS ')+last.hours+' hours, '+Object.values(counts).reduce((a,b)=>a+b,0)+' steps, '+problems.length+' problems');
+const last={finished:new Date().toISOString(),hours:Math.round(look()/36e3)/100,asleep:Math.round(slept/36e3)/100,counts,times:Object.fromEntries(Object.entries(times).map(([k,l])=>[k,{median:at(l,.5),p95:at(l,.95),longest:at(l,1)}])),problems};
+appendFileSync(log,JSON.stringify(last)+'\n');console.log((problems.length?'FAIL ':'PASS ')+last.hours+' hours awake, '+(last.asleep?last.asleep+' hours asleep left out, ':'')+Object.values(counts).reduce((a,b)=>a+b,0)+' steps, '+problems.length+' problems');
 expected=true;p.kill();for(const f of ['pass.zip','pass.zolca','merge.zip'])rmSync(path.join(folder,f),{force:true});process.exit(problems.length?1:0);
