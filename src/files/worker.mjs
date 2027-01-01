@@ -78,8 +78,9 @@ async function write(){
     for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Source'&&job.files?JSON.stringify(named(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
   if(['zolca','jsonld'].includes(job.format)){const s=new Store(job.database);try{besides(s,job.folder,{format:job.format,files:job.files,complete:withLinks(s).complete});}finally{s.close();}}
-  await convert(job.folder,['write','objects.ndjson','work',job.result,job.format,path.basename(job.database,'.sqlite')],tell,c=>{child=c;});
-  rmSync(file,{force:true});return {open};
+  let mapped;if(job.format==='ecospold1'&&job.flowMap)writeFileSync(path.join(job.folder,'flows.csv'),job.flowMap);
+  await convert(job.folder,['write','objects.ndjson','work',job.result,job.format,path.basename(job.database,'.sqlite')],o=>{if(o.mapped!==undefined)mapped={used:o.mapped,of:o.of};else tell(o);},c=>{child=c;});
+  rmSync(file,{force:true});return {open,mapped};
 }
 try{const result=await(job.format?write():read());say({result});}
 catch(e){if(!e.statusCode)console.error(e);say({error:e.statusCode?e.message:'Unexpected error: '+e.message});}

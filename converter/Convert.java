@@ -708,7 +708,15 @@ public class Convert{
         LibraryPackage.zip(new Library(folder.toFile()),result.toFile());return;
       }
       case "ecospold1"->{
-        try(var e=org.openlca.io.ecospold1.output.EcoSpold1Export.of(db,to.toFile()).create().orElseThrow()){
+        var config=org.openlca.io.ecospold1.output.EcoSpold1Export.of(db,to.toFile());var file=work.resolveSibling("flows.csv");
+        if(Files.exists(file)){
+          // The names of another flow list, such as the one of the Swiss BAFU. Every pair that fits nothing here is harmless.
+          var map=org.openlca.core.io.maps.FlowMap.fromCsv(file.toFile());if(map.entries.isEmpty())throw new Stop("This file is no flow mapping of openLCA");
+          var index=map.index();int used=0,of=0;
+          for(var d:db.getDescriptors(org.openlca.core.model.Flow.class))if(((org.openlca.core.model.descriptors.FlowDescriptor)d).flowType==org.openlca.core.model.FlowType.ELEMENTARY_FLOW){of++;if(index.containsKey(d.refId))used++;}
+          line("mapped",used,"of",of);config.withFlowMap(map);
+        }
+        try(var e=config.create().orElseThrow()){
           for(var d:processes){e.export(db.get(org.openlca.core.model.Process.class,d.id));progress("write",++n,total);}
           for(var d:methods){e.export(db.get(org.openlca.core.model.ImpactMethod.class,d.id));progress("write",++n,total);}
         }

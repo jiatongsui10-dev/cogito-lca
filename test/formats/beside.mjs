@@ -29,5 +29,12 @@ try{
   const data=await out('zolca',true);await api('detach',{id:paper['@id']});await api('save',{object:{...(await get('Source',paper['@id'])).object,externalFile:'lost.pdf'}});
   const r=await open(await out('zolca',false),'lost.zolca');assert.match(r.problems[0][0],/Paper, lost\.pdf/);
   await api('db.open',{name:'a'});const before=JSON.stringify((await get('ProductSystem',s.id)).object);const k=await open(data,'again.zolca',{into:true,mode:'keep'});assert.equal(k.diagrams,0);assert.equal(JSON.stringify((await get('ProductSystem',s.id)).object),before);assert.equal((await get('Source',paper['@id'])).file.size,pdf.length);
+  // EcoSpold 1 with the names and units of another list: the amounts follow the factor of the mapping.
+  const flow=(await api('list',{type:'Flow'})).find(f=>f.name==='Carbon dioxide, fossil'),line=[flow.id,'11111111-1111-3111-8111-111111111111','1000',flow.name,'','','CO2 of the list','air/low population','','','','','','','kg','','g'].join(';');
+  const spold=async flowMap=>{const {id}=await api('file.export',{format:'ecospold1',flowMap});const j=await wait(id),z=await JSZip.loadAsync(Buffer.from(await(await fetch(at+'/download?id='+id)).arrayBuffer()));return {mapped:j.result.mapped,xml:(await Promise.all(Object.values(z.files).filter(f=>f.name.endsWith('.xml')).map(f=>f.async('string')))).join('\n')};};
+  // The emission of a process grows with the factor, and the impact factor per unit of flow shrinks with it.
+  const amounts=(xml,n)=>[...xml.matchAll(new RegExp('<exchange number="(\\d+)"[^>]*name="'+n+'"[^>]*meanValue="([^"]+)"( uncertaintyType="0"/>)?','g'))].map(m=>[+m[2],!!m[3]]),plain=await spold(),named=await spold(line);
+  assert.equal(plain.mapped,undefined);assert.equal(named.mapped.used,1);assert.ok(!named.xml.includes('Carbon dioxide, fossil"')&&named.xml.includes('CO2 of the list'));const was=amounts(plain.xml,'Carbon dioxide, fossil'),now=amounts(named.xml,'CO2 of the list');assert.equal(now.length,9);was.forEach(([v,factor],i)=>assert.ok(Math.abs(now[i][0]/v/(factor?.001:1000)-1)<1e-9));
+  await assert.rejects(spold('no mapping'),/no flow mapping/);
   console.log('Diagrams, notes and attached files are kept both ways');
 }finally{app.close();}

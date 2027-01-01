@@ -461,7 +461,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     'file.inspect':a=>jobs.inspect(a.id),
     'file.view':a=>jobs.view(a.id),
     'file.cancel':a=>{jobs.cancel(a.id);return {};},
-    'file.export':a=>{db();return jobs.export(store.file,name,a.format,{files:!!a.files});},
+    'file.export':a=>{db();return jobs.export(store.file,name,a.format,{files:!!a.files,flowMap:typeof a.flowMap==='string'&&a.flowMap.trim()?a.flowMap:undefined});},
     'file.attached':()=>({...db().db.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(size),0) AS size FROM files').get()}),
     history:()=>db().history(),
     undo:a=>({label:db().undo(a.batch)}),

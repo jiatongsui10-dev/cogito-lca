@@ -95,16 +95,23 @@ async function finish(p,into,stay){
 async function take(p){const v=await p.follow();if(v)downloadJob(p.state.id);
   const open=v?.result?.open||[];
   if(open.length){const d=dialog(L('Exported, with a remark','已导出，但有提示'),[E('p',{},L('These product systems were written without supplier links, because they have too many links or cannot be calculated. openLCA will calculate only their reference process until you link them there.','以下产品系统因链接过多或无法计算，导出时未写入供应链接。在 openLCA 中重新链接之前，只会计算其参考过程。')),E('ul','problems',open.slice(0,100).map(n=>E('li',{},n)))],[button(L('Close','关闭'),()=>d.close(),'primary')]);}
-  return !!v;}
+  return v;}
 // Papers are often under copyright, so they only leave the database if that is wanted.
 const withFiles=f=>new Promise(resolve=>{
   const d=dialog(L('Include the attached files?','是否包含附件？'),E('p',{},L(f.count.toLocaleString()+(f.count===1?' file':' files')+' with '+(f.size/1e6).toFixed(1)+' MB '+(f.count===1?'is':'are')+' attached to sources here. Include them only if you may pass them on.','来源中共有 '+f.count.toLocaleString()+' 个附件，'+(f.size/1e6).toFixed(1)+' MB。仅在您有权转交时包含。')),
     [button(L('Cancel','取消'),()=>d.close()),button(L('Leave them out','不包含'),()=>{resolve(false);d.close();}),button(L('Include them','包含附件'),()=>{resolve(true);d.close();},'primary')]);d.addEventListener('close',()=>resolve(null));
 });
+// openLCA keeps the official list for the Swiss BAFU among its mapping files. It is not ours to hand out, so it is chosen here.
+const withMap=()=>new Promise(resolve=>{
+  const file=E('input',{type:'file',accept:'.csv','aria-label':L('Flow mapping','流映射')}),d=dialog(L('Export as EcoSpold 1','导出为 EcoSpold 1'),[E('p',{},L('A flow mapping gives the elementary flows the names and units of another list, for example that of the Swiss BAFU. It is optional.','流映射可将基本流改为另一套流列表的名称和单位，例如瑞士 BAFU 列表。可不选。')),field(L('Flow mapping of openLCA (.csv)','openLCA 流映射文件（.csv）'),file),
+    E('p','note',L('In openLCA, such a file is under "Mapping files" in the navigation: right click, export. The one for BAFU is called EcoSpold1_Export_BAFU.','在 openLCA 导航栏的「Mapping files」中右键即可导出。BAFU 对应文件名为 EcoSpold1_Export_BAFU。'))],
+    [button(L('Cancel','取消'),()=>d.close()),button(L('Export','导出'),attempt(async()=>{const f=file.files[0];if(f?.size>1e8)throw Error(L('This file is too large','文件过大'));const text=f?await f.text():'';resolve(text);d.close();}),'primary')]);d.addEventListener('close',()=>resolve(null));
+});
 export async function exportFile(format){
+  const flowMap=format==='ecospold1'?await withMap():'';if(flowMap===null)return;
   const kept=['zolca','jsonld'].includes(format)&&await call('file.attached'),files=!!kept?.count&&await withFiles(kept);if(files===null)return;
   const p=progress(L('Export ','导出 ')+app.state.database);
-  try{p.show({stage:'start'});p.state.id=(await call('file.export',{format,files})).id;if(await take(p))toast(L('The export is ready','导出完成'));}
+  try{p.show({stage:'start'});p.state.id=(await call('file.export',{format,files,flowMap})).id;const v=await take(p),m=v?.result?.mapped;if(v)toast(L('The export is ready','导出完成')+(m?L('. '+m.used+' of '+m.of+' elementary flows have the names of the list','。'+m.of+' 个基本流中有 '+m.used+' 个采用列表名称'):''));}
   catch(e){if(!p.state.cancelled)failed(L('The export did not work','导出失败'),e);}finally{p.close();}
 }
 // Files dropped anywhere on the window.
