@@ -147,7 +147,7 @@ export class Rpc{
   draw({args,costs,nw}){
     return this.apart(engine=>{
       const b=engine.build(args,Math.random),{method,categories}=engine.factors(args.method,b,Math.random),n=b.nodes.length,matrix=new Matrix(n,b.columns),d=new Float64Array(n);d[0]=b.demand;
-      const {x}=matrix.solve(d),direction=engine.directions(b),intensity=categories.map(c=>engine.intensity(c,b,direction));
+      const {x}=engine.needs(b,matrix,d),direction=engine.directions(b),intensity=categories.map(c=>engine.intensity(c,b,direction));
       const s={...b,groups:args.target.type==='ProductSystem'?engine.object('ProductSystem',args.target.id).analysisGroups:undefined,currency:'',method:method?.['@id']||null,dead:new Set(),x,intensity,upstream:intensity.map(g=>matrix.solve(g,true).x),categories,matrix,direction};
       const failed=categories.filter(c=>[...c.broken.values()].includes('')).map(c=>'"'+c.name+'": The formula of a factor cannot be calculated, so the stored value is used');
       return {s,costs,nw,args,revision:this.store.revision,warnings:[...b.warnings.list().map(w=>w.text),...failed]};

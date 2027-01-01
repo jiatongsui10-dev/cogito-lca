@@ -25,7 +25,7 @@ test('an exchange without an amount marks the result, in a calculation and in a 
   const u=o.engine.uncertainty({target:o.target,method,runs:10});assert.equal(u.partial,10);assert.equal(u.valid,0);
 });
 test('a draw beyond all numbers does not count as a valid 0',t=>{
-  const o=open(t),p=o.store.get('Process',o.root);row(p,'Carbon').uncertainty={distributionType:'LOG_NORMAL_DISTRIBUTION',geomMean:.21,geomSd:1e300};o.save(p);
+  const o=open(t),p=o.store.get('Process',o.root);row(p,'Carbon').uncertainty={distributionType:'NORMAL_DISTRIBUTION',mean:.21,sd:1.5e308};o.save(p);
   const u=o.engine.uncertainty({target:o.target,method,runs:20,seed:1});assert.ok(u.partial>0);assert.equal(u.rows[0].status,'partial');
 });
 test('a price without a usable currency marks the costs, and only them',t=>{
@@ -69,7 +69,9 @@ test('the costs of an incomplete result stay incomplete when it is saved as a sc
 test('an incomplete result stays incomplete when it is saved as data and used by another model',t=>{
   for(const broken of [true,false])for(const kind of ['Result','Process']){
     const o=broken?lose(open(t)):open(t),r=o.calc(),saved=dataSet(o.engine,{result:r.id,name:'Saved',kind});o.save(saved);const first=(saved.flowResults||saved.exchanges)[0];
-    const next=o.engine.calculate({target:user(o,'next',{isInput:false,amount:2,flow:first.flow,defaultProvider:{'@type':kind,'@id':saved['@id']}}),method});near(amount(next),2*amount(r));
+    const next=o.engine.calculate({target:user(o,'next',{isInput:false,amount:2,flow:first.flow,defaultProvider:{'@type':kind,'@id':saved['@id']}}),method});
+    // The inventory lists the input that lost its supplier. In the new model it finds one again, so only the other three have the same total.
+    if(!broken||kind==='Result')near(amount(next),2*amount(r));
     if(broken){incomplete(next,'partial-source');assert.match(saved.description,/[Ii]ncomplete/);}else{assert.equal(next.status,'valid');assert.equal(saved.incomplete,undefined);}
   }
 });
@@ -87,8 +89,9 @@ test('a change made by another program counts in the next calculation',t=>{
   const o=open(t),before=amount(o.calc()),other=new Store(o.file);t.after(()=>other.close());
   const change=(s,value)=>{const p=s.get('Process',o.root);p.parameters.find(x=>x.name==='nickel_recovery').value=value;s.commit('Test','person',[{type:'Process',id:o.root,object:p}]);};
   change(other,.1);const r=o.calc();assert.ok(before<0&&amount(r)>0);near(amount(r),amount(new Engine(other).calculate({target:o.target,method})));
-  // Also when this program saves something else right after it.
+  // Also when this program saves something else right after it, or has looked at the database with a second engine in between.
   change(other,.5);o.save(dollar);near(amount(o.calc()),amount(new Engine(other).calculate({target:o.target,method})));
+  change(o.store,.3);new Engine(o.store);near(amount(o.calc()),amount(new Engine(other).calculate({target:o.target,method})));
 });
 test('a stored result whose flow is gone marks the result',t=>{
   const o=open(t),r=o.engine.calculate({target:o.target}),saved=dataSet(o.engine,{result:r.id,name:'Saved',kind:'Result'});saved.flowResults.find(f=>f.flow.name.startsWith('Carbon')).flow={'@type':'Flow','@id':'gone',name:'Gone'};o.save(saved);

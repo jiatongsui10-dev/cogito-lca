@@ -26,7 +26,7 @@ export function supplies(process,typeOf){
 
 export class Store{
   constructor(file){
-    this.file=file;this.touched=new Set();this.desk=null;
+    this.file=file;this.touched=new Set();this.bumps=0;this.desk=null;
     this.db=new DatabaseSync(file);
     try{this.prepare();}catch(e){try{this.db.close();}catch{}throw e;}
   }
@@ -68,7 +68,8 @@ export class Store{
     return value;
   }
   get revision(){return +(this.meta('revision')||0);}
-  bump(){this.meta('revision',this.revision+1);}
+  // Counts its own changes, so that the engine can tell when another program has changed the database as well.
+  bump(){this.meta('revision',this.revision+1);this.bumps++;if(this.desk)this.desk.bumps++;}
   get(type,id){const row=typeof id==='string'&&this.q.get.get(type,id);return row?JSON.parse(row.json):null;}
   need(type,id){
     const o=typeof id==='string'&&this.get(type,id);

@@ -22,12 +22,12 @@ else{
     complete:a=>complete(engine,a.object,a.options),inspect:id=>inspect(engine,id),open:a=>open(store,engine,a.system,a.method),
     total(a){const r=engine.calculate(a);engine.results.delete(r.id);return r;},balance:a=>balance(engine,a),project:a=>run(store,engine,a),epd:a=>epdOf(engine,a),dataSet:a=>dataSet(engine,a),freeze:a=>freezing(engine,a.setup,a.name),
     async export(a){const s=engine.state(a.result);return {name:s.name+(a.format==='xlsx'?'.xlsx':' matrices.zip'),data:(await (a.format==='xlsx'?resultWorkbook:matrices)(engine,{result:a.result})).toString('base64')};}};
-  parentPort.on('message',async({id,method,args,revision,touched,all})=>{
+  parentPort.on('message',async({id,method,args,revision,touched,bumps,all})=>{
     if(method==='compact')return answer(id,()=>{store.db.exec('VACUUM');store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return {result:{}};});
     try{
       // What this answer reads must not change while it is being made, and must be what the app knew when it asked.
       store.db.exec('BEGIN');const same=store.revision===revision;
-      if(all)engine.fresh(true);else if(touched.length){for(const k of touched)store.touched.add(k);engine.revision=null;engine.fresh();}
+      if(all)engine.fresh(true);else{for(const k of touched)store.touched.add(k);store.bumps=bumps;engine.fresh();}
       if(!same)return parentPort.postMessage({id,again:true});
       parentPort.postMessage({id,result:await can[method](args)});
     }catch(e){if(!e.statusCode)console.error(e);parentPort.postMessage({id,error:e.message,known:!!e.statusCode});}

@@ -1,15 +1,20 @@
 import JSZip from 'jszip';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {invalid} from './errors.mjs';
 import {workbook} from '../files/workbook.mjs';
 import {processes,grouped,normalised,social} from './analysis.mjs';
 import {covers} from './projects.mjs';
+import {incompleteness} from './engine.mjs';
+
+const software='Cogito LCA '+JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).version;
 
 const issues=i=>(i.issues||[]).map(x=>[x.code,x.flow?.name,x.places.join('/'),x.processes.map(p=>p.name).join('/')].filter(Boolean).join(' | ')).join('; ');
 // The whole result: settings, totals, inventory, and direct and upstream values of the processes.
 export async function resultWorkbook(engine,{result}){
   const s=engine.state(result),r=s.summary,top=q=>processes(engine,{result,category:q,limit:s.x.length>5000?1000:5000});
-  const sheets=[{name:'Calculation',rows:[['Setting','Value'],['Target',r.target.name],['Product',r.product],['Amount',r.amount],['Unit',r.unit],['Impact method',r.method?.name||'none'],['Method version',r.method?.version||''],['Allocation',r.allocation],['Regionalised',r.regionalized?'yes':'no'],['Parameter set',r.target.set||'baseline'],...Object.entries(r.parameters).map(([k,v])=>['Parameter '+k,v]),['Processes',r.check.processes],['Links',r.check.links],['Status',r.status],['Calculated',r.at],[],['Warning','Code','Times'],...r.warnings.map(w=>[w.text,w.code,w.count])],widths:[60,60,12]}];
+  const sheets=[{name:'Calculation',rows:[['Setting','Value'],['Target',r.target.name],['Product',r.product],['Amount',r.amount],['Unit',r.unit],['Impact method',r.method?.name||'none'],['Method version',r.method?.version||''],['Allocation',r.allocation],['Regionalised',r.regionalized?'yes':'no'],['Parameter set',r.target.set||'baseline'],...Object.entries(r.parameters).map(([k,v])=>['Parameter '+k,v]),['Processes',r.check.processes],['Links',r.check.links],['Status',r.status],...(r.costs?[['Status of the costs',r.costs.status]]:[]),['Calculated',r.at],['Program',software],['Database',path.basename(engine.store.file,'.sqlite')],['Database version',r.revision],[],['Warning','Code','Times'],...r.warnings.map(w=>[w.text,w.code,w.count])],widths:[60,60,12]}];
   if(r.impacts.length)sheets.push({name:'Impacts',rows:[['Impact category','Amount','Unit','Status','Missing in this total','ID'],...r.impacts.map(i=>[i.name,i.amount,i.unit,i.status,issues(i),i.id])]});
   if(r.nw)sheets.push({name:'Weighted',rows:[['Impact category','Normalised','Weighted','Unit','In the score'],...r.nw.rows.map(x=>[x.name,x.normalised,x.weighted,r.nw.unit,covers[x.cover]]),...(r.nw.score===null?[]:[['Single score',null,r.nw.score,r.nw.unit,r.nw.complete?'complete':'incomplete']])]});
   sheets.push({name:'Inventory',rows:[['Flow','Category','Direction','Amount','Unit','Type','Has factor','ID'],...r.inventory.map(f=>[f.name,f.category,f.input?'input':'output',f.amount,f.unit,f.type,f.characterized?'yes':'no',f.id])]});
@@ -50,7 +55,7 @@ export async function matrices(engine,{result}){
   zip.file('index_products.csv',csv([['index','process ID','process','place','product ID','product','unit'],...s.nodes.map((t,j)=>{const f=engine.object('Flow',t.flow);return [j,t.process,t.name,t.location,t.flow,f?.name,engine.unitName(f)];})]));
   zip.file('index_flows.csv',csv([['index','flow ID','flow','category','place','unit','direction'],...[...rows.values()].map(r=>{const f=engine.object('Flow',r.flow);return [r.i,r.flow,f.name,f.category||'',s.regional?engine.object('Location',r.loc)?.name||'':'',engine.unitName(f),r.input?'input':'output'];})]));
   if(s.categories.length)zip.file('index_impacts.csv',csv([['index','category ID','category','unit'],...s.categories.map((c,k)=>[k,c.id,c.name,c.unit])]));
-  zip.file('README.txt','A technology matrix, B interventions, C impact factors, f demand, x total requirements, costs direct costs.\nA * x = f, inventory g = B * x, impacts h = C * g.\nEach column of A and B is for one unit of its product. Inputs are negative.\nCSV and .mat files (MatLab version 4) hold only the cells that are not 0. CSV indices start at 0. The .npy files are full matrices.\n'+(large.length?'Too large for a full matrix, so without .npy: '+large.join(', ')+'\n':''));
+  const lacks=incompleteness(s.summary).description;zip.file('README.txt',(lacks?lacks+'\n\n':'')+'A technology matrix, B interventions, C impact factors, f demand, x total requirements, costs direct costs.\nA * x = f, inventory g = B * x, impacts h = C * g.\nEach column of A and B is for one unit of its product. Inputs are negative.\nCSV and .mat files (MatLab version 4) hold only the cells that are not 0. CSV indices start at 0. The .npy files are full matrices.\n'+(large.length?'Too large for a full matrix, so without .npy: '+large.join(', ')+'\n':''));
   if(n<=250&&rows.size<=2000){
     const full=(h,w,cells,left,head)=>{const out=[['',...head],...left.map(l=>[l,...new Array(w).fill(0)])];for(const [i,j,v] of cells)out[i+1][j+1]=v;return out;},p=s.nodes.map(t=>t.name),f=[...rows.values()].map(r=>engine.object('Flow',r.flow).name);
     zip.file('matrices.xlsx',await workbook([{name:'A',rows:full(n,n,A,p,p)},{name:'B',rows:full(rows.size,n,B,f,p)},...(s.categories.length?[{name:'C',rows:full(s.categories.length,rows.size,C,s.categories.map(c=>c.name),f)}]:[])]));
@@ -67,8 +72,9 @@ export function dataSet(engine,{result,name,kind}){
   s.bio.forEach((list,j)=>{for(const x of list){const key=x.flow+'|'+(s.regional?x.loc:''),o=sums.get(key)||{flow:x.flow,loc:s.regional?x.loc:'',value:0};o.value+=x.value*s.x[j];sums.set(key,o);}});
   const main=engine.store.need('Flow',s.reference['@id']),flows=[...sums.values()].filter(o=>o.value).map(o=>{const input=s.direction.get(o.flow)==='INPUT';return {flow:ref('Flow',o.flow),isInput:input,amount:input?-o.value:o.value,...quantity(engine.store.get('Flow',o.flow)),...(o.loc&&{location:ref('Location',o.loc)})};});
   const first={flow:ref('Flow',main['@id']),isInput:main.flowType==='WASTE_FLOW',amount:Math.abs(s.demand),...quantity(main)},id=randomUUID(),root=engine.store.get('Process',s.root['@id']);
-  if(kind==='Result')return {'@type':'Result','@id':id,name:text,version:'01.00.000',category:'',...(s.system&&{productSystem:ref('ProductSystem',s.system['@id'])}),...(s.method&&{impactMethod:ref('ImpactMethod',s.method)}),
+  const note=incompleteness(s.summary,kind==='Process');
+  if(kind==='Result')return {'@type':'Result','@id':id,name:text,version:'01.00.000',category:'',...note,...(s.system&&{productSystem:ref('ProductSystem',s.system['@id'])}),...(s.method&&{impactMethod:ref('ImpactMethod',s.method)}),
     flowResults:[{...first,isRefFlow:true},...flows],impactResults:s.categories.filter(c=>!s.dead.has(c.id)).map((c,k)=>({indicator:ref('ImpactCategory',c.id),amount:s.intensity[s.categories.indexOf(c)].reduce((a,g,j)=>a+g*s.x[j],0)}))};
-  return {'@type':'Process','@id':id,name:text,version:'01.00.000',category:root?.category||'',description:'Result of "'+s.name+'", calculated with Cogito LCA. It holds the inventory of the whole supply chain.',processType:'LCI_RESULT',defaultAllocationMethod:'NO_ALLOCATION',...(root?.location&&{location:root.location}),parameters:[],
+  return {'@type':'Process','@id':id,name:text,version:'01.00.000',category:root?.category||'',...note,description:'Result of "'+s.name+'", calculated with Cogito LCA. It holds the inventory of the whole supply chain.'+(note.description?' '+note.description:''),processType:'LCI_RESULT',defaultAllocationMethod:'NO_ALLOCATION',...(root?.location&&{location:root.location}),parameters:[],
     exchanges:[{...first,isQuantitativeReference:true},...flows].map((e,i)=>({...e,internalId:i+1})),lastInternalId:flows.length+1};
 }
