@@ -26,7 +26,9 @@ async function isStudy(){
 async function read(){
   const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]},found={files:[],layouts:[]},taken=new Set();
   // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
-  store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
+  // Newer versions of Node refuse to switch the journal off and would go on with WAL, which writes everything twice. In memory it stays small,
+  // because a new file has no old pages to keep.
+  store.db.exec(job.fresh?'PRAGMA journal_mode=MEMORY;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
   // The data come in as they are, but what an editor would refuse is named.
   let faults=0;const named=[],unsure=o=>{for(const f of uncertaintyFaults(o)){if(f.reason!=='unknown'&&++faults<=5)named.push((o.name||o['@id'])+', '+f.at+': '+f.field+' = '+f.value);}};
   store.bulk=new Map();const head='{"object":';
@@ -75,7 +77,7 @@ async function write(){
   db.exec('BEGIN');
   try{
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
-    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Source'&&job.files?JSON.stringify(named(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
+    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=? ORDER BY id').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Source'&&job.files?JSON.stringify(named(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
   if(['zolca','jsonld'].includes(job.format)){const s=new Store(job.database);try{besides(s,job.folder,{format:job.format,files:job.files,complete:withLinks(s).complete});}finally{s.close();}}
   let mapped;if(job.format==='ecospold1'&&job.flowMap)writeFileSync(path.join(job.folder,'flows.csv'),job.flowMap);

@@ -43,7 +43,7 @@ export function resultPage(page,o,touch,tab){
   paint();attempt(async()=>{for(const r of await call('list',{type:'ImpactCategory',limit:100000}))codes.set(r.id,r.unit);paint();})();
 }
 
-const remarks={none:()=>L('The EPD has no modules yet.','此 EPD 尚无模块。'),missing:m=>L('The result of module '+m+' is gone.','模块 '+m+' 的结果已不存在。'),flow:(m,f)=>L('The result of module '+m+' belongs to another product: '+f+'.','模块 '+m+' 的结果属于其他产品：'+f+'。'),
+const remarks={partial:m=>L('The result of module '+m+' is incomplete. Its description says what is missing.','模块 '+m+' 的结果不完整，缺失内容见该结果的说明。'),none:()=>L('The EPD has no modules yet.','此 EPD 尚无模块。'),missing:m=>L('The result of module '+m+' is gone.','模块 '+m+' 的结果已不存在。'),flow:(m,f)=>L('The result of module '+m+' belongs to another product: '+f+'.','模块 '+m+' 的结果属于其他产品：'+f+'。'),
   gap:(r,m)=>L(r+' has no value in: '+m+'.',r+' 在以下模块中没有数值：'+m+'。'),methods:()=>L('The modules use results of different impact methods.','各模块的结果使用了不同的评价方法。'),expired:d=>L('This EPD has expired on '+d+'.','此 EPD 已于 '+d+' 到期。')};
 export function epdPage(page,o,touch,tab){
   o.product??={amount:1};o.modules??=[];

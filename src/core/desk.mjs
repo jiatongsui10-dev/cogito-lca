@@ -4,15 +4,15 @@ import {invalid} from './errors.mjs';
 const file=new URL('./desk-worker.mjs',import.meta.url),failed=m=>m.known?invalid(m.error):Error(m.error);
 // Calculates next to the app, so that it can open and search data in the meantime. Results stay there, and questions are answered one after another.
 export class Desk{
-  constructor(store){this.store=store;this.touched=new Set();this.all=false;this.line=Promise.resolve();this.closed=false;}
+  constructor(store){this.store=store;this.touched=new Set();this.bumps=0;this.all=false;this.line=Promise.resolve();this.closed=false;}
   ask(method,args){const next=this.line.then(()=>this.send(method,args));this.line=next.catch(()=>{});return next;}
   // Everything was changed, or by someone else.
   renew(){this.all=true;}
   async send(method,args){
     for(let turn=0;turn<100;turn++){
       if(this.closed)throw invalid('The database was closed');
-      const {touched,all}=this;this.touched=new Set();this.all=false;
-      const m=await this.post({method,args,revision:this.store.revision,touched:[...touched],all});
+      const {touched,bumps,all}=this;this.touched=new Set();this.bumps=0;this.all=false;
+      const m=await this.post({method,args,revision:this.store.revision,touched:[...touched],bumps,all});
       if(m.error!==undefined)throw failed(m);if(!m.again)return m.result;
     }
     throw invalid('The database is being changed. Try again in a moment');

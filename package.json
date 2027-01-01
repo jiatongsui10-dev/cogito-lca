@@ -1,7 +1,7 @@
 {
   "name": "cogito-lca",
   "productName": "Cogito LCA",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "private": true,
   "description": "Standalone life cycle assessment workbench with an AI assistant",
   "type": "module",
@@ -13,6 +13,7 @@
     "start": "node src/main.mjs",
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
+    "accept": "node test/accept.mjs",
     "dist": "node converter/build.mjs win32 && electron-builder",
     "converter": "node converter/build.mjs"
   },
@@ -34,6 +35,7 @@
       "output": "release"
     },
     "asar": false,
+    "beforePack": "./test/accept/lock.cjs",
     "files": [
       "src/**",
       "web/**",

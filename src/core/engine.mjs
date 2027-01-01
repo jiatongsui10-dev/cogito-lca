@@ -1,7 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
-import {Matrix} from './solver.mjs';
+import {Matrix,overdrawn} from './solver.mjs';
 import {uncertaintyFault} from './checks.mjs';
 import {normalised,subject,loop} from './analysis.mjs';
 
@@ -10,12 +10,22 @@ const allocationKey={PHYSICAL:'PHYSICAL_ALLOCATION',ECONOMIC:'ECONOMIC_ALLOCATIO
 
 // Something the model asks for is missing or replaced, so every result with one of these is incomplete.
 // An input for which no supplier was ever chosen is a cut-off. A warning reports it, but the result counts as complete.
-export const holes=new Set(['missing-flow','provider-gone','formula','zero-output','method-mismatch']);
+export const holes=new Set(['missing-flow','provider-gone','formula','zero-output','method-mismatch','no-amount','parameter-unknown','allocation-empty','partial-source']);
+// A price that cannot be converted is missing in the costs alone.
+const priced=w=>holes.has(w.code)||w.code==='no-currency';
 export const statuses=['valid','partial','unavailable','failed'];
 const worse=(a,b)=>statuses[Math.max(statuses.indexOf(a),statuses.indexOf(b))];
 // What makes one result incomplete, in one flat list: for all categories, or for the one that is named.
-const problemsOf=r=>[...r.warnings.filter(w=>holes.has(w.code)),...r.impacts.flatMap(i=>i.issues.map(x=>({...x,category:i.name,where:x.processes})))].map(({code,text,flow,category,where})=>({code,...(text&&{text}),...(flow&&{flow:flow.name}),...(category&&{category}),where}));
-const costStatus=r=>r.warnings.some(w=>holes.has(w.code))?'partial':'valid';
+const problemsOf=r=>[...r.warnings.filter(priced),...r.impacts.flatMap(i=>i.issues.map(x=>({...x,category:i.name,where:x.processes})))].map(({code,text,flow,category,where})=>({code,...(text&&{text}),...(flow&&{flow:flow.name}),...(category&&{category}),where}));
+const costStatus=r=>r.warnings.some(priced)?'partial':'valid',hollow=r=>r.warnings.some(w=>holes.has(w.code));
+// What a data set made from a result has to keep of it: the reasons why it is incomplete, and the categories with gaps of their own.
+// An inventory holds no impacts, so what the method lacks does not concern it.
+export function incompleteness({warnings,impacts},inventory=false){
+  const reasons=warnings.filter(w=>holes.has(w.code)&&!(inventory&&w.code==='method-mismatch')).map(w=>w.text),categories=inventory?[]:impacts.filter(i=>i.issues.length).map(i=>i.id);
+  if(!reasons.length&&!categories.length)return {};
+  const names=impacts.filter(i=>categories.includes(i.id)).map(i=>'"'+i.name+'"');
+  return {incomplete:{reasons,categories},description:'Incomplete result. '+[...reasons,...(names.length?['Something is missing in '+names.join(', ')]:[])].join('. ')+'.'};
+}
 class Warnings{
   constructor(){this.map=new Map();}
   add(code,text,where){
@@ -79,31 +89,47 @@ function given(parameters={}){
 }
 
 export class Engine{
-  constructor(store){this.store=store;this.reset();}
-  reset(){this.known=new Map();this.count=0;this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.revision=this.store.revision;this.store.touched.clear();}
-  // After an edit only the changed objects are read again. An import that ran next to the app changes everything.
+  constructor(store){this.store=store;this.most=2e6;this.reset();} // most: links of product systems kept in memory, about 100 MB
+  reset(){this.known=new Map();this.count=0;this.cache=new Map();this.kinds=new Map();this.shared=new Map();this.results=new Map();this.sync();}
+  sync(){this.revision=this.store.revision;this.store.bumps=0;this.store.touched.clear();}
+  // After an edit only the changed objects are read again. An import that ran next to the app changes everything, and so may another
+  // program: then the database has more changes than this one made.
   fresh(all=false){
     const {store,cache}=this;
-    if(all){const kept=this.results;this.reset();this.results=kept;}
+    if(all||store.revision!==this.revision+store.bumps){const kept=this.results;this.reset();this.results=kept;}
     else if(this.revision!==store.revision){
       let refit=false;
       for(const key of store.touched){const [type,id]=key.split('|');this.kinds.get(type)?.delete(id);if(type!=='Process')refit=true;}
       if(refit)for(const p of this.kinds.get('Process')?.values()||[])if(p)p.ready=null;
       cache.delete('#globals');cache.delete('#c');for(const key of cache.keys())if(key.startsWith('#p'))cache.delete(key);
-      this.revision=store.revision;
     }
-    store.touched.clear();
+    this.sync();
   }
   object(type,id){
     let kind=this.kinds.get(type);if(!kind)this.kinds.set(type,kind=new Map());
     let o=kind.get(id);
-    if(o===undefined){o=id?this.store.get(type,id):null;if(o&&type==='Process')o=this.slim(o);kind.set(id,o);}
+    if(o===undefined){
+      o=id?this.store.get(type,id):null;if(o&&type==='Process')o=this.slim(o);if(o&&type==='ProductSystem')o=this.light(o);kind.set(id,o);
+      // A large system holds half a million links, and a database can have a hundred of them. The ones that were read first make room.
+      if(o&&type==='ProductSystem'){let n=0;for(const x of kind.values())n+=x?.suppliers.count||0;for(const [k,x] of kind){if(n<=this.most||k===id)break;if(x?.suppliers.count){n-=x.suppliers.count;kind.delete(k);}}}
+    }
     return o;
+  }
+  needed(type,id){const o=typeof id==='string'&&this.object(type,id);if(!o)throw invalid(type+' '+(id||'?')+' is not in this database');return o;}
+  // A product system without the lists of its processes, links and boxes. The suppliers stay, by process and by exchange or flow.
+  light({processes,processLinks,layout,...o}){
+    const same=new Map(),text=x=>{let t=same.get(x);if(t===undefined)same.set(x,t=x);return t;},suppliers=new Map();
+    for(const l of processLinks||[]){
+      const p=text(String(l.process?.['@id'])),by=suppliers.get(p)||suppliers.set(p,new Map()).get(p),key=text(String(l.exchange?.internalId!==undefined?l.exchange.internalId:l.flow?.['@id'])),to=l.provider?.['@id'];
+      if(!by.has(key))by.set(key,to&&text(to));
+    }
+    suppliers.count=processLinks?.length||0;
+    return {...o,suppliers,linked:!!processLinks?.length||processes?.length>1};
   }
   // A background database has more than a million exchanges. Only what a calculation needs is kept, and equal references are shared.
   slim(p){
     const same=r=>{const id=r?.['@id'];if(!id)return undefined;let o=this.shared.get(id);if(!o)this.shared.set(id,o={'@id':id});return o;};
-    return {'@id':p['@id'],name:p.name,processType:p.processType,category:p.category,tags:p.tags,dqSystem:same(p.dqSystem),dqEntry:p.dqEntry,exchangeDqSystem:same(p.exchangeDqSystem),socialAspects:p.socialAspects?.length?p.socialAspects:undefined,location:p.location&&{'@id':p.location['@id'],name:p.location.name},parameters:p.parameters,defaultAllocationMethod:p.defaultAllocationMethod,allocationFactors:p.allocationFactors,
+    return {'@id':p['@id'],name:p.name,incomplete:p.incomplete,processType:p.processType,category:p.category,tags:p.tags,dqSystem:same(p.dqSystem),dqEntry:p.dqEntry,exchangeDqSystem:same(p.exchangeDqSystem),socialAspects:p.socialAspects?.length?p.socialAspects:undefined,location:p.location&&{'@id':p.location['@id'],name:p.location.name},parameters:p.parameters,defaultAllocationMethod:p.defaultAllocationMethod,allocationFactors:p.allocationFactors,
       exchanges:p.exchanges?.map(e=>({flow:same(e.flow),amount:e.amount,amountFormula:e.amountFormula,internalId:e.internalId,isInput:!!e.isInput,isAvoidedProduct:!!e.isAvoidedProduct,isQuantitativeReference:!!e.isQuantitativeReference,
         defaultProvider:same(e.defaultProvider),flowProperty:same(e.flowProperty),unit:same(e.unit),location:same(e.location),uncertainty:e.uncertainty,dqEntry:e.dqEntry||undefined,...((e.costValue||e.costFormula)&&{costValue:e.costValue,costFormula:e.costFormula,currency:same(e.currency)})}))};
   }
@@ -112,21 +138,25 @@ export class Engine{
     const own=flow.flowProperties||[],main=own.find(p=>p.isRefFlowProperty)||own[0];
     const p=property?own.find(p=>p.flowProperty?.['@id']===property):main;
     if(!p)throw invalid('Flow "'+flow.name+'" has no matching flow property');
+    if(p.conversionFactor!==undefined&&!(p.conversionFactor>0))throw invalid('Flow "'+flow.name+'" has no usable conversion factor');
     if(!unit)return 1/(p.conversionFactor||1);
     const group=this.object('UnitGroup',this.object('FlowProperty',p.flowProperty['@id'])?.unitGroup?.['@id']);
     const u=group?.units?.find(u=>u['@id']===unit);
     if(!u||!(u.conversionFactor>0))throw invalid('Unit does not belong to flow "'+flow.name+'"');
     return u.conversionFactor/(p.conversionFactor||1);
   }
-  unitName(flow){return this.store.referenceUnit((flow?.flowProperties?.find(p=>p.isRefFlowProperty)||flow?.flowProperties?.[0])?.flowProperty?.['@id'])?.name||'';}
-  globals(overrides={}){
+  unitName(flow){
+    const p=(flow?.flowProperties?.find(p=>p.isRefFlowProperty)||flow?.flowProperties?.[0])?.flowProperty?.['@id'];
+    return this.object('UnitGroup',p&&this.object('FlowProperty',p)?.unitGroup?.['@id'])?.units?.find(u=>u.isRefUnit)?.name||'';
+  }
+  globals(overrides={},random){
     const list=this.cache.get('#globals')||[...this.store.all('Parameter')].filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE');
     this.cache.set('#globals',list);
-    return scope(list,null,overrides);
+    return scope(list,null,overrides,random);
   }
   target({type,id}){
     if(type==='ProductSystem'){
-      const system=this.store.need('ProductSystem',id);
+      const system=this.needed('ProductSystem',id);
       const process=this.store.need('Process',system.refProcess?.['@id']);
       const e=process.exchanges?.find(e=>e.internalId===system.refExchange?.internalId&&e.internalId!==undefined)||process.exchanges?.find(e=>e.isQuantitativeReference);
       return {system,process,flow:e?.flow?.['@id'],name:system.name};
@@ -156,7 +186,7 @@ export class Engine{
   }
   // The settings of a calculation in the words of openLCA, to run the same one there.
   setup({target,allocation='DEFAULT',regionalized,parameters}){
-    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.store.need('ProductSystem',target.id):null,target.set),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
+    const redefs=joined(given(parameters),baseline(target.type==='ProductSystem'?this.needed('ProductSystem',target.id):null,target.set),true),type=id=>this.object('ImpactCategory',id)?'ImpactCategory':'Process';
     return {allocation:allocationKey[allocation]||(allocation==='NONE'?'NO_ALLOCATION':'USE_DEFAULT_ALLOCATION'),withRegionalization:!!regionalized,
       parameters:[...redefs.values()].map(p=>({name:p.name,value:p.value,...(p.context&&{context:{'@type':type(p.context),'@id':p.context}})}))};
   }
@@ -173,13 +203,10 @@ export class Engine{
     // Parameter values saved in a product system apply before the ones given for this calculation.
     const redefs=joined(outer,baseline(system,!nest.path.length&&args.target.set),!nest.path.length);
     this.globals();
-    const globals=this.globals(this.values(this.cache.get('#globals'),'',redefs,random));
+    const dice=random||(()=>{warnings.add('random','A formula uses random(), so this result is another one in every calculation');return Math.random();});
+    const globals=this.globals(this.values(this.cache.get('#globals'),'',redefs,random),dice);
     // A system without links follows the providers set in the processes, unless it came from a file: openLCA then leaves the inputs open.
-    const links=system&&system.linking!=='auto'&&(system.processLinks?.length||system.processes?.length>1||system.linking==='given')?new Map():null;
-    for(const l of links?system.processLinks||[]:[]){
-      const key=l.process?.['@id']+'|'+(l.exchange?.internalId!==undefined?l.exchange.internalId:l.flow?.['@id']);
-      if(!links.has(key))links.set(key,l.provider?.['@id']);
-    }
+    const links=system&&system.linking!=='auto'&&(system.linked||system.linking==='given')?system.suppliers:null;
     // Without fixed links, single suppliers can still be set for a system. An input left out on purpose has a reason and is reported apart.
     const at=x=>x.process?.['@id']+'|'+x.exchange?.internalId,single=new Map(links?[]:(system?.overrides||[]).map(x=>[at(x),x.provider?.['@id']])),cuts=new Map((system?.cutoffs||[]).map(x=>[at(x),x.reason||'']));
     const nodes=[],written=[],index=new Map(),columns=[],bio=[],costs=[],evaluated=new Map(),scopes=new Map();
@@ -206,7 +233,7 @@ export class Engine{
         if(!flow){warnings.add('missing-flow','An exchange points to a flow that is not in the database and was left out',where);continue;}
         // In a Monte Carlo run a distribution comes before a formula, as in openLCA.
         let amount=random&&spread?sample(e.uncertainty,e.amount,random):formula?this.formula(local(pid),e.amountFormula,e.amount,warnings,where):e.amount;
-        if(!Number.isFinite(amount))amount=0;
+        if(!Number.isFinite(amount)){warnings.add('no-amount','The amount of "'+flow.name+'" is not a number, so it counts as 0',where);amount=0;}
         list.push({e,flow,loc,k,supply,amount:amount*factor});
       }
       evaluated.set(pid,list);
@@ -215,7 +242,7 @@ export class Engine{
     const choose=(p,x)=>{
       const flow=x.flow['@id'];
       if(cuts.size||single.size){const key=p['@id']+'|'+x.e.internalId;if(cuts.has(key))return undefined;if(single.has(key))return single.get(key);}
-      if(links)return links.get(p['@id']+'|'+x.e.internalId)||links.get(p['@id']+'|'+flow);
+      if(links){const by=links.get(p['@id']);return by?.get(String(x.e.internalId))||by?.get(flow);}
       const s=this.supplier(p,flow,x.e.defaultProvider?.['@id']);
       if(s.options>1)warnings.add('ambiguous-provider','"'+x.flow.name+'" has '+s.options+' possible providers. "'+s.name+'" was used because none is set',{id:p['@id'],name:p.name});
       return s.id;
@@ -233,6 +260,7 @@ export class Engine{
         costs[j]=nodes[j].inner?.cost||0;columns.push(col);bio.push([...env.values()]);continue;
       }
       const p=this.object('Process',pid),list=amounts(pid),where={id:pid,name:p.name};
+      if(p.incomplete?.reasons.length)this.kept(p,warnings,where);
       const made=list.filter(x=>x.supply),own=made.filter(x=>x.flow['@id']===product).reduce((s,x)=>s+x.amount,0);
       if(!own&&!(args.limit&&j)){
         if(!j)throw invalid('"'+p.name+'" does not produce "'+(this.object('Flow',product)?.name||product)+'"');
@@ -245,7 +273,8 @@ export class Engine{
       // The price of an exchange is for its whole amount. What a process sells counts as negative costs.
       const pay=(x,part)=>{
         const {e}=x;if(!e.costValue&&!e.costFormula?.trim())return;
-        const rate=this.object('Currency',e.currency?.['@id'])?.conversionFactor||0,c=(e.costFormula?.trim()?this.formula(local(pid),e.costFormula,e.costValue||0,warnings,where):e.costValue)*rate*part/(own||1);
+        const rate=this.object('Currency',e.currency?.['@id'])?.conversionFactor;if(!(rate>0)){warnings.add('no-currency','The price of "'+x.flow.name+'" has no usable currency and is missing in the costs',where);return;}
+        const c=(e.costFormula?.trim()?this.formula(local(pid),e.costFormula,e.costValue||0,warnings,where):e.costValue)*rate*part/(own||1);
         const sold=x.flow.flowType==='PRODUCT_FLOW'&&!e.isInput||x.flow.flowType==='WASTE_FLOW'&&e.isInput;
         costs[j]+=sold?-c:c;
       };
@@ -275,10 +304,27 @@ export class Engine{
       }
       columns.push(col);bio.push([...env.values()]);
     }
+    this.unknown(nest.path.length?baseline(system):redefs,globals,warnings);
     const reference=this.object('Flow',rootFlow);
     const demand=args.amount===undefined||args.amount===null?this.defaultAmount(root,rootFlow,system):args.amount;
     if(!Number.isFinite(demand)||demand<=0)throw invalid('The amount must be a positive number');
     return {name,root,system,reference,demand,unit:this.unitName(reference),nodes,columns,bio,costs,warnings,allocation,regional,globals,redefs,links:written,...(args.physical&&{amounts})};
+  }
+  // Values for parameters that do not exist, for example because one was renamed after a scenario was saved. They change nothing, so the
+  // result is not the one that was asked for. A process that is not part of this system may be named all the same.
+  unknown(redefs,globals,warnings){
+    for(const {context,name} of redefs.values()){
+      const key=name.trim().toLowerCase(),o=context&&(this.object('Process',context)||this.object('ImpactCategory',context));
+      if(context?o?.parameters?.some(p=>p.name?.toLowerCase()===key):globals.known(key))continue;
+      warnings.add('parameter-unknown','There is no parameter "'+name+'"'+(context?' in "'+(o?.name||context)+'"':' for the whole database')+', so the value given for it has no effect',o?{id:context,name:o.name,...(!this.object('Process',context)&&{type:'ImpactCategory'})}:undefined);
+    }
+  }
+  kept(o,warnings,where){warnings.add('partial-source','"'+o.name+'" was saved from an incomplete result: '+o.incomplete.reasons.slice(0,3).join('; '),where);}
+  // What each process has to deliver. A loop that needs more than it makes has no such amounts, although the equations can be solved.
+  needs(b,matrix,d){
+    const r=matrix.solve(d),loop=overdrawn(b.columns,r.x);
+    if(loop)throw invalid('This loop needs more of its products than it makes, so no amount of production is enough: '+loop.slice(0,5).map(j=>'"'+b.nodes[j].name+'"').join(', ')+(loop.length>5?' and '+(loop.length-5)+' more':''));
+    return r;
   }
   // A product system used as a supplier: its own inventory per unit of its product. openLCA solves it as a model of its own.
   inner(id,args,redefs,random,nest,put,at,warnings){
@@ -289,7 +335,7 @@ export class Engine{
     if(!nest.done.has(key)){
       const b=this.network({target:{type:'ProductSystem',id},allocation:args.allocation,regionalized:args.regionalized,method:args.method},redefs,random,{...nest,path:[...nest.path,args.target.id,id]});
       const d=new Float64Array(b.nodes.length);d[0]=1;
-      const {x}=new Matrix(b.nodes.length,b.columns).solve(d),flows=new Map(),stored=new Map();stored.gaps=b.nodes.flatMap((n,j)=>x[j]&&n.stored?.gaps||[]);
+      const {x}=this.needs(b,new Matrix(b.nodes.length,b.columns),d),flows=new Map(),stored=new Map();stored.gaps=b.nodes.flatMap((n,j)=>x[j]&&n.stored?.gaps||[]);
       b.bio.forEach((list,j)=>{for(const f of list){const key=f.flow+'|'+f.loc,o=flows.get(key)||{...f,value:0};o.value+=f.value*x[j];flows.set(key,o);}});
       b.nodes.forEach((n,j)=>{for(const [k,v] of n.stored||[])stored.set(k,(stored.get(k)||0)+v*x[j]);});
       b.cost=b.costs.reduce((s,c,j)=>s+c*x[j],0);
@@ -305,18 +351,19 @@ export class Engine{
     const r=this.object('Result',id),same=!!method&&r.impactMethod?.['@id']===method;
     const wanted=new Set((method&&this.object('ImpactMethod',method)?.impactCategories||[]).map(c=>c['@id']));
     const impacts=(r.impactResults||[]).filter(i=>wanted.has(i.indicator?.['@id']));
-    let amount=0;const flows=[];
+    let amount=0;const flows=[],where={id,name:r.name,type:'Result'};if(r.incomplete?.reasons.length)this.kept(r,warnings,where);
     for(const f of r.flowResults||[]){
-      const flow=this.object('Flow',f.flow?.['@id']);if(!flow)continue;
+      const flow=this.object('Flow',f.flow?.['@id']);if(!flow){warnings.add('missing-flow','An exchange points to a flow that is not in the database and was left out',where);continue;}
+      if(!Number.isFinite(f.amount))warnings.add('no-amount','The amount of "'+flow.name+'" is not a number, so it counts as 0',where);
       const value=(f.amount||0)*this.toReference(flow,f.flowProperty?.['@id'],f.unit?.['@id']);
       if(flow['@id']===product)amount=value;
       else if(flow.flowType==='ELEMENTARY_FLOW'&&!(same&&impacts.length))flows.push({flow:flow['@id'],loc:f.location?.['@id']||'',input:!!f.isInput,value});
     }
-    if(!amount){warnings.add('zero-output','The output of "'+(this.object('Flow',product)?.name||product)+'" is 0, so this supplier counts as empty',{id,name:r.name,type:'Result'});return new Map();}
+    if(!amount){warnings.add('zero-output','The output of "'+(this.object('Flow',product)?.name||product)+'" is 0, so this supplier counts as empty',where);return new Map();}
     at.made=amount;for(const f of flows)put(f.flow,f.loc,f.input,(f.input?-f.value:f.value)/amount);
     const totals=new Map(flows.length?[]:impacts.map(i=>[i.indicator['@id'],(i.amount||0)/amount]));
     // Without flows, a category the result does not hold cannot be filled from anywhere.
-    if(!flows.length)totals.gaps=[{id,name:r.name,type:'Result',has:new Set(totals.keys())}];
+    if(!flows.length)totals.gaps=[{id,name:r.name,type:'Result',has:new Set([...totals.keys()].filter(k=>!r.incomplete?.categories.includes(k)))}];
     return totals;
   }
   defaultAmount(process,flow,system){
@@ -334,7 +381,11 @@ export class Engine{
       return ()=>1;
     }
     const all=(p.allocationFactors||[]).filter(f=>f.allocationType===kind),mine=all.filter(f=>f.product?.['@id']===product);
-    const value=f=>f.formula?.trim()?this.formula(local(),f.formula,f.value,warnings,where):f.value||0;
+    const value=f=>{
+      if(f.formula?.trim())return this.formula(local(),f.formula,f.value,warnings,where);
+      if(!Number.isFinite(f.value))warnings.add('allocation-empty','An allocation factor of "'+(this.object('Flow',f.product?.['@id'])?.name||'?')+'" has no value, so it counts as 0',where);
+      return f.value||0;
+    };
     if(kind==='CAUSAL_ALLOCATION'&&mine.length){
       const by=new Map(mine.map(f=>[f.exchange?.internalId,value(f)]));
       return x=>{
@@ -359,7 +410,7 @@ export class Engine{
     const listed=method.impactCategories||[],categories=listed.map(c=>this.object('ImpactCategory',c['@id'])).filter(Boolean);
     if(!listed.length)throw invalid('Method "'+method.name+'" has no impact categories');
     return {method,categories:categories.map(c=>{
-      const by=new Map(),out={id:c['@id'],name:c.name,unit:c.refUnit||'',direction:c.direction,by,regional:b.regional,placed:new Set(),broken:new Map(),drawn:new Map(),uncertain:new Set()};
+      const by=new Map(),out={id:c['@id'],name:c.name,unit:c.refUnit||'',direction:c.direction,by,regional:b.regional,placed:new Set(),empty:new Set(),broken:new Map(),drawn:new Map(),uncertain:new Set()};
       const renew=b=>{out.scope=scope(c.parameters||[],b.globals,this.values(c.parameters,c['@id'],b.redefs,random));out.drawn.clear();if(random)for(const [flow,why] of out.broken)if(!why)out.broken.delete(flow);};
       renew(b);out.renew=renew;
       for(const f of c.impactFactors||[]){
@@ -370,6 +421,7 @@ export class Engine{
         let unit;
         try{unit=1/this.toReference(flow,f.flowProperty?.['@id'],f.unit?.['@id']);if(!f.formula?.trim()&&!Number.isFinite(f.value??0))throw invalid('The factor is not a number');}
         catch(e){out.broken.set(flow['@id'],e.message);continue;}
+        if(!f.formula?.trim()&&!Number.isFinite(f.value)&&!(random&&distributed(f)))out.empty.add(flow['@id']);
         const plain=()=>f.formula?.trim()?this.formula(out.scope,f.formula,f.value,{add:()=>{out.broken.set(flow['@id'],'');}},where):f.value||0;
         const open=random&&(distributed(f)||f.formula?.trim());
         if(open&&distributed(f))out.uncertain.add(flow['@id']);
@@ -391,11 +443,12 @@ export class Engine{
       if(o.processes.length<8&&!o.processes.some(p=>p.id===n.process))o.processes.push({id:n.process,type:n.type,name:n.name});
       found.set(key,o);
     };
-    const doubtful=new Set(category.broken.keys());
+    const doubtful=new Set([...category.broken.keys(),...category.empty]);
     if(b.regional){for(const [id,at] of category.by)if(at.any===undefined)doubtful.add(id);}else for(const id of category.placed)if(!category.by.has(id))doubtful.add(id);
     if(doubtful.size)b.bio.forEach((list,j)=>{if(x[j])for(const f of list)if(f.value&&doubtful.has(f.flow)){
       const at=category.by.get(f.flow),broken=category.broken.get(f.flow);
       if(broken!==undefined)note(broken?'factor-invalid':'factor-formula',f.flow,j,f.loc,broken);
+      else if(category.empty.has(f.flow))note('factor-empty',f.flow,j,f.loc);
       else if(b.regional?at&&at.any===undefined&&!at.places.has(f.loc):!at&&category.placed.has(f.flow))note(b.regional?'place-missing':'place-only',f.flow,j,f.loc);
     }});
     const list=[...found.values()].sort((a,z)=>z.count-a.count);
@@ -413,7 +466,7 @@ export class Engine{
     const started=performance.now(),b=this.build(args),n=b.nodes.length;
     const {method,categories}=this.factors(args.method,b);
     const matrix=new Matrix(n,b.columns,this.halt),d=new Float64Array(n);d[0]=b.demand;
-    const forward=matrix.solve(d);
+    const forward=this.needs(b,matrix,d);
     const direction=this.directions(b),intensity=categories.map(c=>this.intensity(c,b,direction));
     const impacts=categories.map((c,k)=>{let amount=0;for(let j=0;j<n;j++)amount+=intensity[k][j]*forward.x[j];return {id:c.id,name:c.name,unit:c.unit,amount};});
     // The same totals reached two ways: summed over all processes, and carried up the supply chain to the product. One sum of all categories,
@@ -450,10 +503,10 @@ export class Engine{
       return [r.id,{...r,amount:broken?null:r.amount,status:broken?'failed':issues.length||hole?'partial':'valid',issues:issues.slice(0,50),...(issues.length>50&&{more:issues.length-50})}];
     }));
     const rows=(method?.impactCategories||[]).map(c=>rated.get(c['@id'])||{id:c['@id'],name:c.name||c['@id'],unit:c.refUnit||'',amount:null,status:'unavailable',issues:[{code:'category-missing',places:[],processes:[],count:1}]});
-    const status=statuses[Math.max(hole?1:0,...rows.map(r=>statuses.indexOf(r.status)))];
+    const status=statuses[Math.max(hole||b.warnings.list().some(priced)?1:0,...rows.map(r=>statuses.indexOf(r.status)))];
     // Costs in the reference currency. What the system sells counts as negative.
-    const paid=b.costs.some(c=>c),currency=this.object('Currency',this.cache.has('#c')?this.cache.get('#c'):this.cache.set('#c',(c=>c?.refCurrency?.['@id']||c?.['@id']||'')(this.store.all('Currency')[0])).get('#c'));
-    const costs=paid?{net:b.costs.reduce((s,c,j)=>s+c*forward.x[j],0),currency:currency?.code||currency?.name||''}:null;
+    const bought=b.warnings.list().some(w=>w.code==='no-currency'),paid=bought||b.costs.some(c=>c),currency=this.object('Currency',this.cache.has('#c')?this.cache.get('#c'):this.cache.set('#c',(c=>c?.refCurrency?.['@id']||c?.['@id']||'')(this.store.all('Currency')[0])).get('#c'));
+    const costs=paid?{net:b.costs.reduce((s,c,j)=>s+c*forward.x[j],0),currency:currency?.code||currency?.name||'',status:costStatus({warnings:b.warnings.list()})}:null;
     const state={...b,groups:system?.analysisGroups,currency:costs?.currency||'',method:method?.['@id']||null,dead:new Set(rows.filter(r=>r.amount===null).map(r=>r.id)),x:forward.x,intensity,upstream,categories,matrix,direction};
     const id=randomUUID();
     this.results.set(id,state);while(this.results.size>6)this.results.delete(this.results.keys().next().value);
@@ -557,7 +610,7 @@ export class Engine{
     for(const j of keep)for(const [i,z] of s.columns[j])if(keep.has(i))links.push({from:i,to:j,share:q.up[i]*z*s.x[j]/base});
     return {unit:q.unit,total:q.up[0]*s.demand,nodes:rows.filter(r=>keep.has(r.node)),links,hidden:rows.length-keep.size};
   }
-  sets(id){const s=this.store.need('ProductSystem',id).parameterSets||[],b=s.find(x=>x.isBaseline)||s[0];return s.map(x=>({name:x.name,baseline:x===b}));}
+  sets(id){const s=this.needed('ProductSystem',id).parameterSets||[],b=s.find(x=>x.isBaseline)||s[0];return s.map(x=>({name:x.name,baseline:x===b}));}
   parameters(target){
     this.fresh();
     const b=this.build({target}),seen=new Set(),list=[];
@@ -581,10 +634,13 @@ export class Engine{
     if(base===undefined)throw invalid('Unknown impact category');
     if(base===null)throw invalid('This impact category has no result');
     const rows=list.map(p=>{
-      const value=fixed[p.key]??p.value,[low,lowStatus]=total({...fixed,[p.key]:value*(1-step)}),[high,highStatus]=total({...fixed,[p.key]:value*(1+step)});
+      const value=fixed[p.key]??p.value;
+      // A share of 0 is 0, so nothing would move. That says nothing about the influence of the parameter.
+      if(!value)return {...p,value,low:null,high:null,elasticity:null};
+      const [low,lowStatus]=total({...fixed,[p.key]:value*(1-step)}),[high,highStatus]=total({...fixed,[p.key]:value*(1+step)});
       return {...p,value,low,high,lowStatus,highStatus,elasticity:base&&value&&Number.isFinite(low)&&Number.isFinite(high)?(high-low)/base/(2*step):null};
     });
-    return {base,status,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
+    return {base,status,step,rows:rows.sort((a,b)=>(b.low!==null)-(a.low!==null)||Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
   }
   // Moves one or more parameters from their first to their last value, together or in every combination, and gives every total at each step.
   range(args,{progress=()=>{}}={}){
@@ -658,7 +714,7 @@ export class Engine{
     for(;done<runs&&Date.now()<end;done++){
       try{
         const b=this.build({...args,amount:first.demand},random),d=new Float64Array(b.nodes.length);d[0]=b.demand;
-        const matrix=new Matrix(b.nodes.length,b.columns,this.halt),{x}=matrix.solve(d),run=[];
+        const matrix=new Matrix(b.nodes.length,b.columns,this.halt),{x}=this.needs(b,matrix,d),run=[];
         const g=categories.map(c=>{c.renew(b);return this.intensity(c,b,direction);}),up=pins.length?g.map(v=>matrix.solve(v,true).x):[],loops=new Map(pins.map(j=>{const e=new Float64Array(x.length);e[j]=1;return [j,1/matrix.solve(e).x[j]];}));
         for(const r of rows){
           if(r.pin!==undefined)run.push(r.part==='direct'?g[r.k][r.pin]*x[r.pin]:up[r.k][r.pin]*x[r.pin]*loops.get(r.pin));
@@ -667,8 +723,8 @@ export class Engine{
         // Rounding noise next to a zero is not a distribution.
         rows.forEach((r,i)=>{if(r.pin!==undefined&&Math.abs(run[i])<1e-13*Math.abs(run[r.k]))run[i]=0;});
         if(run.every(Number.isFinite)){
-          const issues=categories.map((c,k)=>[...lasting[k],...([...c.broken.values()].includes('')?this.gaps(c,b,x).filter(i=>i.code==='factor-formula'):[])]),here={warnings:[...b.warnings.list(),...never],impacts:categories.map((c,k)=>({name:c.name,issues:issues[k]}))},list=problemsOf(here),all=costStatus(here)==='partial';
-          run.forEach((v,i)=>{values[i].push(v);counts[i][all||issues[rows[i].k]?.length?'partial':'valid']++;});if(list.length){partial++;mark('partial',list);}
+          const issues=categories.map((c,k)=>[...lasting[k],...([...c.broken.values()].includes('')?this.gaps(c,b,x).filter(i=>i.code==='factor-formula'):[])]),here={warnings:[...b.warnings.list(),...never],impacts:categories.map((c,k)=>({name:c.name,issues:issues[k]}))},list=problemsOf(here),all=hollow(here),unpaid=costStatus(here)==='partial';
+          run.forEach((v,i)=>{values[i].push(v);counts[i][all||(rows[i].k===undefined?unpaid:issues[rows[i].k].length)?'partial':'valid']++;});if(list.length){partial++;mark('partial',list);}
         }else fail('No finite result');
       }catch(e){if(e===halted)break;if(!e.statusCode)throw e;fail(e.message);}
       if(progress(done+1,runs)===false){done++;break;}
