@@ -87,7 +87,7 @@ async function finish(p,into,stay){
   const v=await p.follow();if(!v)return;
   if(!into){dropTabs();resetAssistant();}
   await refresh();if(into&&!stay)reloadTabs();if(!stay)home();p.close();
-  const r=v.result,done=into?L(r.added+' added, '+r.updated+' updated, '+r.kept+' kept','新增 '+r.added+'，更新 '+r.updated+'，保留 '+r.kept):L('"'+r.database+'" is open: '+r.added.toLocaleString()+' objects from '+names[v.found],'已打开「'+r.database+'」：来自 '+names[v.found]+' 的 '+r.added.toLocaleString()+' 个对象');
+  const r=v.result,also=[r.diagrams&&L(r.diagrams+(r.diagrams===1?' diagram':' diagrams')+' as arranged in openLCA',r.diagrams+' 个图示沿用 openLCA 布局'),r.files&&L(r.files+(r.files===1?' attached file':' attached files'),r.files+' 个附件')].filter(Boolean),done=(into?L(r.added+' added, '+r.updated+' updated, '+r.kept+' kept','新增 '+r.added+'，更新 '+r.updated+'，保留 '+r.kept):L('"'+r.database+'" is open: '+r.added.toLocaleString()+' objects from '+names[v.found],'已打开「'+r.database+'」：来自 '+names[v.found]+' 的 '+r.added.toLocaleString()+' 个对象'))+(also.length?L('. Also taken over: ','。同时导入：')+also.join(L(', ','、')):'');
   if(!r.problems.length&&!r.libraries){toast(done);return v;}
   const d=dialog(r.problems.length?L('Opened, with remarks','已打开，但有提示'):L('Libraries read','已读取库'),[E('p',{},done),...(r.libraries?libraryTable(r.libraries):[]),r.problems.length>0&&E('p','note',L('The reader reported the following. Check these points before you rely on results.','读取时出现以下提示，使用结果前请核对。')),
     E('ul','problems',r.problems.slice(0,100).map(([t,n])=>E('li',{},say(t)+(n>1?' ('+n.toLocaleString()+'×)':'')))),r.problems.length>100&&E('p','note',L((r.problems.length-100)+' more','另有 '+(r.problems.length-100)+' 条'))],[button(L('Close','关闭'),()=>d.close(),'primary')]);
@@ -96,9 +96,15 @@ async function take(p){const v=await p.follow();if(v)downloadJob(p.state.id);
   const open=v?.result?.open||[];
   if(open.length){const d=dialog(L('Exported, with a remark','已导出，但有提示'),[E('p',{},L('These product systems were written without supplier links, because they have too many links or cannot be calculated. openLCA will calculate only their reference process until you link them there.','以下产品系统因链接过多或无法计算，导出时未写入供应链接。在 openLCA 中重新链接之前，只会计算其参考过程。')),E('ul','problems',open.slice(0,100).map(n=>E('li',{},n)))],[button(L('Close','关闭'),()=>d.close(),'primary')]);}
   return !!v;}
+// Papers are often under copyright, so they only leave the database if that is wanted.
+const withFiles=f=>new Promise(resolve=>{
+  const d=dialog(L('Include the attached files?','是否包含附件？'),E('p',{},L(f.count.toLocaleString()+(f.count===1?' file':' files')+' with '+(f.size/1e6).toFixed(1)+' MB '+(f.count===1?'is':'are')+' attached to sources here. Include them only if you may pass them on.','来源中共有 '+f.count.toLocaleString()+' 个附件，'+(f.size/1e6).toFixed(1)+' MB。仅在您有权转交时包含。')),
+    [button(L('Cancel','取消'),()=>d.close()),button(L('Leave them out','不包含'),()=>{resolve(false);d.close();}),button(L('Include them','包含附件'),()=>{resolve(true);d.close();},'primary')]);d.addEventListener('close',()=>resolve(null));
+});
 export async function exportFile(format){
+  const kept=['zolca','jsonld'].includes(format)&&await call('file.attached'),files=!!kept?.count&&await withFiles(kept);if(files===null)return;
   const p=progress(L('Export ','导出 ')+app.state.database);
-  try{p.show({stage:'start'});p.state.id=(await call('file.export',{format})).id;if(await take(p))toast(L('The export is ready','导出完成'));}
+  try{p.show({stage:'start'});p.state.id=(await call('file.export',{format,files})).id;if(await take(p))toast(L('The export is ready','导出完成'));}
   catch(e){if(!p.state.cancelled)failed(L('The export did not work','导出失败'),e);}finally{p.close();}
 }
 // Files dropped anywhere on the window.

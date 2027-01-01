@@ -477,6 +477,10 @@ public class Convert{
         o.remove("@context");o.addProperty("@type",t.getModelClass().getSimpleName());line("object",o);progress("write",++n,total);
       }
       if(n==0)throw new Stop("This package holds no data");
+      for(var e:zip.stream().filter(e->!e.isDirectory()).toList()){
+        var parts=e.getName().split("/");if(parts.length!=4||!parts[0].equals("bin")||!parts[1].equals("sources")&&!parts[1].equals("product_systems"))continue;
+        var to=Files.createDirectories(work.resolve("beside")).resolve("f"+extracted++);try(var in=zip.getInputStream(e)){Files.copy(in,to);}beside(parts[1],parts[2],parts[3],to);
+      }
     }
   }
   static JsonObject json(ZipFile zip,java.util.zip.ZipEntry e){
@@ -617,6 +621,18 @@ public class Convert{
         db.clearCache();
       }
     }
+    var beside=db.getFileStorageLocation();if(beside!=null)beside(beside.toPath());
+  }
+  // Files that openLCA keeps next to its tables: what is attached to sources, and where the boxes of a diagram stand.
+  void beside(Path folder)throws IOException{
+    for(var kind:List.of("sources","product_systems")){
+      var at=folder.resolve(kind);if(!Files.isDirectory(at))continue;
+      for(var f:list(at))if(f.getParent().getParent().equals(at))beside(kind,f.getParent().getFileName().toString(),f.getFileName().toString(),f);
+    }
+  }
+  void beside(String kind,String id,String name,Path file)throws IOException{
+    if(kind.equals("sources"))line("attached",id,"name",name,"path",file.toString().replace('\\','/'));
+    else if(name.equals("layout.json"))try{line("layout",id,"data",JsonParser.parseString(Files.readString(file)));}catch(RuntimeException|java.nio.charset.CharacterCodingException e){problems.merge("The saved diagram of a product system could not be read",1,Integer::sum);}
   }
   void one(IDatabase db,JsonExport export,ModelType type,long id){
     RootEntity e=db.get(type.getModelClass(),id);
@@ -631,6 +647,7 @@ public class Convert{
   record Spot(long at,int length){}
   String name;
   void export(Path objects,Path result,String format)throws Exception{
+    var extra=objects.resolveSibling("beside.ndjson");var beside=Files.exists(extra)?Files.readAllLines(extra):List.<String>of();
     if(format.equals("jsonld")){
       try(var in=Files.newBufferedReader(objects);var z=new java.util.zip.ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(result)))){
         z.putNextEntry(new java.util.zip.ZipEntry("olca-schema.json"));z.write("{\"version\":2}".getBytes());z.closeEntry();
@@ -640,6 +657,7 @@ public class Convert{
           var o=JsonParser.parseString(text).getAsJsonObject();var type=Stream.of(order).filter(t->t.getModelClass().getSimpleName().equals(o.get("@type").getAsString())).findFirst().orElseThrow();
           z.putNextEntry(new java.util.zip.ZipEntry(ModelPath.jsonOf(type,o.get("@id").getAsString())));z.write(text.getBytes(StandardCharsets.UTF_8));z.closeEntry();progress("write",++n,0);
         }
+        add(z,beside);
       }
       return;
     }
@@ -673,8 +691,7 @@ public class Convert{
     }
     if(format.equals("zolca")){
       try{java.sql.DriverManager.getConnection("jdbc:derby:"+folder.toString().replace('\\','/')+";shutdown=true").close();}catch(java.sql.SQLException expected){}
-      var models=objects.resolveSibling("sd-models.ndjson");
-      pack(folder,result,Files.exists(models)?Files.readAllLines(models):List.of());
+      pack(folder,result,beside);
     }
   }
   void other(IDatabase db,Path result,String format)throws Exception{
@@ -720,14 +737,17 @@ public class Convert{
     if(list(to).isEmpty())throw new Stop("This database has no processes to export");
     pack(to,result,List.of());
   }
-  static void pack(Path from,Path to,List<String> models)throws IOException{
+  static void add(java.util.zip.ZipOutputStream z,List<String> beside)throws IOException{
+    for(var m:beside){var o=JsonParser.parseString(m).getAsJsonObject();z.putNextEntry(new java.util.zip.ZipEntry(o.get("path").getAsString()));if(o.has("file"))Files.copy(Path.of(o.get("file").getAsString()),z);else z.write(o.get("text").getAsString().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
+  }
+  static void pack(Path from,Path to,List<String> beside)throws IOException{
     var files=list(from).stream().filter(f->!f.toString().endsWith(".lck")).toList();int n=0;
     try(var z=new java.util.zip.ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(to)))){
       z.setLevel(3);
       // Empty folders belong to a database too.
       try(var s=Files.walk(from)){for(var d:s.filter(Files::isDirectory).filter(d->!d.equals(from)).toList()){z.putNextEntry(new java.util.zip.ZipEntry(from.relativize(d).toString().replace('\\','/')+"/"));z.closeEntry();}}
       for(var f:files){z.putNextEntry(new java.util.zip.ZipEntry(from.relativize(f).toString().replace('\\','/')));Files.copy(f,z);z.closeEntry();progress("pack",++n,files.size());}
-      for(var m:models){var o=JsonParser.parseString(m).getAsJsonObject();z.putNextEntry(new java.util.zip.ZipEntry("_olca_/sd-models/"+o.get("path").getAsString()));z.write(o.get("text").getAsString().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
+      add(z,beside);
     }
   }
 }

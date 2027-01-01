@@ -14,7 +14,7 @@ export function modelSection(o,touch,tab){
   const m=tab.model??={view:'graph',shown:new Set(),past:[],scale:1,x:0,y:0,info:new Map(),inputs:new Map()},root=o.refProcess?.['@id'],box=E('div','model');
   if(!root)return box;
   // Names and inputs can have changed since the page was drawn.
-  m.info.clear();m.inputs.clear();if(m.root!==root){m.root=root;m.shown=new Set([root]);m.selected=null;m.past=[];m.fresh=true;}
+  m.info.clear();m.inputs.clear();if(m.root!==root){m.root=root;m.shown=new Set([root,...(o.layout?.shown||[]).slice(0,400)]);m.selected=null;m.past=[];m.fresh=true;}
   const fixed=()=>o.linking==='given'||!!o.processLinks?.length||o.processes?.length>1;
   let links,single,cuts;
   const index=()=>{links=new Map();for(const l of o.processLinks||[]){const k=keyOf(l);if(!links.has(k))links.set(k,l);}single=new Map((o.overrides||[]).map(l=>[keyOf(l),l]));cuts=new Map((o.cutoffs||[]).map(l=>[keyOf(l),l.reason]));};index();
@@ -212,7 +212,7 @@ export function modelSection(o,touch,tab){
   async function draw(){
     const mine=++turn;
     // A small system is shown whole at first.
-    if(m.start!==root){m.start=root;await know([root]);if(fixed()&&(o.processes||[]).length<=40)for(const p of o.processes||[])m.shown.add(p['@id']);else for(const i of below(root).slice(0,30))m.shown.add(i);}
+    if(m.start!==root){m.start=root;await know([root]);if(o.layout?.shown?.length){}else if(fixed()&&(o.processes||[]).length<=40)for(const p of o.processes||[])m.shown.add(p['@id']);else for(const i of below(root).slice(0,30))m.shown.add(i);}
     await know([...m.shown]);if(m.selected)await know([m.selected]);
     if(m.view==='table'&&fixed()){const list=o.processes.map(p=>p['@id']);if(list.length<=300)await know(list);}
     if(mine!==turn)return;

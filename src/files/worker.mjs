@@ -9,7 +9,8 @@ import {uncertaintyFaults} from '../core/checks.mjs';
 import {withLinks} from '../core/links.mjs';
 import {withEvidence} from '../core/manage.mjs';
 import {writeStudy} from './study.mjs';
-import {readXmile,writeXmile} from '../core/xmile.mjs';
+import {readXmile} from '../core/xmile.mjs';
+import {besides,takeBeside,fileName} from './beside.mjs';
 import {converter,convert} from './converter.mjs';
 
 // Runs next to the app, so that the window stays usable while millions of rows are read or written.
@@ -23,7 +24,7 @@ async function isStudy(){
   try{return !!(await JSZip.loadAsync(data)).file('study.json');}catch{return false;}
 }
 async function read(){
-  const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]};
+  const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]},found={files:[],layouts:[]},taken=new Set();
   // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
   store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
   // The data come in as they are, but what an editor would refuse is named.
@@ -38,13 +39,16 @@ async function read(){
       await convert(job.folder,['read','in','work','units.json'],(o,text)=>{
         if(o.problem)return result.problems.push([o.problem,o.count]);
         if(o.library){(result.libraries??=[]).push(o.library);return;}
+        if(o.attached){found.files.push({id:o.attached,name:o.name,path:o.path});return;}
+        if(o.layout){found.layouts.push({id:o.layout,data:o.data});return;}
         if(o.dynamics){try{o={object:{...readXmile(o.xmile,o.name).object,'@id':o.dynamics}};text='';}catch(e){if(!e.statusCode)throw e;return result.problems.push(['A system dynamics model could not be read: '+o.name,1]);}}
         if(!o.object)return tell(o);
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
         if(exists&&job.mode!=='replace'){result.kept++;return;}
         // The text is kept as it came. Writing it again from the object would take longer than reading it.
-        const object=received(o.object);if(text.includes('distributionType'))unsure(object);store.write(object,object===o.object&&text.startsWith(head)?text.slice(head.length,-1):undefined);store.touched.clear();result[exists?'updated':'added']++;
+        const object=received(o.object);if(text.includes('distributionType'))unsure(object);store.write(object,object===o.object&&text.startsWith(head)?text.slice(head.length,-1):undefined);store.touched.clear();if(object['@type']==='Source'||object['@type']==='ProductSystem')taken.add(object['@type']+object['@id']);result[exists?'updated':'added']++;
       },c=>{child=c;});
+      const {files,diagrams,problems}=takeBeside(store,found,{folder:job.folder,touched:(type,id)=>taken.has(type+id)});Object.assign(result,{files,diagrams});result.problems.push(...problems);
     }else{
       // Without the converter, openLCA 2 packages still work.
       for(const f of readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile())){
@@ -65,13 +69,15 @@ async function write(){
   if(job.format==='study'){const store=new Store(job.database);try{const {data,left}=await writeStudy(store,job.study);writeFileSync(path.join(job.folder,job.result),data);return {left};}finally{store.close();}}
   if(job.format==='jsonld'&&!converter()){const store=new Store(job.database);try{writeFileSync(path.join(job.folder,job.result),await writePackage(store));}finally{store.close();}return {};}
   const model=new Store(job.database),{complete,open}=withLinks(model);
+  // openLCA finds the file of a source by this name.
+  const named=job.files?o=>{const f=model.attached(o['@id']);return f?{...o,externalFile:fileName(f.name)}:o;}:o=>o;
   const db=new DatabaseSync(job.database,{readOnly:true}),file=path.join(job.folder,'objects.ndjson'),out=openSync(file,'w');db.exec('PRAGMA busy_timeout=5000');
   db.exec('BEGIN');
   try{
     let n=0,total=db.prepare('SELECT COUNT(*) AS n FROM objects').get().n;
-    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
+    for(const type of order)for(const row of db.prepare('SELECT json FROM objects WHERE type=?').iterate(type)){writeSync(out,(type==='ProductSystem'?JSON.stringify(complete(JSON.parse(row.json))):type==='Source'&&job.files?JSON.stringify(named(JSON.parse(row.json))):type==='Process'&&row.json.includes('"evidence":')?JSON.stringify(withEvidence(JSON.parse(row.json))):row.json)+'\n');if(++n%500===0)say({stage:'collect',done:n,total});}
   }finally{closeSync(out);db.close();model.close();}
-  if(job.format==='zolca'){const s=new Store(job.database);try{const all=s.all('SdModel');if(all.length)writeFileSync(path.join(job.folder,'sd-models.ndjson'),all.map(m=>JSON.stringify({path:m['@id']+'/'+m.name.replace(/[<>:"/\\|?*]/g,'_').slice(0,200)+'.xmile',text:writeXmile(m)})).join('\n'));}finally{s.close();}}
+  if(['zolca','jsonld'].includes(job.format)){const s=new Store(job.database);try{besides(s,job.folder,{format:job.format,files:job.files,complete:withLinks(s).complete});}finally{s.close();}}
   await convert(job.folder,['write','objects.ndjson','work',job.result,job.format,path.basename(job.database,'.sqlite')],tell,c=>{child=c;});
   rmSync(file,{force:true});return {open};
 }
