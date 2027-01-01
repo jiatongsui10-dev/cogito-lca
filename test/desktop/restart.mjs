@@ -1,7 +1,7 @@
 // Ends the service behind the open window and looks whether the window goes on with it (Linux): xvfb-run -a node test/desktop/restart.mjs
 import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';import {mkdtempSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 const root=new URL('../../',import.meta.url).pathname,dir=mkdtempSync(path.join(tmpdir(),'lca-restart-')),pause=ms=>new Promise(f=>setTimeout(f,ms));
-const need=createRequire(import.meta.url),{_electron}=need('playwright'),app=await _electron.launch({executablePath:need('electron'),args:['--no-sandbox',root],env:{...process.env,COGITO_LCA_DATA:dir}}),page=await app.firstWindow();
+const need=createRequire(import.meta.url),{_electron}=need('playwright'),app=await _electron.launch({executablePath:need('electron'),args:['--no-sandbox',root],env:{...process.env,COGITO_LCA_DATA:dir}}),page=await app.firstWindow();await page.waitForLoadState('load');
 try{
   await app.evaluate(({dialog})=>{globalThis.said=[];dialog.showMessageBox=async(_,o)=>{globalThis.said.push(o.message);return {response:0};};dialog.showErrorBox=(_,m)=>globalThis.said.push('GAVE UP '+m);});
   const call=(m,a={})=>page.evaluate(async([m,a])=>{const {call}=await import('/ui.js');return call(m,a);},[m,a]),said=()=>app.evaluate(()=>globalThis.said);

@@ -15,6 +15,8 @@ import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,alloca
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
 import {Runs} from './core/runs.mjs';
+import {trial} from './core/trial.mjs';
+import {rangeSheets} from './core/range.mjs';
 import {Desk,copyFile} from './core/desk.mjs';
 import {nodes,inputs,suppliers} from './core/model.mjs';
 import {record,compare,sheets,systemFacts} from './core/projects.mjs';
@@ -150,7 +152,7 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
       saveSettings(next);return state();
     },
     async 'db.create'(a){await create(a);return state();},
-    'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name};}),
+    'db.details':()=>names().map(n=>{const s=fs.statSync(file(n));return {name:n,size:s.size,changed:s.mtime.toISOString(),folder:settings.folders?.[n]||'',open:n===name,...(n===name&&{libraries:JSON.parse(store.meta('libraries')||'[]')})};}),
     'db.copy':a=>tidy('copy',async()=>{
       const from=known(a.name),to=vacant(a.to),part=file(to)+'.part';fs.rmSync(part,{force:true});
       try{await copyFile(file(from),part);apart(part);if(fs.existsSync(file(to)))vacant(to);fs.renameSync(part,file(to));}
@@ -170,6 +172,9 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     'db.compact':a=>tidy('compact',async()=>{
       if(a.name===name&&runs.busy)throw invalid('Wait until the current simulation has finished, or stop it');
       const n=known(a.name),before=fs.statSync(file(n)).size;if(teamwork||copying&&!copying.error||jobs.current)throw invalid('Wait until the current import or export has finished');
+      // The compacted data are written beside the old ones, twice, and a third time for a database of 0.18.0 or earlier.
+      let room=Infinity;try{const s=fs.statfsSync(home);room=s.bavail*s.bsize;}catch{}
+      if(room<before*3+5e7)throw invalid('There is not enough free disk space to compact this database. It needs three times its size');
       const d=n===name?desk:new Desk({file:file(n),revision:0});try{await d.ask('compact');}finally{if(d!==desk)await d.close();}return {before,after:fs.statSync(file(n)).size};
     }),
     'db.folder'(a){label(known(a.name),String(a.folder||'').trim().slice(0,80));return state();},
@@ -456,9 +461,11 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
       }
       return {};
     },
+    'file.inspect':a=>jobs.inspect(a.id),
     'file.view':a=>jobs.view(a.id),
     'file.cancel':a=>{jobs.cancel(a.id);return {};},
-    'file.export':a=>{db();return jobs.export(store.file,name,a.format);},
+    'file.export':a=>{db();return jobs.export(store.file,name,a.format,{files:!!a.files,flowMap:typeof a.flowMap==='string'&&a.flowMap.trim()?a.flowMap:undefined});},
+    'file.attached':()=>({...db().db.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(size),0) AS size FROM files').get()}),
     history:()=>db().history(),
     undo:a=>({label:db().undo(a.batch)}),
     calculate:a=>ask('calculate',a),
@@ -471,17 +478,21 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     sankey:a=>ask('sankey',a),
     quality:a=>ask('quality',a),
     social:a=>ask('social',a),
+    coverage:a=>ask('coverage',a),
+    'category.similar':a=>ask('similar',a),
+    'category.beside':a=>ask('beside',a),
     'result.export'(a){if(!['xlsx','matrices'].includes(a.format))throw invalid('Unknown format');return ask('export',a);},
     async 'result.save'(a){const o=await ask('dataSet',a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.
     'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
+    async 'range.excel'(a){const r=runs.need(a.id).result;if(!r?.steps)throw invalid('This simulation is no longer in memory. Run it again.');const t=db().get(a.setup?.target?.type,a.setup?.target?.id);return {data:(await workbook(rangeSheets(r,{name:String(a.name||''),setup:{...a.setup,target:{...a.setup?.target,name:t?.name},methodName:a.setup?.method&&store.get('ImpactMethod',a.setup.method)?.name}}))).toString('base64')};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');
       // A run that failed has no values. One that used stored values has them and says why.
       const marks=new Map(r.marks.map(([n,status,at])=>[n,[status,at.map(k=>{const p=r.problems[k];return [p.category,p.flow,p.text||p.code,p.where.map(x=>x.name).join('/')].filter(Boolean).join(' | ');}).join('; ')]]));
       return {rows:[['Run','Status',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')'),'Problems'],...r.rows[0].values.map((_,i)=>{const [status,why]=marks.get(i+1)||['valid',''];return [i+1,status,...r.rows.map(x=>x.values[i]??''),why];})]};},
-    parameters:a=>ask('parameters',a.target),
+    parameters:a=>ask('parameters',a.target),trial,
     'calculate.options'(a){
       const s=db(),method=a.method&&s.get('ImpactMethod',a.method);
       return {sets:a.target?.type==='ProductSystem'?engine.sets(a.target.id).filter(x=>x.name):[],nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};

@@ -22,7 +22,7 @@ test('killed while saving: everything confirmed is there, and nothing half',asyn
   await first.kill();
 });
 test('killed during an import, a new database or a backup: no half database and no half backup',async t=>{
-  const dir=temp();t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}));const {default:JSZip}=await import('jszip'),zip=new JSZip();for(let i=0;i<30000;i++)zip.file('parameters/q'+i+'.json',JSON.stringify({'@type':'Parameter','@id':'q'+i,name:'q'+i,parameterScope:'GLOBAL_SCOPE',isInputParameter:true,value:i,description:'x'.repeat(300)}));
+  const dir=temp();t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}));const {default:JSZip}=await import('jszip'),zip=new JSZip();for(let i=0;i<60000;i++)zip.file('parameters/q'+i+'.json',JSON.stringify({'@type':'Parameter','@id':'q'+i,name:'q'+i,parameterScope:'GLOBAL_SCOPE',isInputParameter:true,value:i,description:'x'.repeat(300)}));
   const data=await zip.generateAsync({type:'nodebuffer'});let p=await program(dir);await p.call('db.create',{name:'Work',content:'demo'});await p.call('operations',{operations:[{op:'create_flow',key:'a',name:'mine',flowType:'product'}]});
   for(const into of [true,false]){
     const {id}=await p.call('file.start');await p.call('/file?id='+id,data,{'X-Name':'big.zip'});await p.call('file.open',{id,into,mode:'keep'});let seen;for(let i=0;i<200;i++){seen=await p.call('file.view',{id});if(seen.done>2000||seen.state!=='running')break;await wait(10);}

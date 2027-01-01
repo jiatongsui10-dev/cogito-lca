@@ -1,10 +1,10 @@
-import {ui,L,E,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
+import {ui,L,E,excel,faultText,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
 import {online} from './online.js';
 import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase,commands} from './app.js';
 import {glide} from './motion.js';
 import {removeButton} from './forms.js';
 import {follow} from './analysis.js';
-import {exportFile,choose,openFiles} from './files.js';
+import {exportFile,choose,openFiles,libraryTable} from './files.js';
 import {compare,team,openShared} from './team.js';
 
 // Everything that concerns a database as a whole.
@@ -19,7 +19,6 @@ async function changed(text,batch){
   await refresh();reloadTabs();
   toast(text,batch&&{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch});await refresh();reloadTabs();})});
 }
-const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows});save(name+'.xlsx',new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));};
 
 const parts={
   databases:[['Databases','数据库'],databases],tables:[['Tables','数据表'],tables],check:[['Check','检查'],check],
@@ -54,6 +53,7 @@ async function databases(at,s,tab){
         const g=E('input',{value:r.folder,maxLength:80,placeholder:L('No group','未分组')}),x=dialog(L('Group of ','分组：')+r.name,field(L('Group','分组'),g,folders.filter(Boolean).join(', ')),[button(L('Save','保存'),attempt(async()=>{await call('db.folder',{name:r.name,folder:g.value});x.close();await again();}),'primary')]);g.focus();}),
       act(L('Compact','压缩'),async()=>{toast(L('Working…','处理中…'));const k=await call('db.compact',{name:r.name});await again();toast(L('Now '+size(k.after)+', before '+size(k.before),'现为 '+size(k.after)+'，原为 '+size(k.before)));}),
       act(L('Backups','备份'),()=>backups(r)),
+      r.libraries?.length&&act(L('Libraries','库'),()=>{const x=dialog(L('Libraries in ','库：')+r.name,libraryTable(r.libraries),[button(L('Close','关闭'),()=>x.close(),'primary')]);}),
       r.open&&act(L('Save as .zolca','另存为 .zolca'),()=>exportFile('zolca')),
       act(L('Delete','删除'),async()=>{
         if(r.open)clean();const sure=E('input',{placeholder:r.name,'aria-label':L('Name of the database','数据库名称')}),go=working(L('Delete for good','永久删除'),async()=>{await call('db.remove',{name:r.name});x.close();if(r.open){dropTabs(t=>t!==tab);resetAssistant();}await again();if(r.open)home();},'primary');
@@ -115,6 +115,7 @@ const texts={
   'flow-property':['The flow does not have this quantity','该流没有此流属性'],unit:['The unit does not fit the quantity','单位与流属性不符'],amount:['The amount is not a number','数量不是数值'],formula:['A formula cannot be calculated','公式无法计算'],parameter:['A parameter name is not valid or is used twice','参数名称无效或重复'],
   allocation:['An allocation factor for a product or input that is not there','分配因子指向不存在的产品或交换'],'allocation-sum':['The allocation factors do not add up to 1','分配因子之和不为 1'],'allocation-none':['Several products and no allocation','多产品过程未设分配'],'no-unit':['No single reference unit','没有唯一的参考单位'],
   'bad-factor':['A conversion factor is not positive','换算系数不是正数'],'no-property':['No single reference quantity','没有唯一的参考流属性'],supplier:['The chosen supplier does not make this product','指定的供应过程不供应该产品'],link:['A supplier link does not fit','供应链接有误'],set:['No single baseline parameter set','没有唯一的基准参数集'],
+  uncertainty:['A distribution is not possible','不确定性分布无效'],'uncertainty-kind':['An unknown kind of distribution, which has no effect','未知的分布类型，不起作用'],
   'double-factor':['Two factors for the same flow and place','同一流和地点有两个因子'],'double-name':['Two have the same name','名称重复'],'both-sides':['Used as an input and as an output','既作输入又作输出']
 };
 function check(at,s){
@@ -124,8 +125,8 @@ function check(at,s){
     fill(out,r.stopped&&E('p','warn-note',L('Stopped after '+r.checked.toLocaleString()+' of '+r.total.toLocaleString()+' data sets','已停止，检查了 '+r.checked.toLocaleString()+' / '+r.total.toLocaleString()+' 个数据集')),
       E('p',{role:'status'},E('strong',{},codes.length?L(r.errors.toLocaleString()+' errors, '+r.warnings.toLocaleString()+' warnings',r.errors.toLocaleString()+' 个错误，'+r.warnings.toLocaleString()+' 个警告'):L('Nothing found','没有发现问题')),L(' in '+r.checked.toLocaleString()+' data sets','，共检查 '+r.checked.toLocaleString()+' 个数据集')),
       !!codes.length&&E('div','row filters',field(L('Show','显示'),select([['',L('Everything','全部')],...codes.map(c=>[c,two(texts[c])+' ('+r.counts[c].toLocaleString()+')'])],wanted,e=>{s.code=e.target.value;show(r);})),
-        button(mark('download','Excel'),attempt(()=>excel(L('Check','检查'),[[L('Level','级别'),L('Finding','问题'),L('Detail','详情'),L('Type','类型'),L('Name','名称'),'ID'],...r.findings.map(f=>[f.level==='error'?L('Error','错误'):L('Warning','警告'),two(texts[f.code]),f.detail||'',kindName(f.type),f.name,f.id])])))),
-      !!rows.length&&table([L('Level','级别'),L('Finding','问题'),L('Data set','数据集')],rows.slice(0,500).map(f=>E('tr',{},E('td',f.level==='error'?'bad':'faded',f.level==='error'?L('Error','错误'):L('Warning','警告')),E('td',{},two(texts[f.code]),f.detail&&E('small','block',say(f.detail))),E('td',{},link(f.type,f.id,f.name),E('small','block',kindName(f.type)))))),
+        button(mark('download','Excel'),attempt(()=>excel(L('Check','检查'),[[L('Level','级别'),L('Finding','问题'),L('Detail','详情'),L('Type','类型'),L('Name','名称'),'ID',L('Place','位置'),L('Field','字段'),L('Value','原值'),L('Reason','原因')],...r.findings.map(f=>[f.level==='error'?L('Error','错误'):L('Warning','警告'),two(texts[f.code]),f.detail||'',kindName(f.type),f.name,f.id,f.at||'',f.field||'',f.value||'',f.reason?faultText(f):''])])))),
+      !!rows.length&&table([L('Level','级别'),L('Finding','问题'),L('Data set','数据集')],rows.slice(0,500).map(f=>E('tr',{},E('td',f.level==='error'?'bad':'faded',f.level==='error'?L('Error','错误'):L('Warning','警告')),E('td',{},two(texts[f.code]),f.detail&&E('small','block',say(f.detail)+(f.reason?' – '+faultText(f):''))),E('td',{},link(f.type,f.id,f.name),E('small','block',kindName(f.type)))))),
       rows.length>500&&E('p','note',L('The first 500 are shown. The Excel file holds more.','仅显示前 500 条，Excel 文件包含更多。')));
   };
   let stop=false;const halt=button(L('Stop','停止'),()=>{stop=true;});

@@ -706,3 +706,22 @@ textarea.equation{min-height:44px}
 .opening{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--canvas);pointer-events:none}
 .opening svg{width:112px;height:112px;overflow:visible}
 .opening path{fill:none;stroke:var(--ink);stroke-width:4.2;stroke-linecap:round}
+
+/* Ranges over several parameters, and trial draws of a distribution. */
+.ranges select{max-width:340px}.ranges input{width:130px}
+.scan .state,.crossed .state{margin-left:6px}
+.crossed thead th,.scan thead th{white-space:nowrap}
+.trial{margin:2px 0 14px;padding:12px 14px 2px;border:1px solid var(--line);border-radius:10px}
+.trial[hidden]{display:none}
+.quantiles{margin:6px 0 10px}
+.ranges{margin-bottom:12px}.ranges+.setup>.note{margin:0 0 20px}.ranges+.setup>.field{flex:0 1 210px}.ranges+.setup>.btn{margin-bottom:14px}
+.trial .setup>.field{flex:0 1 190px}
+.ranges{width:auto;min-width:min(820px,100%)}
+.assign th:last-child{width:46%}.assign select{width:100%}
+
+/* Words that fit, below the line of the cursor. */
+.code-box{position:relative}.code-box>.code{width:100%}
+.words{position:absolute;z-index:5;min-width:170px;max-height:190px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--raised);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.14);font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.words li{padding:2px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}.words li[aria-selected=true]{background:var(--soft)}
+.finding .use{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.finding small.block{white-space:pre-wrap;overflow-wrap:anywhere}
+.risk-tag{margin-left:8px;font-size:12px;color:var(--ink2);white-space:nowrap}.chain{margin:6px 0 12px}

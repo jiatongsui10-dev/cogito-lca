@@ -6,7 +6,7 @@ import {Engine} from './engine.mjs';
 const word=/[\p{L}_$][\p{L}\p{N}_$]*/gu;
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
 const spreads=['geomMean','mean','sd','minimum','mode','maximum'];
-const scaled=(u,k)=>u&&Object.fromEntries(Object.entries(u).map(([n,v])=>[n,spreads.includes(n)&&Number.isFinite(v)?v*k:v]));
+export const scaled=(u,k)=>u&&Object.fromEntries(Object.entries(u).map(([n,v])=>[n,spreads.includes(n)&&Number.isFinite(v)?v*k:v]));
 const times=(formula,k)=>'('+formula+')*'+(k<0?'('+k+')':k);
 
 // Runs one change over all objects that name one of the IDs. Only what changes is written, as one step.
