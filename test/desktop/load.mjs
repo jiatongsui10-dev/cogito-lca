@@ -20,6 +20,8 @@ if(process.type==='browser'){
     console.log(bad+' of '+times+' failed');app.exit(Math.min(bad,100));
   }).catch(e=>{console.error(e);app.exit(101);});
 }else{
+  // LOAD_FLAGS holds V8 flags to compare, such as "--no-concurrent-recompilation --single-threaded-gc".
+  if(process.env.LOAD_FLAGS){const {setFlagsFromString}=await import('node:v8');for(const f of process.env.LOAD_FLAGS.split(' '))setFlagsFromString(f);}
   const [dir,name,kind]=process.argv.slice(2),say=m=>process.parentPort.postMessage(m);
   try{
     const {startServer}=await import('../../src/server.mjs'),s=await startServer({dir});
