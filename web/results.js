@@ -3,7 +3,8 @@ import {draw as drawLine,enter,motion,glide,morph} from './motion.js';
 import {app,open,refresh,askAssistant} from './app.js';
 import {comparison} from './compare.js';
 import {coverage} from './coverage.js';
-import {pictures,everyProcess,places,byGroup,weighted,people,dataQuality,distribution,follow,lineChart} from './analysis.js';
+import {rangePanel} from './range.js';
+import {pictures,everyProcess,places,byGroup,weighted,people,dataQuality,distribution,follow} from './analysis.js';
 
 const signed=v=>(v>0?'+':'')+percent(v);
 // A supplier can be a process, another product system or a stored result. Results have no page of their own yet.
@@ -134,7 +135,7 @@ export async function calculation(tab,{target}={}){
         else if(view==='sankey')body=await sankey(args,setup,title);
         else if(view==='all')body=await everyProcess(args,{reach,name:title});
         else if(view==='places')body=await places(args,{bars,name:title});
-        else if(view==='groups')body=await byGroup(args,{bars,name:title,groups:r.has.groups,setup});
+        else if(view==='groups')body=await byGroup(args,{bars,name:title,groups:r.has.groups,setup,reach});
         else if(view==='weighted')body=weighted(r.nw,r.impacts);
         else if(view==='quality')body=await dataQuality(args,{setup,reach});
         else if(view==='social')body=await people(args,{reach,name:r.target.name});
@@ -281,7 +282,7 @@ export async function scenarios(tab){
 }
 export async function sensitivityView(tab,{setup,name,category,impacts:given,costs}){
   const impacts=[...given,...(costs?[{id:'cost:net',name:L('Life cycle costs','生命周期成本'),unit:costs.currency}]:[])];if(!impacts.some(i=>i.id===category))category=impacts[0]?.id;
-  const page=tab.node,out=E('div',{}),mc=E('div',{}),span=E('div',{}),kept=tab.kept=tab.relabel&&tab.kept||{step:.1,runs:1000,category,pins:[],range:{key:'',from:'',to:'',steps:11}};let chosen=kept.category;
+  const page=tab.node,out=E('div',{}),mc=E('div',{}),span=E('div',{}),kept=tab.kept=tab.relabel&&tab.kept||{step:.1,runs:1000,category,pins:[],range:{list:[],steps:11,combine:false}};let chosen=kept.category;
   const step=select([[.05,'±5%'],[.1,'±10%'],[.2,'±20%'],[.5,'±50%']],kept.step,e=>{kept.step=+e.target.value;}),runs=E('input',{type:'number',min:10,max:100000,value:kept.runs,onchange:e=>{kept.runs=+e.target.value;}}),seed=E('input',{type:'number',min:0,step:1,value:kept.seed??1,onchange:e=>{kept.seed=+e.target.value;}});
   const unit=()=>impacts.find(i=>i.id===chosen).unit;
   const go=button(L('Vary parameters','逐项改变参数'),attempt(async()=>{
@@ -319,19 +320,11 @@ export async function sensitivityView(tab,{setup,name,category,impacts:given,cos
       ...[changedNote(r),r.failed===r.runs?E('p','finding error',L('No run has a result, so there are no statistics.','没有任何一次模拟得出结果，因此无法给出统计量。')):r.partial+r.failed>0&&E('p','finding warning',L('The statistics below are not reliable: '+(r.partial?r.partial+' runs are incomplete, for example because a stored value replaced a formula that failed. They are included. ':'')+(r.failed?r.failed+' runs failed and are missing. ':'')+'Check the distributions and formulas.','以下统计量不可靠：'+(r.partial?r.partial+' 次模拟不完整（例如公式失败后采用了存储的数值），仍计入统计。':'')+(r.failed?r.failed+' 次模拟失败，未计入。':'')+'请检查分布和公式。')),...r.problems.slice(0,8).map(p=>problemLine(p,L(p.runs+' runs',p.runs+' 次'))),r.unusable&&E('div','finding warning',E('p',{},L(r.unusable.length+(r.unusable.length===1?' distribution cannot be used, so its':' distributions cannot be used, so their')+' stored value counts in every run:',r.unusable.length+' 个分布无效，每次模拟均采用存储的数值：')),E('ul','problems',r.unusable.slice(0,8).map(f=>E('li',{},[f.owner?.name,f.at].filter(Boolean).join(' · ')+': '+f.field+' = '+f.value+' ('+faultText(f)+')'))))].filter(Boolean),
       E('div','scroll',table),chart,button(L('Export every run as CSV','导出每次模拟为 CSV'),attempt(async()=>save(name+' Monte Carlo.csv',csv((await call('runs.export',{id:kept.run})).rows))),'small'));draw();
   }
-  const o=kept.range,params=await call('parameters',{target:setup.target}),limits=[E('input',{type:'number',step:'any',value:o.from,onchange:e=>{o.from=e.target.value;}}),E('input',{type:'number',step:'any',value:o.to,onchange:e=>{o.to=e.target.value;}})];
-  const choose=key=>{o.key=key;const v=setup.parameters?.[key]??params.find(p=>p.key===key)?.value??0;limits[0].value=o.from=+(v*.5).toPrecision(6);limits[1].value=o.to=+(v*1.5||1).toPrecision(6);};
-  if(!o.key&&params.length)choose(params[0].key);
-  const vary=button(L('Calculate the range','计算范围'),()=>{if(o.from===''||o.to===''){span.replaceChildren(E('p','finding error',L('Enter the first and the last value','请输入起始值和结束值')));return;}running(span,'range',()=>({...setup,ranges:[{key:o.key,from:+o.from,to:+o.to}],steps:+o.steps}),r=>{kept.ranged=r;showRange(r);})();},'primary');
-  function showRange(r){
-    const p=r.parameters[0],shown=E('div',{}),draw=id=>{kept.series=id;const c=lineChart(r,id);fill(shown,c,c.tagName==='svg'&&pictures(c,name+' '+p.name));},bad=r.rows.filter(x=>x.error).length,part=r.rows.filter(x=>x.problems),why=new Map(part.flatMap(x=>x.problems.map(p=>[problemText(p),p]))),id=r.series.some(s=>s.id===kept.series)?kept.series:r.series.some(s=>s.id===chosen)?chosen:r.series[0]?.id;
-    fill(span,changedNote(r),r.series.length>0&&field(L('Impact category','影响类别'),select(r.series.map(s=>[s.id,rowName(s)]),id,e=>draw(e.target.value))),bad>0&&E('p','finding warning',L(bad+' steps could not be calculated: ',bad+' 步无法计算：')+say(r.rows.find(x=>x.error).error)),part.length>0&&E('p','finding warning',L(part.length+' of '+r.rows.length+' steps are incomplete. Their points are hollow in the chart, and the CSV file names the reasons.',r.rows.length+' 步中有 '+part.length+' 步不完整，图中以空心点标出，CSV 文件列出原因。')),[...why.values()].slice(0,8).map(p=>problemLine(p)),shown,
-      button(L('Export CSV','导出 CSV'),()=>save(name+' '+p.name+'.csv',csv([[p.name+(p.process?' ('+p.process+')':''),...r.series.flatMap(s=>[s.name+' ('+s.unit+')',s.name+': status']),'Problems'],...r.rows.map(x=>[x.parameters[p.key],...r.series.flatMap(s=>[x.values[s.id]??'',x.error?'failed':x.status[s.id]]),x.error||(x.problems||[]).map(p=>[p.category,p.flow,p.text||p.code,p.where.map(w=>w.name).join('/')].filter(Boolean).join(' | ')).join('; ')])])),'small'));if(id)draw(id);span.querySelector('select')?.closest('label,.field')?.classList.add('narrow');
-  }
+  const params=await call('parameters',{target:setup.target}),ranges=rangePanel({params,kept,setup,name,running,span,series:()=>chosen,rowName,changedNote,problemLine,problemText}),vary=ranges.go;
   page.replaceChildren(E('h1',{},name),E('h2',{},L('Sensitivity','敏感性')),E('div','setup few',field(L('Impact category','影响类别'),select(impacts.map(i=>[i.id,i.name]),chosen,e=>{chosen=kept.category=e.target.value;go.click();})),field(L('Step','变化幅度'),step),go),out,
-    ...(params.length?[E('h2',{},L('Range of one parameter','单个参数的范围')),E('div','setup few',field(L('Parameter','参数'),select(params.map(p=>[p.key,p.name+(p.process?' · '+p.process:'')]),o.key,e=>choose(e.target.value))),field(L('From','从'),limits[0]),field(L('To','到'),limits[1]),field(L('Steps','步数'),E('input',{type:'number',min:2,max:1000,value:o.steps,onchange:e=>{o.steps=+e.target.value;}})),vary),span]:[]),
+    ...(params.length?[E('h2',{},L('Range of parameters','参数范围')),ranges.node,span]:[]),
     E('h2',{},L('Uncertainty','不确定性')),E('div','setup few',field(L('Runs','次数'),runs),field(L('Seed','随机种子'),seed),simulate),pins,mc);
-  paintPins();if(kept.ranged)showRange(kept.ranged);
+  paintPins();if(kept.ranged)ranges.show(kept.ranged,kept.rangeRun);
   if(kept.uncertainty)showRuns(kept.uncertainty);
   if(kept.sensitivity)showSensitivity(kept.sensitivity);else go.click();
 }

@@ -15,6 +15,8 @@ import {withNames,units,copyOf,folderMoves,currencyMoves,sharedProperties,alloca
 import {importObjects} from './core/exchange-zip.mjs';
 import {automatic,settle as keepLinks} from './core/links.mjs';
 import {Runs} from './core/runs.mjs';
+import {trial} from './core/trial.mjs';
+import {rangeSheets} from './core/range.mjs';
 import {Desk,copyFile} from './core/desk.mjs';
 import {nodes,inputs,suppliers} from './core/model.mjs';
 import {record,compare,sheets,systemFacts} from './core/projects.mjs';
@@ -481,11 +483,12 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     'runs.start':a=>{db();if(a.kind==='optimise')settleStudy(a.args.study);if(!['uncertainty','range','validate','optimise','dynamics'].includes(a.kind))throw invalid('Unknown simulation');return runs.start(a.kind,file(name),a.args);},
     'runs.view':a=>runs.view(a.id),
     'runs.stop':a=>{runs.stop(a.id);return {};},
+    async 'range.excel'(a){const r=runs.need(a.id).result;if(!r?.steps)throw invalid('This simulation is no longer in memory. Run it again.');const t=db().get(a.setup?.target?.type,a.setup?.target?.id);return {data:(await workbook(rangeSheets(r,{name:String(a.name||''),setup:{...a.setup,target:{...a.setup?.target,name:t?.name},methodName:a.setup?.method&&store.get('ImpactMethod',a.setup.method)?.name}}))).toString('base64')};},
     'runs.export'(a){const r=runs.need(a.id).result;if(!r?.rows[0]?.values)throw invalid('This simulation is no longer in memory. Run it again.');
       // A run that failed has no values. One that used stored values has them and says why.
       const marks=new Map(r.marks.map(([n,status,at])=>[n,[status,at.map(k=>{const p=r.problems[k];return [p.category,p.flow,p.text||p.code,p.where.map(x=>x.name).join('/')].filter(Boolean).join(' | ');}).join('; ')]]));
       return {rows:[['Run','Status',...r.rows.map(x=>x.name+(x.process?', '+x.process+' ('+x.part+')':'')+' ('+x.unit+')'),'Problems'],...r.rows[0].values.map((_,i)=>{const [status,why]=marks.get(i+1)||['valid',''];return [i+1,status,...r.rows.map(x=>x.values[i]??''),why];})]};},
-    parameters:a=>ask('parameters',a.target),
+    parameters:a=>ask('parameters',a.target),trial,
     'calculate.options'(a){
       const s=db(),method=a.method&&s.get('ImpactMethod',a.method);
       return {sets:a.target?.type==='ProductSystem'?engine.sets(a.target.id).filter(x=>x.name):[],nw:(method&&method.nwSets||[]).map(x=>({id:x['@id'],name:x.name}))};

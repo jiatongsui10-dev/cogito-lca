@@ -64,7 +64,7 @@ export function processFields(page,o,touch,{flows,review,places={}},tab){
     const keys=['uncertainty','baseUncertainty','costValue','costFormula','currency','dqEntry','location','evidence'],draft=structuredClone(Object.fromEntries(keys.map(k=>[k,e[k]]).filter(x=>x[1]!==undefined&&x[1]!==null)));
     const system=await dqSystem(o.exchangeDqSystem).catch(()=>null),currencies=await call('list',{type:'Currency'}),proof=draft.evidence||{},nothing=()=>{};
     if(!draft.currency&&currencies.length)draft.currency=refOf('Currency',currencies[0]);
-    const unsure=uncertaintyFields(draft,e.amount),each=E('small',{}),price=formulaInput(draft,'costValue','costFormula',()=>shownPrice()),shownPrice=()=>{each.textContent=Number.isFinite(draft.costValue)&&!draft.costFormula&&e.amount?number(draft.costValue/e.amount)+' '+(draft.currency?.name||'')+' / '+(e.unit?.name||''):'';};shownPrice();
+    const unsure=uncertaintyFields(draft,e.amount,e.unit?.name),each=E('small',{}),price=formulaInput(draft,'costValue','costFormula',()=>shownPrice()),shownPrice=()=>{each.textContent=Number.isFinite(draft.costValue)&&!draft.costFormula&&e.amount?number(draft.costValue/e.amount)+' '+(draft.currency?.name||'')+' / '+(e.unit?.name||''):'';};shownPrice();
     const spread=E('p','note'),showSpread=()=>{spread.textContent=system?.hasUncertainties&&draft.dqEntry?L('Geometric standard deviation from these scores: ','由评分得到的几何标准差：')+number(dqSpread(system,draft.dqEntry,draft.baseUncertainty)):'';};showSpread();
     const d=dialog(e.flow.name,[
       E('h3',{},L('Uncertainty','不确定性')),unsure,

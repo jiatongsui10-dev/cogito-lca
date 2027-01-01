@@ -8,6 +8,8 @@ import {demo,seed} from '../src/core/sample.mjs';
 import {grouped,processes,quality,sankey,social} from '../src/core/analysis.mjs';
 import {dataSet,matrices,resultWorkbook} from '../src/core/export.mjs';
 import {Runs} from '../src/core/runs.mjs';
+import {rangeSheets} from '../src/core/range.mjs';
+import {trial} from '../src/core/trial.mjs';
 
 const near=(a,b,t=1e-9)=>assert.ok(Math.abs(a-b)<=t*Math.max(1e-3,Math.abs(b)),a+' ≠ '+b);
 const ref=(type,id)=>({'@type':type,'@id':id});
@@ -77,4 +79,25 @@ test('ranges and simulations, also next to the app',async()=>{
   const v=await wait(a.id,ended);assert.equal(v.state,'done');assert.deepEqual(v.result.rows.map(x=>x.mean),new Engine(s).uncertainty({...own,runs:300}).rows.map(x=>x.mean));assert.equal(v.result.rows[0].values,undefined);assert.equal(runs.need(a.id).result.rows[0].values.length,300);
   const b=runs.start('uncertainty',file,{...own,runs:100000});await wait(b.id,v=>v.done>20);runs.stop(b.id);const w=await wait(b.id,ended);assert(w.result.runs>20&&w.result.runs<100000);
   assert.equal((await wait(runs.start('uncertainty',file,{...own,runs:1}).id,ended)).error,'Choose 10 to 100,000 runs');runs.close();s.close();
+});
+
+test('several parameters at once: first, middle and last step equal single calculations',()=>{
+  const {s,e}=chain();s.write({'@type':'Parameter','@id':'g',name:'g',parameterScope:'GLOBAL_SCOPE',isInputParameter:true,value:2});
+  const b=s.get('Process','B');b.exchanges.find(x=>x.internalId===2).amountFormula='g';s.write(b);
+  const at=(k,g)=>e.calculate({...args,parameters:{'A::k':k,'g':g}}).impacts[0].amount,ranges=[{key:'A::k',from:0,to:4},{key:'g',from:1,to:.3}];
+  // By hand: 2.5 kg of a, 7.5 kg of b, so 10·(0.5+2.5k+7.5g).
+  for(const [k,g] of [[0,1],[2,.65],[4,.3]])near(at(k,g),10*(.5+2.5*k+7.5*g));
+  const t=e.range({...args,ranges,steps:5});assert.equal(t.count,5);for(const i of [0,2,4])near(t.rows[i].values.c,10*(.5+2.5*i+7.5*(1-.7*i/4)));assert.equal(t.rows[4].parameters['g'],.3);
+  const c=e.range({...args,ranges,steps:3,combine:true});assert.equal(c.rows.length,9);assert.deepEqual(c.rows.slice(0,4).map(r=>r.parameters['A::k']),[0,0,0,2]);for(const r of c.rows)near(r.values.c,10*(.5+2.5*r.parameters['A::k']+7.5*r.parameters['g']));
+  assert.throws(()=>e.range({...args,ranges:[ranges[0],ranges[0]]}),/twice/);assert.throws(()=>e.range({...args,ranges,steps:50,combine:true}),/2,500 combinations/);
+  const [set,steps,bad]=rangeSheets(t,{name:'System',setup:{target:{name:'System'}}});assert.equal(steps.rows.length,6);assert.deepEqual(steps.rows[5].slice(0,3),[5,4,.3]);near(steps.rows[5][3],10*(.5+10+2.25));assert(set.rows.some(r=>r[0]==='g'&&r[1]===2&&r[2]===1&&r[3]===.3));assert.equal(bad.name,'Problems');
+});
+test('processes without a group are listed',()=>{
+  const {s,e}=chain(),o=s.get('ProductSystem','s');o.analysisGroups=[{name:'Mine',processes:[ref('Process','A')]},{name:'Empty',processes:[]}];s.write(o);
+  const g=e.groups({result:e.calculate(args).id,category:'c'});assert.equal(g.left,1);assert.equal(g.open[0].name,'Process B');near(g.open[0].direct,150);near(g.rows.reduce((a,r)=>a+r.amount,0),180);
+});
+test('trial draws of a distribution',()=>{
+  const normal={distributionType:'NORMAL_DISTRIBUTION',mean:1,sd:1},t=trial({uncertainty:normal,value:1,from:0,to:2});near(t.mean,1,.05);near(t.sd,1,.05);assert(Math.abs(t.flipped-.1587)<.02&&Math.abs(t.above-.1587)<.02&&t.below===t.flipped);assert.equal(t.histogram.counts.reduce((a,b)=>a+b),5000);
+  assert.deepEqual(trial({uncertainty:normal,value:1}),trial({uncertainty:normal,value:1}));assert.equal(trial({uncertainty:normal,value:-1}).flipped>.8,true);
+  assert.equal(trial({uncertainty:{distributionType:'UNIFORM_DISTRIBUTION',minimum:3,maximum:1},value:2}).fault.reason,'order');
 });

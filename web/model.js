@@ -2,10 +2,10 @@ import {L,E,call,button,field,select,number,toast,attempt,dialog,picker,say,mark
 import {open} from './app.js';
 import {refOf,line,head,grid,removeButton,numeric,uncertaintyButton,section} from './forms.js';
 import {saveFigure} from './figure.js';
+import {colors,groupSection} from './groups.js';
 
 // The supply chain of a product system as a diagram and as a table. Both change the same links, so they are always in step.
 const W=196,H=52,GX=116,GY=22,id=()=>crypto.randomUUID(),keyOf=l=>l.process['@id']+'|'+l.exchange.internalId;
-const colors=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
 const codes={'no-process':['Not in the database','不在数据库中'],gone:['The supplier does not supply this flow, or is missing','供应过程不供应该流或已缺失'],'no-input':['The process no longer has this input','该过程已没有此输入'],double:['Linked twice, only the first link counts','重复链接，仅第一条有效'],
   open:['No supplier','没有供应过程'],apart:['Not connected with the reference process','未与参考过程相连'],'left-out':['Left out on purpose','有意舍去']};
 const nodeKinds={ProductSystem:['Product system','产品系统'],Result:['Result','结果']};
@@ -221,16 +221,6 @@ export function modelSection(o,touch,tab){
   box.append(head(L('Supply chain','供应链')),bar,area,under,groupSection(o,()=>m,edit,tab));
   attempt(draw)();return box;
 }
-function groupSection(o,model,edit,tab){
-  return section(tab,'groups',L('Analysis groups','分析组'),(o.analysisGroups||[]).length||'',()=>{
-    const box=E('div',{}),paint=()=>fill(box,E('p','note',L('Results can be split by group. Choose a process in the diagram to add it. Everything a group needs belongs to it, up to the next group.','结果可按分析组拆分。在图中选中过程即可加入。组内过程所需的上游均计入该组，直到遇到另一组。')),
-      grid(['',L('Name','名称'),L('Processes','过程'),''],(o.analysisGroups||[]).map(g=>E('tr',{},E('td',{},E('input',{type:'color',value:g.color||'#888888','aria-label':L('Colour of ','颜色：')+g.name,onchange:e=>change(g,{color:e.target.value})})),E('td',{},E('input',{value:g.name,'aria-label':L('Name','名称'),onchange:e=>change(g,{name:e.target.value.trim()})})),
-        E('td',{},g.processes.map(p=>p.name).join(', ')),E('td',{},removeButton(g.name,()=>{edit(()=>{o.analysisGroups=o.analysisGroups.filter(x=>x!==g);});paint();})))),'groups')||E('p','note',L('No groups yet','暂无分析组'))),
-      change=(g,x)=>{edit(()=>{o.analysisGroups=o.analysisGroups.map(y=>y===g?{...g,...x}:y);});paint();};
-    paint();return box;
-  });
-}
-
 // Parameter sets: several sets of values for one system. One of them is the baseline.
 export function parameterSets(o,touch,tab){
   return section(tab,'sets',L('Parameter sets','参数集'),(o.parameterSets||[]).length||'',note=>{

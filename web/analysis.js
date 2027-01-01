@@ -39,13 +39,13 @@ export async function places(args,{bars,name}){
     bars(rows.slice(0,40).map(x=>({label:x.label||L('No place','无地点'),note:x.code||'',amount:x.amount})),r.total,r.unit,rows.slice(40).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('places','地点')));
 }
 const table2=(r,name)=>button(L('Export CSV','导出 CSV'),()=>save(name+'.csv',csv([['Name','Amount','Unit'],...r.rows.map(x=>[x.label,x.amount,r.unit]),['Total',r.total,r.unit]])),'small');
-export async function byGroup(args,{bars,name,groups,setup}){
+export async function byGroup(args,{bars,name,groups,setup,reach}){
   const box=E('div',{}),list=E('div',{}),kinds=[['category',L('Process category','过程分类')],['tag',L('Tag','标签')],...(groups?[['group',L('Analysis group of the system','产品系统的分析组')]]:[])];
   if(!kinds.some(([k])=>k===setup.group))setup.group='category';
   const load=attempt(async()=>{
     const r=await call('grouped',{...args,by:setup.group});
     fill(list,r.overlap&&E('p','note',L('A process with several tags counts in each of them.','带有多个标签的过程会在每个标签中计入。')),setup.group==='group'&&E('p','note',L('A process without a group counts for the group that it supplies.','未分组的过程计入其所供应的组。')),
-      bars(r.rows.slice(0,60).map(x=>({label:x.label||(setup.group==='tag'?L('No tag','无标签'):L('No category','无分类')),amount:x.amount})),r.total,r.unit,setup.group==='tag'?0:r.rows.slice(60).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('groups','分组')));
+      bars(r.rows.slice(0,60).map(x=>({label:x.label||(setup.group==='tag'?L('No tag','无标签'):L('No category','无分类')),amount:x.amount})),r.total,r.unit,setup.group==='tag'?0:r.rows.slice(60).reduce((s,x)=>s+x.amount,0)),table2(r,name+' '+L('groups','分组')),setup.group==='group'&&r.left>0&&E('details',{},E('summary',{},L('Processes without a group','未分组的过程')+' '+r.left.toLocaleString()),table([plain(L('Process','过程')),num(L('Direct','直接')),num('%')],r.open.map(x=>E('tr',{},E('td',{},reach?reach(x.type,x.process,x.name):x.name,E('small',{},x.location||'')),E('td','num',number(x.direct)+' '+r.unit),E('td','num share',part(x.direct,r.total))))),r.left>r.open.length&&E('p','note',L('The '+r.open.length+' with the largest direct values are shown.','仅显示直接数值最大的 '+r.open.length+' 个。'))));
   });
   box.append(E('div','row filters',field(L('Group by','分组依据'),select(kinds,setup.group,e=>{setup.group=e.target.value;load();}))),list);await load();return box;
 }

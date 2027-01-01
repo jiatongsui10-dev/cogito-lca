@@ -706,3 +706,15 @@ textarea.equation{min-height:44px}
 .opening{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--canvas);pointer-events:none}
 .opening svg{width:112px;height:112px;overflow:visible}
 .opening path{fill:none;stroke:var(--ink);stroke-width:4.2;stroke-linecap:round}
+
+/* Ranges over several parameters, and trial draws of a distribution. */
+.ranges select{max-width:340px}.ranges input{width:130px}
+.scan .state,.crossed .state{margin-left:6px}
+.crossed thead th,.scan thead th{white-space:nowrap}
+.trial{margin:2px 0 14px;padding:12px 14px 2px;border:1px solid var(--line);border-radius:10px}
+.trial[hidden]{display:none}
+.quantiles{margin:6px 0 10px}
+.ranges{margin-bottom:12px}.ranges+.setup>.note{margin:0 0 20px}.ranges+.setup>.field{flex:0 1 210px}.ranges+.setup>.btn{margin-bottom:14px}
+.trial .setup>.field{flex:0 1 190px}
+.ranges{width:auto;min-width:min(820px,100%)}
+.assign th:last-child{width:46%}.assign select{width:100%}

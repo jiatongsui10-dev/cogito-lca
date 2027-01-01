@@ -415,15 +415,17 @@ export class Engine{
     const matrix=new Matrix(n,b.columns,this.halt),d=new Float64Array(n);d[0]=b.demand;
     const forward=matrix.solve(d);
     const direction=this.directions(b),intensity=categories.map(c=>this.intensity(c,b,direction));
-    const upstream=intensity.map(g=>matrix.solve(g,true).x);
-    const impacts=categories.map((c,k)=>{
-      let amount=0;for(let j=0;j<n;j++)amount+=intensity[k][j]*forward.x[j];
-      return {id:c.id,name:c.name,unit:c.unit,amount,check:upstream[k][0]*b.demand};
-    });
-    // The same total reached two ways: summed over all processes, and carried up the supply chain to the product.
-    const scale=k=>{let s=0;for(let j=0;j<n;j++)s+=Math.abs(intensity[k][j]*forward.x[j]);return s||1;};
-    const gap=Math.max(0,...impacts.map((r,k)=>Math.abs(r.amount-r.check)/scale(k)));
-    if(gap>1e-6)throw invalid('The result failed its internal check and is not shown');
+    const impacts=categories.map((c,k)=>{let amount=0;for(let j=0;j<n;j++)amount+=intensity[k][j]*forward.x[j];return {id:c.id,name:c.name,unit:c.unit,amount};});
+    // The same totals reached two ways: summed over all processes, and carried up the supply chain to the product. One sum of all categories,
+    // each in parts of its own size, takes one solution instead of one for each category.
+    const scale=intensity.map(g=>{let s=0;for(let j=0;j<n;j++)s+=Math.abs(g[j]*forward.x[j]);return Number.isFinite(s)&&s||1;}),failed=()=>invalid('The result failed its internal check and is not shown'),sound=intensity.map((g,k)=>k).filter(k=>Number.isFinite(impacts[k].amount)),all=new Float64Array(n);
+    for(const k of sound){const g=intensity[k];for(let j=0;j<n;j++)all[j]+=g[j]/scale[k];}
+    const gap=sound.length?Math.abs(sound.reduce((a,k)=>a+impacts[k].amount/scale[k],0)-matrix.solve(all,true).x[0]*b.demand):0;
+    if(gap>1e-6)throw failed();
+    // What one unit of each product causes with its supply chain. Only the contributions need it, so it is worked out when a category is first looked at.
+    const upstream=[];intensity.forEach((g,k)=>Object.defineProperty(upstream,k,{enumerable:true,configurable:true,get(){
+      const {x}=matrix.solve(g,true);if(Math.abs(x[0]*b.demand-impacts[k].amount)/scale[k]>1e-6)throw failed();Object.defineProperty(upstream,k,{value:x,enumerable:true});return x;
+    }}));
     const flows=new Map();
     for(let j=0;j<n;j++)for(const x of b.bio[j]){const v=flows.get(x.flow)||0;flows.set(x.flow,v+x.value*forward.x[j]);}
     const known=new Set(categories.flatMap(c=>[...c.by.keys()]));
@@ -443,7 +445,7 @@ export class Engine{
       if(seen?.revision!==this.store.revision)this.cache.set(key,seen={revision:this.store.revision,digest:this.links(system['@id']).digest});
       if(seen.digest!==system.linksDigest)b.warnings.add('links-changed','Suppliers or processes in this product system have changed since it was saved. Save it again to accept them',{type:'ProductSystem',id:system['@id'],name:system.name});
     }
-    const hole=b.warnings.list().some(w=>holes.has(w.code)),rated=new Map(impacts.map(({check,...r},k)=>{
+    const hole=b.warnings.list().some(w=>holes.has(w.code)),rated=new Map(impacts.map((r,k)=>{
       const issues=this.gaps(categories[k],b,forward.x),broken=issues.some(i=>i.code==='factor-invalid')||!Number.isFinite(r.amount);
       return [r.id,{...r,amount:broken?null:r.amount,status:broken?'failed':issues.length||hole?'partial':'valid',issues:issues.slice(0,50),...(issues.length>50&&{more:issues.length-50})}];
     }));
@@ -530,7 +532,9 @@ export class Engine{
       const w=s.matrix.apply(free.solve(need).x);
       return {name,color:list.find(g=>g.name===name)?.color,amount:w.reduce((a,v,i)=>member[i]?a+v*q.up[i]:a,0)};
     });
-    return {total:q.up[0]*s.demand,unit:q.unit,name:q.name,rows};
+    // Which processes were left without a group, the ones with the largest direct values first.
+    const open=s.nodes.map((x,i)=>({process:x.process,type:x.type,name:x.name,location:x.location,direct:q.g[i]*s.x[i],i})).filter(x=>!member[x.i]).sort((a,b)=>Math.abs(b.direct)-Math.abs(a.direct));
+    return {total:q.up[0]*s.demand,unit:q.unit,name:q.name,rows,open:open.slice(0,100).map(({i,...x})=>x),left:open.length};
   }
   // One step of the upstream tree. path holds node numbers from the product down.
   tree({result,category,path=[0]}){
@@ -582,24 +586,28 @@ export class Engine{
     });
     return {base,status,step,rows:rows.sort((a,b)=>Math.abs(b.high-b.low)-Math.abs(a.high-a.low)),left:all.slice(60).map(({key,name,process})=>({key,name,process}))};
   }
-  // Moves one or more parameters together from their first to their last value, and gives every total at each step.
+  // Moves one or more parameters from their first to their last value, together or in every combination, and gives every total at each step.
   range(args,{progress=()=>{}}={}){
     const steps=Math.round(args.steps??11),list=args.ranges||[];
     if(!(steps>=2&&steps<=1000))throw invalid('Choose 2 to 1,000 steps');
     if(!Array.isArray(list)||!list.length||list.length>20||list.some(p=>!Number.isFinite(p.from)||!Number.isFinite(p.to)))throw invalid('Choose a parameter and its first and last value');
     const known=new Map(this.parameters(args.target).map(p=>[p.key,p]));for(const p of list)if(!known.has(p.key))throw invalid('Unknown parameter "'+p.key+'"');
+    if(new Set(list.map(p=>p.key)).size<list.length)throw invalid('A parameter is listed twice');
+    const many=!!args.combine&&list.length>1,count=many?steps**list.length:steps;if(count>2000)throw invalid('This makes '+count.toLocaleString('en-US')+' combinations. 2,000 are possible: choose fewer steps or parameters');
     const rows=[];let series=[];
-    for(let i=0;i<steps;i++){
-      const set=Object.fromEntries(list.map(p=>[p.key,p.from+(p.to-p.from)*i/(steps-1)])),row={parameters:set,values:{},status:{}};
+    for(let i=0;i<count;i++){
+      // In combinations the last parameter changes fastest. The last step is the given last value, without rounding.
+      const at=k=>many?Math.floor(i/steps**(list.length-1-k))%steps:i,value=(p,n)=>n===steps-1?p.to:p.from+(p.to-p.from)*n/(steps-1);
+      const set=Object.fromEntries(list.map((p,k)=>[p.key,value(p,at(k))])),row={parameters:set,values:{},status:{}};
       try{
         const r=this.calculate({...args,parameters:{...args.parameters,...set}});this.results.delete(r.id);
         for(const c of r.impacts){row.values[c.id]=c.amount;row.status[c.id]=c.status;}if(r.costs){row.values['cost:net']=r.costs.net;row.status['cost:net']=costStatus(r);}
         const problems=problemsOf(r);if(problems.length)row.problems=problems;
         if(!series.length)series=[...r.impacts.map(({id,name,unit})=>({id,name,unit})),...(r.costs?[{id:'cost:net',name:'Life cycle costs',unit:r.costs.currency}]:[])];
       }catch(e){if(!e.statusCode)throw e;row.error=e.message;}
-      rows.push(row);if(progress(i+1,steps)===false)break;
+      rows.push(row);if(progress(i+1,count)===false)break;
     }
-    return {parameters:list.map(p=>({...p,name:known.get(p.key).name,process:known.get(p.key).process})),series,rows};
+    return {parameters:list.map(p=>({...p,name:known.get(p.key).name,process:known.get(p.key).process,now:args.parameters?.[p.key]??known.get(p.key).value})),steps,count,...(many&&{combine:true}),series,rows};
   }
   // Without a longer limit it stops after a minute. A separate worker passes its own limit and hears of the progress.
   uncertainty(args,options){try{return this.simulate(args,options);}finally{this.halt=undefined;}}

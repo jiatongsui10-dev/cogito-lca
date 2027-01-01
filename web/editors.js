@@ -148,7 +148,7 @@ function systemFields(page,o,touch,tab){
   page.append(...o.refProcess?[said,chain,settings]:[settings,said,chain],parameterSets(o,touch,tab));
 }
 function parameterFields(page,o,touch){
-  const value=numeric(o,'value',touch,{disabled:o.isInputParameter===false}),unsure=uncertaintyFields(o,o.value);
+  const value=numeric(o,'value',touch,{disabled:o.isInputParameter===false}),unsure=uncertaintyFields(o,()=>o.value);
   const paint=()=>{value.disabled=o.isInputParameter===false;unsure.hidden=value.disabled;};
   unsure.addEventListener('input',touch);unsure.addEventListener('change',touch);paint();
   page.append(E('div','grid2',field(L('Value','数值'),value),
