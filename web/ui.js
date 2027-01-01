@@ -259,6 +259,8 @@ export function save(name,data,type='text/csv;charset=utf-8'){
   const a=E('a',{href:URL.createObjectURL(data instanceof Blob?data:new Blob(['\ufeff',data],{type})),download:name});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
+// An Excel file with one sheet.
+export const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows});save(name+'.xlsx',new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));};
 // Text that a spreadsheet would run as a formula is kept as text.
 export const csv=rows=>rows.map(r=>r.map(v=>{
   if(typeof v==='number')return String(v);

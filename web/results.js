@@ -2,6 +2,7 @@ import {L,E,faultText,call,button,field,select,number,percent,toast,attempt,pick
 import {draw as drawLine,enter,motion,glide,morph} from './motion.js';
 import {app,open,refresh,askAssistant} from './app.js';
 import {comparison} from './compare.js';
+import {coverage} from './coverage.js';
 import {pictures,everyProcess,places,byGroup,weighted,people,dataQuality,distribution,follow,lineChart} from './analysis.js';
 
 const signed=v=>(v>0?'+':'')+percent(v);
@@ -119,7 +120,7 @@ export async function calculation(tab,{target}={}){
     let seq=0;
     const paintDetail=attempt(async()=>{
       const id=category(),impact=!/^(flow|cost):/.test(id),whole=[['inventory',L('Inventory','清单')],...(r.nw?[['weighted',L('Normalised and weighted','归一化与加权')]]:[]),...(r.has.quality?[['quality',L('Data quality','数据质量')]]:[]),...(r.has.social?[['social',L('Social','社会')]]:[])];
-      const single=id?[['processes',L('By process','按过程')],['all',L('All processes','全部过程')],['tree',L('Supply chain','供应链')],['sankey',L('Sankey diagram','桑基图')],...(impact?[['flows',L('By flow','按基本流')]]:[]),['places',L('By place','按地点')],['groups',L('By group','按分组')]]:[];
+      const single=id?[['processes',L('By process','按过程')],['all',L('All processes','全部过程')],['tree',L('Supply chain','供应链')],['sankey',L('Sankey diagram','桑基图')],...(impact?[['flows',L('By flow','按基本流')],['coverage',L('Coverage','因子覆盖')]]:[]),['places',L('By place','按地点')],['groups',L('By group','按分组')]]:[];
       if(![...single,...whole].some(([k])=>k===view))view=single.length?'processes':'inventory';
       const n=++seq,entire=whole.some(([k])=>k===view),strip=(list,label)=>list.length>0&&E('div',{class:'segments',role:'group','aria-label':label},list.map(([k,t])=>E('button',{type:'button','aria-pressed':String(k===view),onclick:()=>{view=setup.view=k;paintDetail();}},t)));
       const tabs=E('div','views',strip(single,L('Views of the selected row','所选行的视图')),strip(whole,L('Views of the whole result','整个结果的视图')));
@@ -128,7 +129,8 @@ export async function calculation(tab,{target}={}){
         if(view==='processes'||view==='flows'){
           const c=await call('contributions',{...args,limit:20});
           body=view==='processes'?bars(c.processes.map(p=>({label:p.name,note:p.location,amount:p.amount,run:visit(p.type,p.process,p.name)})).filter(p=>p.amount),c.total,c.category.unit,c.rest):bars(c.flows.map(f=>({label:f.name,note:f.category,amount:f.amount,run:visit(f.type,f.id,f.name)})),c.total,c.category.unit);
-        }else if(view==='tree')body=await tree(args);
+        }else if(view==='coverage')body=await coverage(args,{reach,name:title,setup});
+        else if(view==='tree')body=await tree(args);
         else if(view==='sankey')body=await sankey(args,setup,title);
         else if(view==='all')body=await everyProcess(args,{reach,name:title});
         else if(view==='places')body=await places(args,{bars,name:title});

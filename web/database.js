@@ -1,4 +1,4 @@
-import {ui,L,E,faultText,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
+import {ui,L,E,excel,faultText,call,sheet,button,icon,field,select,number,percent,toast,attempt,dialog,ask,picker,save,kinds,basics,kindName,flowTypes,two,mark,say,fill} from './ui.js';
 import {online} from './online.js';
 import {app,open,refresh,reloadTabs,dropTabs,home,resetAssistant,newDatabase,commands} from './app.js';
 import {glide} from './motion.js';
@@ -19,7 +19,6 @@ async function changed(text,batch){
   await refresh();reloadTabs();
   toast(text,batch&&{label:L('Undo','撤销'),run:attempt(async()=>{await call('undo',{batch});await refresh();reloadTabs();})});
 }
-const excel=async(name,rows)=>{const {data}=await call('table.excel',{name,rows});save(name+'.xlsx',new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));};
 
 const parts={
   databases:[['Databases','数据库'],databases],tables:[['Tables','数据表'],tables],check:[['Check','检查'],check],

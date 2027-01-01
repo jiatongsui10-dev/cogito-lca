@@ -472,6 +472,9 @@ export async function startServer({dir,port=0,zoteroPort,secret}){
     sankey:a=>ask('sankey',a),
     quality:a=>ask('quality',a),
     social:a=>ask('social',a),
+    coverage:a=>ask('coverage',a),
+    'category.similar':a=>ask('similar',a),
+    'category.beside':a=>ask('beside',a),
     'result.export'(a){if(!['xlsx','matrices'].includes(a.format))throw invalid('Unknown format');return ask('export',a);},
     async 'result.save'(a){const o=await ask('dataSet',a);return {batch:store.commit('Save result '+o.name,'person',[{type:o['@type'],id:o['@id'],object:o}]),id:o['@id'],type:o['@type'],name:o.name};},
     // Simulations and parameter ranges run next to the app.

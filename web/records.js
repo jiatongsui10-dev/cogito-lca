@@ -5,6 +5,7 @@ import {open,refresh,reloadTabs} from './app.js';
 import {resultPage,epdPage} from './epd.js';
 import {dynamicsPage} from './dynamics.js';
 import {placeShape,regional} from './maps.js';
+import {similarCategories} from './coverage.js';
 import {section,refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
 
 // Editors of the data sets that processes, flows and methods refer to.
@@ -141,6 +142,7 @@ export const records={
     page.append(E('div','grid2',text(L('Reference unit','参考单位'),o,'refUnit',touch,{placeholder:'kg CO2 eq'}),text(L('Code','代码'),o,'code',touch),
       field(L('Direction','方向'),select([['',L('Not given: decided by the flow','未指定：由流决定')],['OUTPUT',L('Outputs to nature count as positive','向自然的输出为正')],['INPUT',L('Inputs from nature count as positive','来自自然的输入为正')]],o.direction||'',e=>{if(e.target.value)o.direction=e.target.value;else delete o.direction;touch();})),
       refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch),
+      o['@id']?section(tab,'similar',L('Similar categories','相似的类别'),'',()=>similarCategories(o,open)):'',
       section(tab,'regional',L('Factors for places from a map','根据地图计算地点因子'),'',()=>regional(o,touch,paint,places,tab.regional??={})));
   }
 };

@@ -8,6 +8,7 @@ import {complete,inspect} from './model.mjs';
 import {open} from './dynamics.mjs';
 import {run} from './projects.mjs';
 import {balance} from './balance.mjs';
+import {coverage,similar,factorsBeside} from './coverage.mjs';
 import {freezing} from './frozen.mjs';
 
 const answer=(id,work)=>{try{parentPort.postMessage({id,...work()});}catch(e){if(!e.statusCode)console.error(e);parentPort.postMessage({id,error:e.message,known:!!e.statusCode});}};
@@ -17,7 +18,7 @@ if(workerData.copy)answer(0,()=>{
 else{
   const store=new Store(workerData.database),engine=new Engine(store);
   const own=Object.fromEntries(['calculate','contributions','tree','graph','groups','sensitivity','parameters'].map(k=>[k,a=>engine[k](a)]));
-  const can={...own,processes:a=>processes(engine,a),grouped:a=>grouped(engine,a),sankey:a=>sankey(engine,a),quality:a=>quality(engine,a),social:a=>social(engine,a),
+  const can={...own,processes:a=>processes(engine,a),grouped:a=>grouped(engine,a),sankey:a=>sankey(engine,a),quality:a=>quality(engine,a),social:a=>social(engine,a),coverage:a=>coverage(engine,a),similar:a=>similar(engine,a),beside:a=>factorsBeside(engine,a),
     complete:a=>complete(engine,a.object,a.options),inspect:id=>inspect(engine,id),open:a=>open(store,engine,a.system,a.method),
     total(a){const r=engine.calculate(a);engine.results.delete(r.id);return r;},balance:a=>balance(engine,a),project:a=>run(store,engine,a),epd:a=>epdOf(engine,a),dataSet:a=>dataSet(engine,a),freeze:a=>freezing(engine,a.setup,a.name),
     async export(a){const s=engine.state(a.result);return {name:s.name+(a.format==='xlsx'?'.xlsx':' matrices.zip'),data:(await (a.format==='xlsx'?resultWorkbook:matrices)(engine,{result:a.result})).toString('base64')};}};
