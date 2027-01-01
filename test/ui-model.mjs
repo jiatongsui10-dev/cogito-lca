@@ -37,7 +37,7 @@ try{
   await b('Parameter set').click();await view.getByLabel('Value of power_use').last().fill('3.8');await saved();s=await system();assert.deepEqual(s.parameterSets.map(x=>[x.name,!!x.isBaseline,x.parameters[0].value]),[['Baseline',true,1.9],['Set 1',false,3.8]]);assert.ok((await total({set:'Set 1'})).impacts[0].amount>before);
   // The page for results offers both sets and the shares of the groups.
   await b('Calculate').click();await view.locator('.impacts').waitFor();const first=await view.locator('.impacts tbody .num').first().textContent();
-  await view.getByLabel('Parameter set').selectOption('Set 1');await b('Calculate').click();await page.waitForFunction(t=>document.querySelector('.stage>.page .impacts tbody .num').textContent!==t,first);
+  await view.locator('.setup-line').click();await view.getByLabel('Parameter set').selectOption('Set 1');await b('Calculate').click();await page.waitForFunction(t=>document.querySelector('.stage>.page .impacts tbody .num').textContent!==t,first);
   await view.locator('.segments').getByRole('button',{name:'By group'}).click();await view.locator('.bars').getByText('Energy').waitFor();await shot('results');
   await page.locator('.tabs').getByText(/^Battery recycling/).first().click();await view.locator('.title').waitFor();
   // Remove a process with its suppliers, then build the chain again with options.
@@ -45,7 +45,7 @@ try{
   await view.locator('.segments').getByRole('button',{name:'Table'}).click();await view.locator('.field',{hasText:/^Show/}).locator('select').selectOption('open');await view.locator('.inputs tr',{hasText:'Lithium carbonate'}).waitFor();await shot('4-table');
   await b('Build supply chain…').click();await box.getByLabel(/Suppliers set in/).selectOption('ONLY');await b('Build',box).click();await page.locator('.toast').getByText(/links and 1 processes added/).waitFor();await saved();assert.ok(Math.abs((await total()).impacts[0].amount-before)<1e-9*Math.abs(before));
   // Suppliers chosen at every calculation, with one of them set for this system.
-  await b('Choose suppliers again').click();await view.locator('.links-note select').selectOption('auto');await node('Hydromet').click();await view.locator('.inputs tr',{hasText:'Heat'}).getByLabel(/^Supplier of/).click();await b('Leave open',box).click();await saved();s=await system();assert.equal(s.linking,'auto');assert.equal(s.overrides.length,1);
+  await view.locator('summary',{hasText:'Settings'}).click();await b('Choose suppliers again').click();await view.locator('.links-note select').selectOption('auto');await node('Hydromet').click();await view.locator('.inputs tr',{hasText:'Heat'}).getByLabel(/^Supplier of/).click();await b('Leave open',box).click();await saved();s=await system();assert.equal(s.linking,'auto');assert.equal(s.overrides.length,1);
   r=await total();assert.ok(r.warnings.some(w=>w.code==='unlinked'&&/Heat/.test(w.text)));
   await page.evaluate(async()=>{const {ui}=await import('/ui.js'),{app}=await import('/app.js');ui.language='zh';await app.active.load();});await node('Hydromet').waitFor();await shot('5-chinese');
   const left=await view.evaluate(el=>[...el.querySelectorAll('button,label>span,h3,p,th')].map(x=>x.textContent.trim()).filter(t=>/^[A-Za-z][A-Za-z ,.…]{5,}$/.test(t)&&!/^[^.]*, [a-z]|acid|ash|wastewater|production|recycling|transport|treatment|Energy|Baseline|natural gas/i.test(t)));assert.deepEqual(left,[]);

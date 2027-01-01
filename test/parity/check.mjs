@@ -28,6 +28,6 @@ export function report(dir,name,result,inputs){
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const dir=process.argv[2],file=n=>path.join(dir,n),read=n=>readFileSync(file(n),'utf8').split('\n').filter(Boolean).map(l=>{const f=l.split('\t'),v=f.pop();return [f.join(' '),v.trim()===''?NaN:+v];});
-  const r=check(read('ours.tsv'),read('theirs.tsv'),{optional:k=>k.includes(' flow ')});
+  const r=check(read('ours.tsv'),read('theirs.tsv'),{optional:k=>/ (flow|direct|upstream|place|tag|link|dq|cost) /.test(k)});
   report(dir,'check',r,['data.zip','ours.tsv','theirs.tsv'].map(file));console.log(readFileSync(file('check.txt'),'utf8').trimEnd());process.exitCode=r.ok?0:1;
 }

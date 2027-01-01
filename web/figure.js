@@ -1,7 +1,7 @@
 import {save,svg as S} from './ui.js';
 
 // Saves a drawing as it is on screen. The styles are written into it, because a file does not have the ones of the page.
-const kept=['fill','stroke','stroke-width','stroke-dasharray','opacity','font-size','font-weight','font-family','text-anchor'];
+const kept=['fill','stroke','stroke-width','stroke-dasharray','opacity','fill-opacity','font-size','font-weight','font-family','text-anchor'];
 function standalone(svg,box){
   const copy=svg.cloneNode(true),a=[svg,...svg.querySelectorAll('*')],b=[copy,...copy.querySelectorAll('*')];
   a.forEach((el,i)=>{const s=getComputedStyle(el);b[i].removeAttribute('class');b[i].setAttribute('style',kept.map(k=>k+':'+s.getPropertyValue(k)).join(';'));});

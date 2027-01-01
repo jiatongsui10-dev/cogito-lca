@@ -22,7 +22,7 @@ try{
   await segment('Relative');await view.locator('svg.chart').waitFor();await segment('Contributions');await view.locator('.chart-legend').waitFor();await shot('2-contributions');let f=await file(()=>b('Figure PNG').click());assert.equal(readFileSync(f.path)[1],0x50);writeFileSync(path.join(out,'project-figure.png'),readFileSync(f.path));
   await segment('Single score');await view.locator('svg.chart').waitFor();f=await file(()=>b('Excel').click());assert.match(f.name,/\.xlsx$/);writeFileSync(path.join(out,'project.xlsx'),readFileSync(f.path));
   await b('Record this result').click();await page.locator('.toast').getByText(/^Recorded/).waitFor();await saved();await view.getByText(/^Recorded .*Cogito LCA/).waitFor();
-  await b('Compare with the recorded result').click();await box.getByText('All 6 results are the same.').waitFor();await b('Close',box).click();
+  await b('Compare with the recorded result').click();await box.getByText('Values: all 9 are the same.').waitFor();await box.getByText('Settings: the same as recorded.').waitFor();await b('Close',box).click();
   await view.locator('summary',{hasText:'Report'}).click();await view.getByLabel('Text of Interpretation').fill('More power raises the result.\n\n<b>Not markup</b>');await b('Preview').click();await view.locator('.report').waitFor();
   f=await file(()=>b('Save as HTML').click());const html=readFileSync(f.path,'utf8');writeFileSync(path.join(out,'report.html'),html);assert.ok(html.includes('&lt;b&gt;Not markup')&&!/<script|https?:\/\/(?!www\.w3\.org)/.test(html));
   const p2=await browser.newPage({viewport:{width:900,height:1000}});await p2.goto('file://'+path.join(out,'report.html'));await p2.screenshot({path:path.join(out,'project-3-report.png'),fullPage:true});await p2.close();

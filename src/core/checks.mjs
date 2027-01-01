@@ -1,5 +1,7 @@
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
+import {epdTypes} from './epd.mjs';
+import {checkComposition} from './balance.mjs';
 
 // Checks of data sets edited by hand, one per type. They keep out what a calculation or an openLCA file could not use.
 const text=(v,max=255)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -10,13 +12,28 @@ const unique=(list,key,what)=>{const seen=new Set();for(const x of list){const k
 export const globalScope=store=>scope(store.all('Parameter').filter(p=>p.parameterScope!=='PROCESS_SCOPE'&&p.parameterScope!=='IMPACT_SCOPE'));
 
 const fields={LOG_NORMAL_DISTRIBUTION:['geomMean','geomSd'],NORMAL_DISTRIBUTION:['mean','sd'],UNIFORM_DISTRIBUTION:['minimum','maximum'],TRIANGLE_DISTRIBUTION:['minimum','mode','maximum']};
+// What is wrong with a distribution: the field, its value and the reason. Nothing is changed, so the check of a whole database uses it too.
+export function uncertaintyFault(u){
+  if(!u||u.distributionType===undefined||u.distributionType===null||u.distributionType==='NO_DISTRIBUTION')return null;
+  const list=Object.hasOwn(fields,u.distributionType)&&fields[u.distributionType],fault=(reason,...keys)=>({reason,field:keys.join(', '),value:keys.map(k=>u[k]===undefined||u[k]===null?'':String(u[k])).join(', ')});
+  if(!list)return fault('unknown','distributionType');
+  const empty=list.filter(k=>typeof u[k]!=='number'||!Number.isFinite(u[k]));if(empty.length)return fault('number',...empty);
+  if(list.includes('geomSd')&&!(u.geomSd>0))return fault('geomSd','geomSd');
+  if(list.includes('sd')&&u.sd<0)return fault('sd','sd');
+  return list.slice(1).some((k,i)=>list[0]==='minimum'&&!(u[list[i]]<=u[k]))?fault('order',...list):null;
+}
+// Every distribution of a data set that cannot be used, with the place it stands in.
+export function uncertaintyFaults(o){
+  const found=[],look=(x,at)=>{const f=uncertaintyFault(x?.uncertainty);if(f)found.push({at:at||'?',...f});},all=(list,name)=>{for(const x of Array.isArray(list)?list:[])look(x,name(x));};
+  if(o['@type']==='Parameter'){if(o.isInputParameter!==false)look(o,o.name);return found;}
+  all(o.exchanges,e=>e.flow?.name);all(o.impactFactors,f=>f.flow?.name);all(o.parameters?.filter?.(p=>p.isInputParameter!==false),p=>p.name);
+  for(const s of o.parameterSets||[])all(s.parameters,p=>(s.name||'?')+' / '+p.name);
+  return found;
+}
 export function checkUncertainty(x,what){
-  const u=x.uncertainty;if(!u)return;
-  if(!Object.hasOwn(fields,u.distributionType)){delete x.uncertainty;return;}
-  const [a,b,c]=fields[u.distributionType].map(k=>finite(u[k],'The uncertainty of '+what));
-  if(u.distributionType==='LOG_NORMAL_DISTRIBUTION'&&!(b>0))throw invalid('The uncertainty of '+what+' needs a positive geometric standard deviation');
-  if(u.distributionType==='NORMAL_DISTRIBUTION'&&b<0)throw invalid('The uncertainty of '+what+' needs a standard deviation of 0 or more');
-  if(u.distributionType==='UNIFORM_DISTRIBUTION'&&a>b||u.distributionType==='TRIANGLE_DISTRIBUTION'&&!(a<=b&&b<=c))throw invalid('The limits of the uncertainty of '+what+' are in the wrong order');
+  const f=uncertaintyFault(x.uncertainty);if(!f)return;
+  if(f.reason==='unknown'){delete x.uncertainty;return;}
+  throw invalid({number:'The uncertainty of '+what+' needs a number',geomSd:'The uncertainty of '+what+' needs a positive geometric standard deviation',sd:'The uncertainty of '+what+' needs a standard deviation of 0 or more',order:'The limits of the uncertainty of '+what+' are in the wrong order'}[f.reason]);
 }
 export function checkParameters(list=[]){
   for(const p of list){
@@ -26,7 +43,7 @@ export function checkParameters(list=[]){
   unique(list,p=>p.name.toLowerCase(),'Parameter');
 }
 const groupOf=(store,property)=>store.get('UnitGroup',store.get('FlowProperty',property)?.unitGroup?.['@id']);
-const flowsWith=(store,property)=>store.db.prepare("SELECT json FROM objects WHERE type='Flow' AND json LIKE ?").all('%"'+property+'"%').map(r=>JSON.parse(r.json)).filter(f=>f.flowProperties?.some(p=>p.flowProperty?.['@id']===property));
+const flowsWith=(store,property)=>[...store.holding(property,'Flow')].map(r=>JSON.parse(r.json)).filter(f=>f.flowProperties?.some(p=>p.flowProperty?.['@id']===property));
 const propertiesOf=(store,group)=>store.all('FlowProperty').filter(p=>p.unitGroup?.['@id']===group);
 
 // A score list such as (1;3;n.a.) must fit its data quality system.
@@ -58,6 +75,7 @@ export function checkProcessDetails(store,o){
   for(const a of o.socialAspects||[])if(a.activityValue!==undefined&&a.activityValue!==null)finite(a.activityValue,'The activity value of "'+(a.socialIndicator?.name||'?')+'"');
 }
 export function checkFlow(store,o,old){
+  checkComposition(o);
   const list=o.flowProperties||[];
   unique(list,p=>p.flowProperty['@id'],'Flow property');
   if(list.find(p=>p.isRefFlowProperty).conversionFactor!==1)throw invalid('The conversion factor of the reference property must be 1');
@@ -125,6 +143,26 @@ export const checks={
       x.scores.sort((a,b)=>a.position-b.position).forEach((s,j)=>{s.position=j+1;if(o.hasUncertainties&&!(s.uncertainty>=1))throw invalid('The uncertainty factors of "'+x.name+'" must be 1 or more');});
     });
     if(old&&((old.indicators||[]).length!==list.length||(old.indicators?.[0]?.scores?.length||0)!==count)&&store.usedBy('DQSystem',o['@id'],1).length)throw invalid('The number of indicators and scores of a system in use cannot change');
+  },
+  // A stored result: one product, and the impacts and flows that belong to it.
+  Result(store,o){
+    if(!o.productSystem?.['@id'])delete o.productSystem;if(!o.impactMethod?.['@id'])delete o.impactMethod;
+    unique(o.impactResults??=[],r=>{const c=store.need('ImpactCategory',r.indicator?.['@id']);finite(r.amount,'The value of "'+c.name+'"');return c['@id'];},'Impact category');
+    const main=(o.flowResults??=[]).filter(f=>f.isRefFlow);if(main.length!==1)throw invalid('A result needs one product');
+    for(const f of o.flowResults){
+      const flow=store.need('Flow',f.flow?.['@id']);finite(f.amount,'The amount of "'+flow.name+'"');const property=f.flowProperty?.['@id']||flow.flowProperties?.find(p=>p.isRefFlowProperty)?.flowProperty?.['@id'];
+      if(!flow.flowProperties?.some(p=>p.flowProperty?.['@id']===property)||f.unit&&!groupOf(store,property)?.units?.some(u=>u['@id']===f.unit['@id']))throw invalid('Choose a unit that fits "'+flow.name+'"');
+    }
+    if(!(main[0].amount>0))throw invalid('The amount of the product must be positive');if(store.get('Flow',main[0].flow['@id']).flowType==='ELEMENTARY_FLOW')throw invalid('The product of a result cannot be an elementary flow');
+  },
+  Epd(store,o){
+    for(const k of ['manufacturer','verifier','pcr','programOperator','location','originalEpd','dataGenerator'])if(!o[k]?.['@id'])delete o[k];
+    if(!Object.hasOwn(epdTypes,o.epdType||''))delete o.epdType;
+    if(o.product?.flow?.['@id']){const f=store.need('Flow',o.product.flow['@id']);if(!(finite(o.product.amount,'The declared amount')>0))throw invalid('The declared amount must be positive');const p=o.product.flowProperty?.['@id'];
+      if(p&&(!f.flowProperties?.some(x=>x.flowProperty?.['@id']===p)||o.product.unit&&!groupOf(store,p)?.units?.some(u=>u['@id']===o.product.unit['@id'])))throw invalid('Choose a unit that fits "'+f.name+'"');}else throw invalid('Choose the declared product');
+    for(const m of o.modules??=[]){m.name=text(m.name);if(!m.name)throw invalid('A module needs a name');if(m.multiplier===undefined||m.multiplier===null)m.multiplier=1;finite(m.multiplier,'The multiplier of "'+m.name+'"');store.need('Result',m.result?.['@id']);}
+    const seen=new Set();for(const m of o.modules){const k=m.name.toLowerCase()+'|'+m.result['@id'];if(seen.has(k))throw invalid('Module "'+m.name+'" is listed twice with the same result');seen.add(k);}
+    for(const k of ['validFrom','validUntil'])if(!o[k])delete o[k];if(o.validFrom&&o.validUntil&&String(o.validFrom).slice(0,10)>String(o.validUntil).slice(0,10))throw invalid('The EPD ends before it is published');
   },
   SocialIndicator(store,o){
     if(!o.activityQuantity?.['@id']){delete o.activityQuantity;delete o.activityUnit;return;}

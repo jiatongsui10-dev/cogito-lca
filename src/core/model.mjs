@@ -1,6 +1,7 @@
 import {supplies} from './store.mjs';
 import {invalid} from './errors.mjs';
 import {automatic} from './links.mjs';
+import {checkUncertainty} from './checks.mjs';
 
 // The links of a product system: what each process can be linked to, building a supply chain, and what is missing or odd in it.
 const providerTypes=['Process','ProductSystem','Result'];
@@ -9,7 +10,7 @@ const linkable=(e,flow)=>!!flow&&flow.flowType!=='ELEMENTARY_FLOW'&&(!!e.isAvoid
 function describe(engine,id){
   const type=providerTypes.find(t=>engine.object(t,id));if(!type)return {id,type:null,name:id,missing:true};
   const o=engine.object(type,id),place=engine.object('Location',o.location?.['@id']);
-  return {id,type,name:o.name,...(place&&{location:place.code||place.name}),...(type==='Process'&&engine.store.processType(id)==='LCI_RESULT'&&{system:true})};
+  return {id,type,name:o.name,...(place&&{location:place.code||place.name}),...(type==='Process'&&o.processType==='LCI_RESULT'&&{system:true})};
 }
 const outputs=(engine,id)=>{
   const p=engine.object('Process',id);if(p)return supplies(p,f=>engine.object('Flow',f)?.flowType);
@@ -115,14 +116,15 @@ export function inspect(engine,id){
   const findings=[],add=(code,process,flow,exchange,note)=>findings.push({code,process:describe(engine,process),...(flow&&{flow:{id:flow,name:engine.object('Flow',flow)?.name||flow}}),...(exchange!==undefined&&{exchange}),...(note&&{note})});
   const byKey=new Map(),into=new Map(),out=new Map(),put=(m,a,b)=>{if(!m.has(a))m.set(a,new Set());m.get(a).add(b);};
   let single=0,several=0,preset=0;
+  const once=f=>{const m=new Map();return k=>{if(!m.has(k))m.set(k,f(k));return m.get(k);};},made=once(id=>new Set(outputs(engine,id))),choice=once(flow=>store.providers(flow).length);
   for(const l of links){
     const key=l.process+'|'+l.exchange,p=engine.object('Process',l.process),e=p?.exchanges?.find(e=>e.internalId===l.exchange);
     if(byKey.has(key)){add('double',l.process,l.flow,l.exchange);continue;}byKey.set(key,l);
     if(!e||e.flow?.['@id']!==l.flow){add('no-input',l.process,l.flow,l.exchange);continue;}
-    if(!outputs(engine,l.provider).includes(l.flow)){add('gone',l.process,l.flow,l.exchange,describe(engine,l.provider).name);continue;}
+    if(!made(l.provider).has(l.flow)){add('gone',l.process,l.flow,l.exchange,describe(engine,l.provider).name);continue;}
     put(into,l.process,l.provider);put(out,l.provider,l.process);
     if(e.defaultProvider?.['@id']===l.provider)preset++;
-    if(engine.store.providers(l.flow).length>1)several++;else single++;
+    if(choice(l.flow)>1)several++;else single++;
   }
   const seen=new Set([root]),queue=[root];for(let i=0;i<queue.length;i++)for(const id of into.get(queue[i])||[])if(!seen.has(id)){seen.add(id);queue.push(id);}
   const reasons=new Map((s.cutoffs||[]).map(c=>[keyOf(c),c.reason]));let open=0;
@@ -155,7 +157,7 @@ export function checkSystem(store,o){
     for(const s of o.parameterSets){
       s.name=text(s.name);if(!s.name)throw invalid('A parameter set needs a name');
       if(seen.has(s.name))throw invalid('Parameter set "'+s.name+'" is listed twice');seen.add(s.name);
-      for(const p of s.parameters||[])if(!Number.isFinite(p.value))throw invalid('Parameter "'+p.name+'" needs a number');
+      for(const p of s.parameters||[])if(!Number.isFinite(p.value))throw invalid('Parameter "'+p.name+'" needs a number');else checkUncertainty(p,'"'+p.name+'"');
     }
     const base=o.parameterSets.filter(s=>s.isBaseline);if(base.length!==1)for(const s of o.parameterSets)s.isBaseline=s===(base[0]||o.parameterSets[0]);
   }

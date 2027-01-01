@@ -7,7 +7,11 @@ import {withLegend} from './charts.js';
 import {saveFigure} from './figure.js';
 
 document.head.append(E('style',{textContent:chartCss}));
-const codes={gone:['This variant no longer exists','该方案已不存在'],new:['New variant','新增方案'],settings:['Other settings than recorded','设置与记录不同'],'no-category':['Category missing','类别缺失']};
+const codes={gone:['This variant no longer exists','该方案已不存在'],new:['New variant','新增方案'],settings:['Other settings than recorded','设置与记录不同'],'no-category':['Category missing','类别缺失'],'new-category':['New category, not in the record','新增类别，记录中没有'],differs:['Other value','数值不同'],score:['Other score','得分不同'],status:['Other status','状态不同'],unit:['Other unit','单位不同'],currency:['Other currency','货币不同']};
+const states={valid:['complete','完整'],partial:['incomplete','不完整'],unavailable:['not available','无结果'],failed:['failed','失败']};
+const settingNames={method:['Impact method','评价方法'],'method-version':['Version of the impact method','评价方法版本'],regionalized:['Regionalised','区域化'],set:['Normalisation and weighting set','归一化与加权方案'],'score-unit':['Unit of the score','得分单位'],normalisation:['Normalisation','归一化因子'],weights:['Weight','权重']};
+const unknownNames={weights:['normalisation and weighting factors','归一化与加权因子'],status:['status of the results','结果状态'],unit:['units','单位']};
+const rowName=r=>r.kind==='score'?L('Single score','单一得分'):r.kind==='costs'?L('Life cycle costs','生命周期成本'):r.category;
 // Variants stand side by side, one column each, with the settings and parameters in rows.
 export function projectPage(page,o,touch,{},tab){
   o.variants??=[];const facts=new Map(),box=E('div',{}),method=E('div',{}),out=E('div',{}),keep=tab.project??={view:'results'};
@@ -18,7 +22,7 @@ export function projectPage(page,o,touch,{},tab){
     const id=o.impactMethod?.['@id'],sets=id?(await call('get',{type:'ImpactMethod',id})).object.nwSets||[]:[];
     fill(method,E('div','grid2',refField(L('Impact method','评价方法'),o,'impactMethod','ImpactMethod',()=>{delete o.nwSet;changed();paintMethod();}),
       field(L('Normalisation and weighting','归一化与加权'),select([['',L('None','无')],...sets.map(s=>[s['@id'],s.name])],o.nwSet?.['@id']||'',e=>{const s=sets.find(s=>s['@id']===e.target.value);if(s)o.nwSet={'@type':'NwSet','@id':s['@id'],name:s.name};else delete o.nwSet;changed();},{disabled:!sets.length}))),
-      check(L('Regionalised','区域化'),o,'isWithRegionalization',changed));
+      E('div','row',check(L('Regionalised','区域化'),o,'isWithRegionalization',changed),check(L('Life cycle costs','生命周期成本'),o,'isWithCosts',changed)));
   });
   const setSystem=async(v,r)=>{const f=await know(r.id);Object.assign(v,{productSystem:refOf('ProductSystem',r),amount:f.amount,unit:f.unit,flowProperty:f.flowProperty,parameterRedefs:structuredClone(f.redefs)});};
   const add=()=>picker('ProductSystem',L('Product system','产品系统'),attempt(async r=>{
@@ -42,10 +46,10 @@ export function projectPage(page,o,touch,{},tab){
   }
   const calculate=async()=>{keep.result=await call('project.run',{object:o});keep.old=false;show();};
   const excel=attempt(async()=>{const {data}=await call('project.excel',{result:keep.result});save(o.name+'.xlsx',new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));});
-  const views={results:['Results','结果'],relative:['Relative','相对结果'],contributions:['Contributions','贡献'],normalised:['Normalised','归一化'],weighted:['Weighted','加权'],score:['Single score','单一得分']};
+  const views={results:['Results','结果'],relative:['Relative','相对结果'],contributions:['Contributions','贡献'],normalised:['Normalised','归一化'],weighted:['Weighted','加权'],score:['Single score','单一得分'],costs:['Costs','成本']};
   function show(){
     const r=keep.result;if(!r){fill(out);return;}
-    const can={normalised:r.variants[0].weighed?.normalisation,weighted:r.variants[0].weighed?.weighting,score:r.variants[0].weighed?.weighting},list=Object.entries(views).filter(([k])=>can[k]!==false&&(can[k]||!(k in can)));if(!list.some(([k])=>k===keep.view))keep.view='results';
+    const can={normalised:r.variants[0].weighed?.normalisation,weighted:r.variants[0].weighed?.weighting,score:r.variants[0].weighed?.weighting,costs:!!r.costs},list=Object.entries(views).filter(([k])=>can[k]!==false&&(can[k]||!(k in can)));if(!list.some(([k])=>k===keep.view))keep.view='results';
     const body=E('div',{}),c=r.categories.find(c=>c.id===keep.category)||r.categories[0],one=new Set(r.variants.map(v=>v.reference.flow+'|'+v.reference.amount)).size>1;
     fill(body,...[keep.view==='contributions'?[E('div','narrow',field(L('Impact category','影响类别'),select(r.categories.map(c=>[c.id,c.name]),c.id,e=>{keep.category=e.target.value;show();}))),contributionChart(r,c)]:keep.view==='results'?[resultTable(r),change(r)]:components[keep.view][1](r,o)].flat(9));
     fill(out,keep.old&&E('p','finding warning',L('The project has changed since this calculation.','该计算之后项目已有修改。')),one&&E('p','finding warning',L('The variants have different products or amounts. Compare them only if they fulfil the same function.','各方案的产品或数量不同，只有功能相同时才能比较。')),
@@ -61,8 +65,11 @@ export function projectPage(page,o,touch,{},tab){
   const recordResult=attempt(async()=>{if(!keep.result||keep.old)await calculate();o.recorded=await call('project.record',{result:keep.result});touch();toast(L('Recorded. Save the project to keep it.','已记录，保存项目后生效。'));paintStudy();});
   const compareNow=attempt(async()=>{
     await calculate();const d=await call('project.compare',{recorded:o.recorded,result:keep.result}),bad=d.rows.filter(r=>r.code);
-    dialog(L('Comparison with the recorded result','与已记录结果的比较'),[E('p',d.same?'finding':'finding warning',d.same?L('All '+d.rows.length+' results are the same.','全部 '+d.rows.length+' 个结果一致。'):!d.method?L('The impact method or regionalisation is not the recorded one.','评价方法或区域化设置与记录不同。'):L(bad.length+' differences','有 '+bad.length+' 处差异')),
-      grid([L('Variant','方案'),L('Impact category','影响类别'),L('Recorded','记录值'),L('Now','当前值'),L('Difference','差异')],(bad.length?bad:d.rows).slice(0,300).map(r=>E('tr',{},E('td',{},r.variant),E('td',{},r.category||two(codes[r.code])),E('td','num',number(r.before)),E('td','num',number(r.after)),E('td','num',r.difference===undefined||r.difference===null?'—':r.difference?percent(r.difference):'0'))),'plain')||'']).classList.add('wide');
+    const plain=v=>v===null||v===undefined||v===''?L('none','无'):v===true?L('yes','是'):v===false?L('no','否'):typeof v==='number'?number(v):v,off=bad.filter(r=>r.code!=='settings').length;
+    dialog(L('Comparison with the recorded result','与已记录结果的比较'),[E('p',d.values?'finding':'finding warning',d.values?L('Values: all '+d.rows.filter(r=>!r.code).length+' are the same.','数值：全部 '+d.rows.filter(r=>!r.code).length+' 个一致。'):L('Values: '+off+(off===1?' difference.':' differences.'),'数值：有 '+off+' 处差异。')),
+      E('p',d.alike&&!d.unknown.length?'finding':'finding warning',d.alike?d.unknown.length?L('Settings: cannot be checked in full. The record comes from an earlier version and does not hold: ','设置：无法完整核对。该记录由旧版本生成，缺少：')+d.unknown.map(k=>two(unknownNames[k])).join(', ')+L('. Record the result again to add them.','。重新记录结果即可补全。'):L('Settings: the same as recorded.','设置：与记录一致。'):d.values&&d.settings.every(s=>s.key==='method-version')&&!bad.length?L('Settings: only the version number of the impact method differs. It rises each time the method is saved.','设置：仅评价方法的版本号不同。每次保存评价方法，版本号都会增加。'):L('Settings: not the recorded ones.','设置：与记录不同。')),
+      d.settings.length>0&&grid([L('Setting','设置'),L('Impact category','影响类别'),L('Recorded','记录值'),L('Now','当前值')],d.settings.slice(0,300).map(s=>E('tr',{},E('td',{},two(settingNames[s.key])),E('td',{},s.category||''),E('td','num',plain(s.before)),E('td','num',plain(s.after)))),'plain'),
+      grid([L('Variant','方案'),L('Impact category','影响类别'),L('Recorded','记录值'),L('Now','当前值'),L('Difference','差异')],(bad.length?bad:d.rows).slice(0,300).map(r=>E('tr',{},E('td',{},r.variant),E('td',{},rowName(r)||'',r.code&&E('small',{},two(codes[r.code])+(r.statuses?': '+r.statuses.map(s=>two(states[s]||[s,s])).join(' → '):'')+(r.units?': '+r.units.map(u=>u||'—').join(' → '):''))),E('td','num',number(r.before)),E('td','num',number(r.after)),E('td','num',r.difference===undefined||r.difference===null?'—':r.difference?percent(r.difference):'0'))),'plain')||''].filter(Boolean)).classList.add('wide');
   });
   const pack=attempt(async()=>{
     if(tab.dirty||!o['@id'])throw Error(L('Save the changes first','请先保存修改'));
