@@ -17,7 +17,9 @@ const causes={
   'place-missing':['Has factors only for other places. It counts as 0 here','只有其他地点的因子，此处按 0 计入'],
   'place-only':['Has factors only for single places. They count only in a regionalised calculation','只有特定地点的因子，仅在区域化计算中采用'],
   'factor-invalid':['The factor cannot be used','因子无法使用'],'factor-formula':['The formula of the factor cannot be calculated, so the stored value is used','因子公式无法计算，已采用存储的数值'],
-  'stored-gap':['A stored result has no value for this category','已存储的结果不含此类别的数值'],'category-missing':['The method lists this category, but it is not in the database','评价方法列出了此类别，但数据库中没有']};
+  'factor-empty':['The factor has no value. It counts as 0 here','因子没有数值，此处按 0 计入'],
+  'stored-gap':['A stored result has no complete value for this category','已存储的结果不含此类别的完整数值'],
+  'category-missing':['The method lists this category, but it is not in the database','评价方法列出了此类别，但数据库中没有']};
 const cause=i=>two(causes[i.code]||[i.code,i.code])+(i.text?': '+say(i.text):'');
 const issueLine=i=>E('div','finding warning',E('span',{},i.flow&&reach('Flow',i.flow.id,i.flow.name),i.flow&&' · ',cause(i)+(i.count>1?' ('+i.count+'×)':'')+(i.places.length?' · '+i.places.join(', '):'')),i.processes.length?E('span','where',i.processes.map(p=>reach(p.type,p.id,p.name))):null);
 // The same reasons for many runs or steps: what failed, how often, and in which process.
@@ -85,7 +87,7 @@ export async function calculation(tab,{target}={}){
   });
   // The page may be drawn again in another language while a calculation runs, so the newest page shows the result.
   tab.present=()=>{
-    const {r,a}=tab.kept,subjects=[...r.impacts,...(r.costs?[{id:'cost:net',unit:r.costs.currency,amount:r.costs.net,status:'valid',issues:[],get name(){return L('Life cycle costs','生命周期成本');}},{id:'cost:added',unit:r.costs.currency,amount:-r.costs.net,status:'valid',issues:[],get name(){return L('Added value','增加值');}}]:[])];r.subjects=subjects;
+    const {r,a}=tab.kept,subjects=[...r.impacts,...(r.costs?[{id:'cost:net',unit:r.costs.currency,amount:r.costs.net,status:r.costs.status,issues:[],get name(){return L('Life cycle costs','生命周期成本');}},{id:'cost:added',unit:r.costs.currency,amount:-r.costs.net,status:r.costs.status,issues:[],get name(){return L('Added value','增加值');}}]:[])];r.subjects=subjects;
     const flow=id=>{const f=r.inventory.find(f=>'flow:'+f.id===id);return f&&{id,name:f.name,unit:f.unit,amount:f.amount,status:'valid',issues:[]};};r.find=id=>subjects.find(i=>i.id===id)||flow(id);
     let category=r.find(setup.category)?setup.category:(subjects.find(i=>i.amount!==null)||subjects[0])?.id||(r.inventory[0]?'flow:'+r.inventory[0].id:'');
     tab.describe=()=>({result_id:r.id,target:r.target,method:r.method,category_id:category,costs:r.costs,...(r.nw&&{single_score:{set:r.nw.name,score:r.nw.score,unit:r.nw.unit,complete:r.nw.complete}}),impacts:r.impacts.slice(0,30).map(({id,name,unit,amount,status})=>({id,name,unit,amount,status}))});
@@ -294,12 +296,14 @@ export async function sensitivityView(tab,{setup,name,category,impacts:given,cos
   }),'primary');
   function showSensitivity(r){
       if(!r.rows.length){out.replaceChildren(E('p','empty',L('This system has no parameters. Replace an amount in a process with a parameter first.','该系统没有参数。请先在过程中用参数代替数量。')));return;}
-      const top=Math.max(...r.rows.flatMap(x=>[Math.abs(x.low-r.base),Math.abs(x.high-r.base)]))||1;
+      const still=r.rows.filter(x=>!x.value),moved=r.rows.filter(x=>x.value);
+      const top=Math.max(0,...moved.flatMap(x=>[Math.abs(x.low-r.base),Math.abs(x.high-r.base)]))||1;
       morph(out,()=>out.replaceChildren(E('p','note',L('Baseline ','基准 ')+number(r.base)+' '+unit()+L('. One parameter changes at a time. Elasticity is the relative change of the result per relative change of the parameter.','。每次只改变一个参数。弹性为结果相对变化与参数相对变化之比。')),
         E('table','tornado',E('thead',{},E('tr',{},[L('Parameter','参数'),L('Value','数值'),L('Change of the result','结果变化'),L('Lower value','参数减小'),L('Higher value','参数增大'),L('Elasticity','弹性')].map(t=>E('th',{},t)))),E('tbody',{},r.rows.map(x=>E('tr',{'data-row':x.name+'|'+(x.process||'')},E('td',{},E('strong',{},x.name),E('small',{},x.process||L('global','全局'))),E('td','num',number(x.value)),
-          E('td','bar-cell',E('span','bar',E('i',{class:'zero',style:'left:50%'}),...[['low','muted'],['high','']].map(([k,c])=>{const d=(x[k]-r.base)/top*50;return E('i',{class:'fill '+c,title:number(x[k]-r.base),style:'left:'+(50+Math.min(0,d))+'%;width:'+Math.abs(d)+'%'});}))),
-          E('td','num',number(x.low),chip(x.lowStatus)),E('td','num',number(x.high),chip(x.highStatus)),E('td','num',x.elasticity===null?'—':number(x.elasticity,3)))))),
+          E('td','bar-cell',E('span','bar',E('i',{class:'zero',style:'left:50%'}),...(x.value?[['low','muted'],['high','']]:[]).map(([k,c])=>{const d=(x[k]-r.base)/top*50;return E('i',{class:'fill '+c,title:number(x[k]-r.base),style:'left:'+(50+Math.min(0,d))+'%;width:'+Math.abs(d)+'%'});}))),
+          E('td','num',x.value?number(x.low):'—',chip(x.lowStatus)),E('td','num',x.value?number(x.high):'—',chip(x.highStatus)),E('td','num',x.elasticity===null?'—':number(x.elasticity,3)))))),
         ...(r.rows.some(x=>[x.lowStatus,x.highStatus].some(s=>s&&s!=='valid'))?[E('p','finding warning',L('Values marked here miss something, for example because a formula cannot be calculated there. Their change may not be real.','带标记的数值有缺失，例如公式在该处无法计算，其变化不一定真实。'))]:[]),
+        ...(still.length?[E('p','finding warning',L('A share of 0 is 0, so these parameters were not varied: ','0 的百分比仍为 0，以下参数未改变：')+still.slice(0,40).map(p=>p.name).join(', ')+L('. Use a range to see their influence.','。请用参数范围查看其影响。'))]:[]),
         ...(r.left?.length?[E('p','finding warning',L('Only the first '+r.rows.length+' parameters were varied. Left out: ','只改变了前 '+r.rows.length+' 个参数，未包含：')+r.left.slice(0,40).map(p=>p.name+(p.process?' ('+p.process+')':'')).join(', ')+(r.left.length>40?L(' and '+(r.left.length-40)+' more',' 等，另有 '+(r.left.length-40)+' 个'):''))]:[]),
         E('p','legend',E('i','key muted'),L('parameter lower','参数减小'),E('i','key'),L('parameter higher','参数增大'))));
   }
