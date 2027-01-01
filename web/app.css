@@ -724,3 +724,4 @@ textarea.equation{min-height:44px}
 .words{position:absolute;z-index:5;min-width:170px;max-height:190px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--raised);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.14);font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .words li{padding:2px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}.words li[aria-selected=true]{background:var(--soft)}
 .finding .use{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.finding small.block{white-space:pre-wrap;overflow-wrap:anywhere}
+.risk-tag{margin-left:8px;font-size:12px;color:var(--ink2);white-space:nowrap}.chain{margin:6px 0 12px}

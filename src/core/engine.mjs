@@ -544,7 +544,7 @@ export class Engine{
     for(let i=1;i<path.length;i++){const z=s.columns[path[i-1]]?.get(path[i]);if(z===undefined)throw invalid('Invalid path');need*=z;}
     const j=path.at(-1),total=q.up[0]*s.demand;
     const describe=(i,need)=>({node:i,process:s.nodes[i].process,type:s.nodes[i].type,name:s.nodes[i].name,location:s.nodes[i].location,
-      product:this.object('Flow',s.nodes[i].flow)?.name,need,unit:this.unitName(this.object('Flow',s.nodes[i].flow)),amount:q.up[i]*need,direct:q.g[i]*need,leaf:!s.columns[i].size});
+      product:this.object('Flow',s.nodes[i].flow)?.name,need,unit:this.unitName(this.object('Flow',s.nodes[i].flow)),amount:q.up[i]*need,direct:q.g[i]*need,leaf:!s.columns[i].size,...(q.levels?.[i]&&{level:q.levels[i]})});
     return {total,unit:q.unit,self:describe(j,need),
       children:[...s.columns[j]].map(([i,z])=>describe(i,need*z)).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount))};
   }

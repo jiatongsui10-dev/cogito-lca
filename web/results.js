@@ -138,7 +138,7 @@ export async function calculation(tab,{target}={}){
         else if(view==='groups')body=await byGroup(args,{bars,name:title,groups:r.has.groups,setup,reach});
         else if(view==='weighted')body=weighted(r.nw,r.impacts);
         else if(view==='quality')body=await dataQuality(args,{setup,reach});
-        else if(view==='social')body=await people(args,{reach,name:r.target.name});
+        else if(view==='social')body=await people(args,{reach,name:r.target.name,tree});
         else body=inventory(r,setup,id=>{choose(id);view=setup.view='processes';for(const x of impacts.querySelectorAll('tbody tr'))x.setAttribute('aria-selected','false');paintDetail();});
       }catch(e){body=E('p','finding error',e.message);}
       if(n!==seq)return;
@@ -159,18 +159,18 @@ function bars(rows,total,unit,rest=0){
     E('span','num',number(r.amount)+' '+unit),E('span','num share',total?signed(r.amount/Math.abs(total)):''))),
     E('div','bar-row total',E('span','bar-label',L('Total','合计')),E('span',{}),E('span','num',number(total)+' '+unit),E('span','num share','')));
 }
-async function tree(args){
+async function tree(args,{own:ownText=L('Direct emissions and resources','直接排放与资源'),level}={}){
   const box=E('div','supply');
   const line=(n,path,data,depth)=>{
     const wrap=E('div',{}),kids=E('div',{hidden:true});let loaded=false;
     const toggle=E('button',{type:'button',class:'twist',disabled:n.leaf,'aria-expanded':'false','aria-label':L('Suppliers of ','上游：')+n.name,onclick:attempt(async()=>{
       if(!loaded){const t=await call('tree',{...args,path});loaded=true;kids.append(...t.children.slice(0,40).map(c=>line(c,[...path,c.node],data,depth+1)));if(Math.abs(t.self.direct)>1e-12*Math.abs(data.total))kids.append(own(t.self,data,depth+1));}
       kids.hidden=!kids.hidden;toggle.setAttribute('aria-expanded',String(!kids.hidden));if(!kids.hidden)[...kids.children].slice(0,14).forEach((k,i)=>enter(k,{y:-6,duration:180,delay:i*14}));})},icon('chevron'));
-    wrap.append(E('div',{class:'supply-row',style:'--depth:'+depth},toggle,E('span','supply-name',reach(n.type,n.process,n.name),E('small',{},number(n.need)+' '+n.unit+' '+(n.product||''))),E('span','num',number(n.amount)+' '+data.unit),E('span','num share',data.total?signed(n.amount/Math.abs(data.total)):'')),kids);
+    wrap.append(E('div',{class:'supply-row',style:'--depth:'+depth},toggle,E('span','supply-name',reach(n.type,n.process,n.name),E('small',{},number(n.need)+' '+n.unit+' '+(n.product||'')),level&&n.level&&level(n.level)),E('span','num',number(n.amount)+' '+data.unit),E('span','num share',data.total?signed(n.amount/Math.abs(data.total)):'')),kids);
     if(!depth&&!n.leaf)toggle.click();
     return wrap;
   };
-  const own=(n,data,depth)=>E('div',{class:'supply-row faded',style:'--depth:'+depth},E('span','twist',''),E('span','supply-name',L('Direct emissions and resources','直接排放与资源')),E('span','num',number(n.direct)+' '+data.unit),E('span','num share',data.total?signed(n.direct/Math.abs(data.total)):''));
+  const own=(n,data,depth)=>E('div',{class:'supply-row faded',style:'--depth:'+depth},E('span','twist',''),E('span','supply-name',ownText),E('span','num',number(n.direct)+' '+data.unit),E('span','num share',data.total?signed(n.direct/Math.abs(data.total)):''));
   const data=await call('tree',{...args,path:[0]});box.append(line(data.self,[0],data,0));return box;
 }
 function inventory(r,setup,trace){

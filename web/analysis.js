@@ -61,13 +61,19 @@ export function weighted(nw,impacts){
 
 const risks={NO_OPPORTUNITY:['No opportunity','无机遇'],HIGH_OPPORTUNITY:['High opportunity','高机遇'],MEDIUM_OPPORTUNITY:['Medium opportunity','中等机遇'],LOW_OPPORTUNITY:['Low opportunity','低机遇'],NO_RISK:['No risk','无风险'],VERY_LOW_RISK:['Very low risk','极低风险'],LOW_RISK:['Low risk','低风险'],MEDIUM_RISK:['Medium risk','中等风险'],HIGH_RISK:['High risk','高风险'],VERY_HIGH_RISK:['Very high risk','极高风险'],NOT_APPLICABLE:['Not applicable','不适用'],NO_DATA:['No data','无数据']};
 const risk=k=>two(risks[k]||[k,k]);
-export async function people(args,{reach,name}){
+export async function people(args,{reach,name,tree}){
+  // The supply chain of one indicator, opened step by step like that of an impact category.
+  const chain=o=>{
+    const at=E('div',{}),high=E('input',{type:'checkbox',onchange:()=>load()}),load=attempt(async()=>{fill(at,await tree({...args,category:'social:'+o.id+(high.checked?'@high':'')},{own:L('In this process itself','该过程自身'),level:k=>E('span',{class:'risk-tag'},E('i',{class:'risk dot '+k.toLowerCase()}),risk(k))}));});
+    const d=E('details','chain',E('summary',{},L('Along the supply chain','沿供应链展开')),E('label','check',high,E('span',{},L('Count only high and very high risk','仅计高风险和极高风险'))),at);d.ontoggle=()=>{if(d.open&&!at.childNodes.length)load();};return d;
+  };
   const r=await call('social',{result:args.result});
   if(!r.rows.length)return E('p','empty',L('No process in this system has social aspects.','该系统中没有带社会方面数据的过程。'));
   return E('div',{},E('p','note',L('The activity, for example working hours, behind each indicator, by risk level. '+r.without+' of '+r.processes+' processes have no social data.','各指标背后的活动量（例如工时），按风险等级划分。'+r.processes+' 个过程中有 '+r.without+' 个没有社会数据。')),
     ...r.rows.map(o=>{const order=Object.keys(risks),levels=Object.entries(o.levels).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));return E('details','indicator',E('summary',{},E('strong',{},o.name),' ',E('small',{},number(o.total)+' '+o.unit+(o.activity?' '+o.activity:'')),
       E('span','levels',levels.filter(([,v])=>v>0).map(([k,v])=>E('i',{class:'risk '+k.toLowerCase(),style:'flex:'+v,title:risk(k)+': '+number(v)+' '+o.unit})))),
       table([plain(L('Risk level','风险等级')),num(L('Activity','活动量')),num('%')],levels.map(([k,v])=>E('tr',{},E('td',{},E('i',{class:'risk dot '+k.toLowerCase()}),risk(k)),E('td','num',number(v)+' '+o.unit),E('td','num share',part(v,o.total))))),
+      o.mean!==undefined&&E('p','note',L('Mean value, weighted by activity: ','按活动量加权的平均值：')+number(o.mean)+(o.rawUnit?' '+o.rawUnit:'')+(o.rated<.9995?L('. Only '+percent(o.rated)+' of the activity has a value in numbers.','。仅 '+percent(o.rated)+' 的活动量有数值。'):'')),chain(o),
       table([plain(L('Process','过程')),plain(L('Risk level','风险等级')),plain(L('Value','数值')),num(L('Activity','活动量'))],o.processes.slice(0,50).map(p=>E('tr',{},E('td',{},reach(p.type,p.process,p.name),E('small',{},p.location||'')),E('td',{},risk(p.level)),E('td',{},p.value),E('td','num',number(p.amount)+' '+o.unit)))));}),
     button(L('Export CSV','导出 CSV'),()=>save(name+' '+L('social','社会')+'.csv',csv([['Indicator','Category','Risk level','Activity','Unit'],...r.rows.flatMap(o=>Object.entries(o.levels).map(([k,v])=>[o.name,o.category,k,v,o.unit]))])),'small'));
 }

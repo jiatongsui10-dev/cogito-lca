@@ -4,12 +4,17 @@ import {weigh} from './projects.mjs';
 // Everything that can be traced through the supply chain: an impact category, "flow:<id>", "cost:net" or "cost:added".
 // g is what one unit of each product causes directly, up what it causes with its supply chain.
 export function subject(engine,s,id){
-  if(!/^(flow|cost):/.test(id||'')){const k=engine.category(s,id);return {id,kind:'impact',name:s.categories[k].name,unit:s.categories[k].unit,g:s.intensity[k],up:s.upstream[k],k};}
+  if(!/^(flow|cost|social):/.test(id||'')){const k=engine.category(s,id);return {id,kind:'impact',name:s.categories[k].name,unit:s.categories[k].unit,g:s.intensity[k],up:s.upstream[k],k};}
   s.subjects??=new Map();
   if(s.subjects.has(id))return s.subjects.get(id);
   let out;
   if(id==='cost:net'||id==='cost:added'){
     const sign=id==='cost:net'?1:-1;out={id,kind:'cost',name:id==='cost:net'?'Life cycle costs':'Added value',unit:s.currency,g:Float64Array.from(s.costs,c=>c?sign*c:0)};
+  }else if(id.startsWith('social:')){
+    // Hours, or another activity, that stand behind an indicator. "@high" counts only the processes with a high or very high risk.
+    const high=id.endsWith('@high'),key=id.slice(7,high?-5:undefined),i=engine.object('SocialIndicator',key),levels=[];if(!i)throw invalid('This social indicator does not exist');
+    const g=Float64Array.from(s.nodes,(n,j)=>{const a=n.type==='Process'&&engine.object('Process',n.process).socialAspects?.filter(a=>a.socialIndicator?.['@id']===key);if(!a?.length)return 0;levels[j]=a[0].riskLevel||'NO_DATA';return a.reduce((t,a)=>t+(high&&!/^(VERY_)?HIGH_RISK$/.test(a.riskLevel||'')?0:a.activityValue||0),0)/(n.own||1);});
+    out={id,kind:'social',name:i.name,unit:i.activityUnit?.name||'',g,levels};
   }else{
     const flow=engine.object('Flow',id.slice(5)),g=new Float64Array(s.bio.length);
     if(!flow||!s.direction.has(flow['@id']))throw invalid('This flow is not in the inventory');
@@ -57,7 +62,7 @@ export function grouped(engine,{result,category,by='location'}){
   const place=(id,v)=>{const o=id&&engine.object('Location',id);add(o?id:'',o?.name||'',v,o&&{code:o.code||'',latitude:o.latitude,longitude:o.longitude});};
   if(by==='location'){
     // A regionalised result belongs to the places of its flows, any other one to the places of its processes. This is openLCA's rule.
-    if(s.regional&&q.kind!=='cost'){
+    if(s.regional&&q.kind!=='cost'&&q.kind!=='social'){
       s.bio.forEach((list,j)=>{for(const x of list){
         const v=q.kind==='impact'?engine.impactOf(s.categories[q.k],x,s.direction):x.flow===q.id.slice(5)?(s.direction.get(x.flow)==='INPUT'?-x.value:x.value):0;
         if(v)place(x.loc,v*s.x[j]);
@@ -120,11 +125,12 @@ export function social(engine,{result}){
     if(!p.socialAspects?.length){without++;return;}
     for(const a of p.socialAspects){
       const id=a.socialIndicator?.['@id'],i=engine.object('SocialIndicator',id);if(!i)continue;
-      const o=rows.get(id)||{id,name:i.name,category:i.category||'',activity:i.activityVariable||'',unit:i.activityUnit?.name||'',total:0,levels:{},processes:[]},v=(a.activityValue||0)*runs,level=a.riskLevel||'NO_DATA';
+      const o=rows.get(id)||{id,name:i.name,category:i.category||'',activity:i.activityVariable||'',unit:i.activityUnit?.name||'',total:0,levels:{},raw:0,rated:0,processes:[]},v=(a.activityValue||0)*runs,level=a.riskLevel||'NO_DATA';
+      const raw=String(a.rawAmount??'').trim(),n1=raw===''?NaN:Number(raw);if(Number.isFinite(n1)){o.raw+=n1*v;o.rated+=v;}
       o.total+=v;o.levels[level]=(o.levels[level]||0)+v;o.processes.push({process:n.process,type:n.type,name:n.name,location:n.location,level,amount:v,value:a.rawAmount||'',comment:a.comment||''});rows.set(id,o);
     }
   });
-  return {without,processes:s.nodes.length,rows:[...rows.values()].map(o=>({...o,processes:o.processes.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,200)})).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name))};
+  return {without,processes:s.nodes.length,rows:[...rows.values()].map(({raw,rated,...o})=>({...o,rawUnit:engine.object('SocialIndicator',o.id).unitOfMeasurement||'',...(rated&&{mean:raw/rated,rated:o.total?rated/o.total:0}),processes:o.processes.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,200)})).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name))};
 }
 
 // Processes and links that carry at least a share of the total, largest first, up to a number of processes.

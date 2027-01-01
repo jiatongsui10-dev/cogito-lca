@@ -48,7 +48,7 @@ test('values of processes, places, tags, groups, scores and social indicators',(
   near(of(grouped(e,{...at,by:'category'}).rows,'Mine').amount,175);
   const groups=grouped(e,{...at,by:'group'}).rows;near(of(groups,'Upstream').amount,150);near(of(groups,'Top').amount,30);
   const q=quality(e,{result:r.id});assert.deepEqual(q.impacts[0].values,[5]);near(q.impacts[0].covered[0],1);assert.deepEqual(quality(e,{result:r.id,aggregation:'MAXIMUM'}).impacts[0].values,[5]);
-  const people=social(e,{result:r.id});near(people.rows[0].levels.HIGH_RISK,10);assert.equal(people.without,2);
+  const people=social(e,{result:r.id});near(people.rows[0].levels.HIGH_RISK,10);{const t=e.tree({result:r.id,category:'social:soc'}),h=e.tree({result:r.id,category:'social:soc@high'});near(t.total,10);near(h.total,10);assert.equal(t.children[0].level,'HIGH_RISK');near(t.children[0].amount,10);near(t.children[0].direct,8);assert.throws(()=>e.tree({result:r.id,category:'social:none'}),/does not exist/);}assert.equal(people.without,2);
   const g=sankey(e,{...at,cutoff:0,limit:10});near(g.links.find(l=>l.from===g.nodes.find(n=>n.process==='B').node).amount,150);assert.equal(sankey(e,{...at,limit:2}).nodes.length,2);
   const tree=e.tree({...at,category:'cost:net'});near(tree.total,30);assert.throws(()=>processes(e,{...at,category:'flow:none'}),/inventory/);
 });

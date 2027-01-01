@@ -94,7 +94,7 @@ async function scripts(at,s,tab){
   const judge=()=>{
     const r=scriptReport(text.value),kinds={runs:['finding note',L('Runs','可运行')],change:['finding warning',L('Rewrite','需改写')],none:['finding error',L('Not in a script','脚本中不可用')]};
     fill(report,E('p','strong',{runs:L('Nothing in this script depends on Java classes of openLCA. It should run as it is.','此脚本不依赖 openLCA 的 Java 类，应可直接运行。'),plain:L('This script calls nothing of openLCA that is known here.','此脚本未调用已知的 openLCA 功能。'),change:L(r.lines+(r.lines===1?' line has':' lines have')+' to be rewritten. Each has a counterpart here.','有 '+r.lines+' 行需要改写，均有对应写法。'),parts:L(r.lines+(r.lines===1?' line has':' lines have')+' to be rewritten, and some of it is not possible in a script.','有 '+r.lines+' 行需要改写，其中部分无法在脚本中实现。')}[r.state]),
-      ...r.found.map(f=>E('div',kinds[f.kind][0],E('strong',{},kinds[f.kind][1]+': '),two(f.why),f.use&&E('pre','use',f.use),f.kind!=='runs'&&E('small','block',f.lines.slice(0,6).map(l=>L('Line ','第 ')+l.n+L(': ',' 行：')+l.text).join('\n')+(f.lines.length>6?'\n'+L('and '+(f.lines.length-6)+' more','另有 '+(f.lines.length-6)+' 行'):'')))),
+      ...r.found.map(f=>E('div',kinds[f.kind][0],E('div',{},E('strong',{},kinds[f.kind][1]+': '),two(f.why),f.use&&E('pre','use',f.use),f.kind!=='runs'&&E('small','block',f.lines.slice(0,6).map(l=>L('Line ','第 ')+l.n+L(': ',' 行：')+l.text).join('\n')+(f.lines.length>6?'\n'+L('and '+(f.lines.length-6)+' more','另有 '+(f.lines.length-6)+' 行'):''))))),
       E('p','note',L('The check reads the text only. It knows the usual classes, so a line it does not name can still fail.','此检查仅分析文本，只识别常用类，未列出的行仍可能出错。')));
   };
   if(s.draft){const d=s.draft;delete s.draft;put(d.title,d.text);if(/\bopenlca\b/.test(d.text))judge();}
