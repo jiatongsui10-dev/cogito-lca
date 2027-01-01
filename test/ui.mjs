@@ -16,6 +16,8 @@ const active='.stage>.page';
 try{
   assert.equal((await fetch(app.url.split('?')[0])).status,403);
   await page.goto(app.url);await b('Open the demo').click();await page.getByRole('heading',{name:'Demo battery recycling'}).waitFor();await shot('1-home');
+  // The data tree folds away and its place in the window goes to the page; the choice is remembered.
+  await b('Data tree').click();await page.locator('nav').waitFor({state:'hidden'});await page.reload();await page.getByRole('heading',{name:'Demo battery recycling'}).waitFor();assert.equal(await page.locator('nav').isVisible(),false);await b('Data tree').click();await page.locator('nav').waitFor({state:'visible'});
   await b('Battery recycling, 1 kg treated').first().click();await page.locator(active).getByRole('button',{name:'Calculate',exact:true}).click();
   await page.getByText('By process').waitFor();await page.locator('.bar-row').first().waitFor();await shot('2-result');
   const total=await page.locator('.impacts tbody tr').first().locator('.num').innerText();
@@ -23,7 +25,9 @@ try{
   await b('Sankey diagram').click();await page.locator('svg .node').nth(3).waitFor();await shot('4-network');
   await b('Inventory').click();await page.getByRole('cell',{name:'Methane, fossil'}).waitFor();
   await b('Save as scenario').click();await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
-  await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.getByLabel('Regionalised').check();await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
+  // The settings folded after the calculation. A change is marked until it is calculated.
+  const setup=page.locator(active).locator('.setup-line');assert.match(await setup.innerText(),/1 kg · Demo indicators.*As set in each process/s);assert.equal(await page.locator('.setup').first().isVisible(),false);assert.equal(await page.locator('.btn.primary:visible').count(),1);await setup.click();
+  await page.getByText('Parameters for this run').click();await page.getByLabel('nickel_recovery').fill('0.6');await page.getByLabel('Regionalised').check();assert.match(await setup.innerText(),/regionalised · 1 parameter changed\s*Changed, not calculated yet/);await page.locator('.setup').getByRole('button',{name:'Calculate',exact:true}).click();
   await page.waitForFunction(t=>{const x=document.querySelector('.impacts tbody .num');return x&&x.innerText!==t;},total);
   assert.match(await page.locator('.result-head').innerText(),/regionalised/);await b('Save as scenario').click();await page.locator('dialog input').fill('Low nickel recovery');await page.locator('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.locator('#app>header').getByRole('button',{name:'Scenarios'}).click();await page.locator('.scenario-table tbody tr').nth(1).waitFor();await shot('5-scenarios');
@@ -31,12 +35,12 @@ try{
   await page.getByLabel('Runs',{exact:true}).fill('300');await b('Run Monte Carlo').click();await page.getByRole('columnheader',{name:'Median'}).waitFor();await shot('6-sensitivity');
   // Without automatic links only the reference process counts, as in openLCA.
   await page.locator('nav .kinds').getByRole('button',{name:/^Product systems/}).click();await page.locator('nav').getByRole('button',{name:/^Battery recycling/}).last().click();
-  await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('given');await page.getByText('Only the reference process itself is calculated').waitFor();await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('lock');
+  await page.locator('.page:visible').locator('summary',{hasText:'Settings'}).click();await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('given');await page.getByText('Only the reference process itself is calculated').waitFor();await page.locator('.page:visible').getByLabel(/^Suppliers/).selectOption('lock');
   await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved',{exact:true}).waitFor();await page.getByText(/fixed links between \d+ processes/).waitFor();await shot('6b-links');
-  await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await b(/Hydrometallurgical/).first().click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
+  await page.locator('nav .kinds').getByRole('button',{name:/^Processes/}).click();await page.locator('nav .item').filter({hasText:'Hydrometallurgical'}).click();await page.getByText('Outputs and credits').waitFor();await page.waitForTimeout(400);await shot('7-process');
   assert.equal(await page.locator('.tab[aria-selected=true]').getByText('●').count(),0,'opening a process must not change it');
   await b('Input',{exact:true}).click();await page.locator('dialog .pick').first().waitFor();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
-  await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'hidden'});await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state:'visible'});
+  for(const state of ['visible','hidden','visible']){await b('Assistant',{exact:true}).click();await page.locator('aside').waitFor({state});}
   const heat=page.locator('.exchanges tr',{hasText:'Heat, natural gas'}).getByLabel('Amount or formula');
   await heat.fill('2 * power_use');await page.getByText('= 3.8').waitFor();await page.keyboard.press('Control+s');await page.locator('.toast').getByText('Saved').waitFor();
   await page.locator('#app>header').getByRole('button',{name:'History'}).click();await b('Undo').last().click();await page.getByRole('cell',{name:'Undone'}).waitFor();

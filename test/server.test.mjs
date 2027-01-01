@@ -69,3 +69,13 @@ test('copying from openLCA over IPC brings every dependency and gives the same r
   const r=await api('calculate',{target:{type:'ProductSystem',id:l.systems[0].id},method:l.methods[0].id});
   assert.equal(r.check.processes,9);assert.equal(r.warnings.length,0);assert.ok(Math.abs(r.impacts[0].amount+1.2694540650668)<1e-10);
 });
+test('the window keeps its columns and the last calculations of each database, and refuses anything else',async t=>{
+  const {api}=await setup(t);await api('db.create',{name:'d',content:'demo'});
+  let s=await api('settings',{columns:{side:true,tree:false,other:true,wide:'x'},theme:'dark'});assert.deepEqual(s.columns,{side:true,tree:false});
+  s=await api('settings',{columns:{side:'yes'}});assert.deepEqual(s.columns,{side:true,tree:false});assert.equal(s.theme,'dark');assert.deepEqual(s.recent,[]);
+  for(const id of ['a','b','a'])s=await api('settings',{recent:{type:'Process',id}});s=await api('settings',{recent:{type:'Flow',id:'f'}});
+  assert.deepEqual(s.recent.map(r=>r.id),['a','b']);
+  for(let i=0;i<12;i++)s=await api('settings',{recent:{type:'ProductSystem',id:'s'+i}});assert.equal(s.recent.length,8);assert.equal(s.recent[0].id,'s11');
+  s=await api('db.create',{name:'e',content:'empty'});assert.deepEqual(s.recent,[]);
+  await api('db.open',{name:'d'});s=await api('db.rename',{name:'d',to:'d2'});assert.equal(s.database,'d2');assert.equal(s.recent[0].id,'s11');
+});

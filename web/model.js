@@ -2,10 +2,10 @@ import {L,E,call,button,field,select,number,toast,attempt,dialog,picker,say,mark
 import {open} from './app.js';
 import {refOf,line,head,grid,removeButton,numeric,uncertaintyButton,section} from './forms.js';
 import {saveFigure} from './figure.js';
+import {colors,groupSection} from './groups.js';
 
 // The supply chain of a product system as a diagram and as a table. Both change the same links, so they are always in step.
 const W=196,H=52,GX=116,GY=22,id=()=>crypto.randomUUID(),keyOf=l=>l.process['@id']+'|'+l.exchange.internalId;
-const colors=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
 const codes={'no-process':['Not in the database','不在数据库中'],gone:['The supplier does not supply this flow, or is missing','供应过程不供应该流或已缺失'],'no-input':['The process no longer has this input','该过程已没有此输入'],double:['Linked twice, only the first link counts','重复链接，仅第一条有效'],
   open:['No supplier','没有供应过程'],apart:['Not connected with the reference process','未与参考过程相连'],'left-out':['Left out on purpose','有意舍去']};
 const nodeKinds={ProductSystem:['Product system','产品系统'],Result:['Result','结果']};
@@ -14,7 +14,7 @@ export function modelSection(o,touch,tab){
   const m=tab.model??={view:'graph',shown:new Set(),past:[],scale:1,x:0,y:0,info:new Map(),inputs:new Map()},root=o.refProcess?.['@id'],box=E('div','model');
   if(!root)return box;
   // Names and inputs can have changed since the page was drawn.
-  m.info.clear();m.inputs.clear();if(m.root!==root){m.root=root;m.shown=new Set([root]);m.selected=null;m.past=[];m.fresh=true;}
+  m.info.clear();m.inputs.clear();if(m.root!==root){m.root=root;m.shown=new Set([root,...(o.layout?.shown||[]).slice(0,400)]);m.selected=null;m.past=[];m.fresh=true;}
   const fixed=()=>o.linking==='given'||!!o.processLinks?.length||o.processes?.length>1;
   let links,single,cuts;
   const index=()=>{links=new Map();for(const l of o.processLinks||[]){const k=keyOf(l);if(!links.has(k))links.set(k,l);}single=new Map((o.overrides||[]).map(l=>[keyOf(l),l]));cuts=new Map((o.cutoffs||[]).map(l=>[keyOf(l),l.reason]));};index();
@@ -99,8 +99,10 @@ export function modelSection(o,touch,tab){
     const svg=S('svg',{class:'canvas',tabindex:0,role:'group','aria-label':L('Diagram of the supply chain','供应链图')}),world=S('g',{'data-view':''}),lines=S('g'),boxes=S('g'),notes=S('g');svg.append(world);if(m.height)svg.style.height=m.height;world.append(lines,boxes,notes);
     const bounds=()=>{const all=[...pos.values()].map(p=>[p.x,p.y,W,H]).concat((o.layout?.notes||[]).map(n=>[n.x,n.y,180,60])),x=Math.min(...all.map(a=>a[0]))-34,y=Math.min(...all.map(a=>a[1]))-24;return {x,y,width:Math.max(...all.map(a=>a[0]+a[2]))+34-x,height:Math.max(...all.map(a=>a[1]+a[3]))+24-y};};
     const size=()=>({w:svg.clientWidth||900,h:svg.clientHeight||440}),place=()=>world.setAttribute('transform',`translate(${m.x} ${m.y}) scale(${m.scale})`);
-    const fit=()=>{const b=bounds(),w=size().w;svg.style.height=m.height=Math.round(Math.min(Math.max(b.height*Math.min(1,w/b.width)+24,260),innerHeight*.6))+'px';const h=size().h;m.scale=Math.min(1,Math.max(.15,Math.min(w/b.width,h/b.height)));m.x=(w-b.width*m.scale)/2-b.x*m.scale;m.y=(h-b.height*m.scale)/2-b.y*m.scale;place();};
-    const zoom=(by,px=size().w/2,py=size().h/2)=>{const s=Math.min(2.5,Math.max(.1,m.scale*by));m.x=px-(px-m.x)*s/m.scale;m.y=py-(py-m.y)*s/m.scale;m.scale=s;place();};
+    const fit=()=>{const b=bounds(),w=size().w;svg.style.height=m.height=Math.round(Math.min(Math.max(b.height*Math.min(1,w/b.width)+24,260),innerHeight*.6))+'px';const h=size().h;m.scale=Math.min(1,Math.max(.15,Math.min(w/b.width,h/b.height)));m.x=(w-b.width*m.scale)/2-b.x*m.scale;m.y=(h-b.height*m.scale)/2-b.y*m.scale;m.fitted=svg.clientWidth;place();};
+    const zoom=(by,px=size().w/2,py=size().h/2)=>{const s=Math.min(2.5,Math.max(.1,m.scale*by));m.x=px-(px-m.x)*s/m.scale;m.y=py-(py-m.y)*s/m.scale;m.scale=s;m.fitted=0;place();};
+    // A diagram that was fitted stays fitted when its room changes. One that a person zoomed or moved stays as they left it.
+    new ResizeObserver(()=>{if(m.svg===svg&&m.fitted&&svg.clientWidth&&svg.clientWidth!==m.fitted)fit();}).observe(svg);
     const curve=(a,b)=>{const x1=a.x+W,y1=a.y+H/2,x2=b.x,y2=b.y+H/2,c=Math.max(46,Math.abs(x2-x1)/2);return x2>x1?`M${x1} ${y1} C${x1+c} ${y1} ${x2-c} ${y2} ${x2} ${y2}`:`M${x1} ${y1} C${x1+70} ${y1+60} ${x2-70} ${y2+60} ${x2} ${y2}`;};
     const wire=()=>lines.replaceChildren(...edges.map(e=>S('path',{d:curve(pos.get(e.from),pos.get(e.to)),class:'edge'+(e.rows.every(r=>r.credit)?' negative':'')+(m.selected===e.from||m.selected===e.to?' on':'')},S('title',{},e.rows.map(r=>r.name).join('\n')))));wire();
     const spot=e=>{const r=svg.getBoundingClientRect();return {x:(e.clientX-r.left-m.x)/m.scale,y:(e.clientY-r.top-m.y)/m.scale};};
@@ -136,7 +138,7 @@ export function modelSection(o,touch,tab){
       const g=S('g',{class:'memo',tabindex:0,role:'button','aria-label':L('Note: ','备注：')+n.text,transform:`translate(${n.x} ${n.y})`},S('rect',{width:200,height:rows.length*17+16,rx:4}),...rows.map((t,k)=>S('text',{x:10,y:21+k*17},t)));
       const q={x:n.x,y:n.y},change=()=>noteDialog(n);g.addEventListener('pointerdown',e=>drag(e,(dx,dy)=>{q.x=n.x+dx;q.y=n.y+dy;g.setAttribute('transform',`translate(${q.x} ${q.y})`);},far=>{if(far)edit(()=>{o.layout={...o.layout,notes:o.layout.notes.map(z=>z===n?{...n,x:Math.round(q.x),y:Math.round(q.y)}:z)};});else change();}));g.addEventListener('keydown',e=>{if(e.key==='Enter')change();});notes.append(g);
     }
-    svg.addEventListener('pointerdown',e=>{const x=m.x,y=m.y;drag(e,(dx,dy)=>{m.x=x+dx*m.scale;m.y=y+dy*m.scale;place();},far=>{if(!far&&m.selected)choose(null);});});
+    svg.addEventListener('pointerdown',e=>{const x=m.x,y=m.y;drag(e,(dx,dy)=>{m.x=x+dx*m.scale;m.y=y+dy*m.scale;m.fitted=0;place();},far=>{if(!far&&m.selected)choose(null);});});
     // The wheel scrolls the page, and zooms the diagram with Ctrl or a pinch.
     svg.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.004),e.clientX-r.left,e.clientY-r.top);},{passive:false});
     svg.addEventListener('keydown',e=>{
@@ -210,7 +212,7 @@ export function modelSection(o,touch,tab){
   async function draw(){
     const mine=++turn;
     // A small system is shown whole at first.
-    if(m.start!==root){m.start=root;await know([root]);if(fixed()&&(o.processes||[]).length<=40)for(const p of o.processes||[])m.shown.add(p['@id']);else for(const i of below(root).slice(0,30))m.shown.add(i);}
+    if(m.start!==root){m.start=root;await know([root]);if(o.layout?.shown?.length){}else if(fixed()&&(o.processes||[]).length<=40)for(const p of o.processes||[])m.shown.add(p['@id']);else for(const i of below(root).slice(0,30))m.shown.add(i);}
     await know([...m.shown]);if(m.selected)await know([m.selected]);
     if(m.view==='table'&&fixed()){const list=o.processes.map(p=>p['@id']);if(list.length<=300)await know(list);}
     if(mine!==turn)return;
@@ -219,16 +221,6 @@ export function modelSection(o,touch,tab){
   box.append(head(L('Supply chain','供应链')),bar,area,under,groupSection(o,()=>m,edit,tab));
   attempt(draw)();return box;
 }
-function groupSection(o,model,edit,tab){
-  return section(tab,'groups',L('Analysis groups','分析组'),(o.analysisGroups||[]).length||'',()=>{
-    const box=E('div',{}),paint=()=>fill(box,E('p','note',L('Results can be split by group. Choose a process in the diagram to add it. Everything a group needs belongs to it, up to the next group.','结果可按分析组拆分。在图中选中过程即可加入。组内过程所需的上游均计入该组，直到遇到另一组。')),
-      grid(['',L('Name','名称'),L('Processes','过程'),''],(o.analysisGroups||[]).map(g=>E('tr',{},E('td',{},E('input',{type:'color',value:g.color||'#888888','aria-label':L('Colour of ','颜色：')+g.name,onchange:e=>change(g,{color:e.target.value})})),E('td',{},E('input',{value:g.name,'aria-label':L('Name','名称'),onchange:e=>change(g,{name:e.target.value.trim()})})),
-        E('td',{},g.processes.map(p=>p.name).join(', ')),E('td',{},removeButton(g.name,()=>{edit(()=>{o.analysisGroups=o.analysisGroups.filter(x=>x!==g);});paint();})))),'groups')||E('p','note',L('No groups yet','暂无分析组'))),
-      change=(g,x)=>{edit(()=>{o.analysisGroups=o.analysisGroups.map(y=>y===g?{...g,...x}:y);});paint();};
-    paint();return box;
-  });
-}
-
 // Parameter sets: several sets of values for one system. One of them is the baseline.
 export function parameterSets(o,touch,tab){
   return section(tab,'sets',L('Parameter sets','参数集'),(o.parameterSets||[]).length||'',note=>{

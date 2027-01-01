@@ -16,7 +16,7 @@ export async function workbook(sheets){
     if(s.rows.length>1048576)throw invalid('This table has too many rows for Excel');
     const body=s.rows.map((r,y)=>'<row r="'+(y+1)+'">'+r.map((v,x)=>{
       if(v===null||v===undefined||v==='')return '';
-      const at=' r="'+column(x)+(y+1)+'"'+(y===(s.head??0)?' s="1"':'');
+      const at=' r="'+column(x)+(y+1)+'"'+(y===(s.head??0)||s.bold?.includes(y)?' s="1"':'');
       return typeof v==='number'?Number.isFinite(v)?'<c'+at+'><v>'+v+'</v></c>':'':'<c'+at+' t="inlineStr"><is><t xml:space="preserve">'+escape(v).slice(0,32767)+'</t></is></c>';
     }).join('')+'</row>').join('');
     zip.file('xl/worksheets/sheet'+(i+1)+'.xml',xml+'<worksheet xmlns="'+main+'"><cols>'+(s.widths||[40,18,18,18,18,18]).map((w,k)=>'<col min="'+(k+1)+'" max="'+(k+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+body+'</sheetData></worksheet>');

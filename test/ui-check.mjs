@@ -33,7 +33,7 @@ const browser=await chromium.launch(),page=await browser.newPage({viewport:{widt
 const shot=async n=>{await page.waitForTimeout(500);await page.screenshot({path:path.join(out,n+'.png')});},b=n=>page.getByRole('button',{name:n});
 const download=async button=>{const [d]=await Promise.all([page.waitForEvent('download'),button.click()]);return readFileSync(await d.path(),'utf8');};
 try{
-  await page.goto(app.url);await page.getByRole('heading',{name:'Check'}).waitFor();await b(system.name).first().click();await page.getByText(/fixed links between/).waitFor();
+  await page.goto(app.url);await page.getByRole('heading',{name:'Check'}).waitFor();await b(system.name).first().click();await page.locator('.stage summary').getByText(/\d+ fixed links/).waitFor();
   await page.locator('.stage>.page').getByRole('button',{name:'Calculate',exact:true}).click();await page.locator('.bar-row').first().waitFor();
   assert.equal(await page.locator('.impacts .state').count(),2);await page.getByText('Has factors only for single places').first().waitFor();await shot('partial');
   const file=await download(b('Export CSV'));assert.match(file,/partial,"?place-only/);assert.match(file,/Land use,,m2a,unavailable/);

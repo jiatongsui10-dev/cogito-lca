@@ -1,17 +1,27 @@
+import {zoteroSection} from './zotero.js';
+import {build} from './paper.js';
 import {L,E,call,button,field,select,toast,attempt,dialog,picker,attach,attachedUrl,mark as labelled} from './ui.js';
 import {open,refresh,reloadTabs} from './app.js';
-import {refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
+import {resultPage,epdPage} from './epd.js';
+import {dynamicsPage} from './dynamics.js';
+import {placeShape,regional} from './maps.js';
+import {similarCategories} from './coverage.js';
+import {section,refOf,text,long,numeric,formulaInput,refField,refButton,check,grid,head,removeButton,uncertaintyButton,parameterTable,sheetKeys} from './forms.js';
 
 // Editors of the data sets that processes, flows and methods refer to.
 export const blanks={
   UnitGroup:{units:[]},FlowProperty:{flowPropertyType:'PHYSICAL_QUANTITY'},Location:{code:''},Currency:{code:'',conversionFactor:1},
-  DQSystem:{hasUncertainties:false,indicators:[]},ImpactMethod:{impactCategories:[]},ImpactCategory:{refUnit:'',impactFactors:[],parameters:[]}
+  DQSystem:{hasUncertainties:false,indicators:[]},ImpactMethod:{impactCategories:[]},ImpactCategory:{refUnit:'',impactFactors:[],parameters:[]},Result:{flowResults:[],impactResults:[]},Epd:{product:{amount:1},modules:[]},
+  SdModel:{time:{start:0,stop:10,step:1,unit:'a'},variables:[],lca:{parameters:[],systems:[]}}
 };
 const star=(on,title,run)=>E('button',{type:'button',class:'star','aria-pressed':String(!!on),title,onclick:run},on?'★':'☆');
 const cell=(...c)=>E('td',{},...c);
 const input=(o,key,touch,label,props={})=>E('input',{value:o[key]??'','aria-label':label,'data-col':key,oninput:e=>{o[key]=e.target.value;touch();},...props});
 
 export const records={
+  Result(page,o,touch,_,tab){resultPage(page,o,touch,tab);},
+  Epd(page,o,touch,_,tab){epdPage(page,o,touch,tab);},
+  SdModel(page,o,touch,_,tab){dynamicsPage(page,o,touch,tab);},
   UnitGroup(page,o,touch){
     const box=E('div',{});sheetKeys(box);
     const main=u=>{const by=u.conversionFactor;if(!(by>0))return;for(const x of o.units){x.conversionFactor=x===u?1:+(x.conversionFactor/by).toPrecision(15);delete x.isRefUnit;}u.isRefUnit=true;touch();paint();};
@@ -37,9 +47,9 @@ export const records={
     if(link)page.append(E('p',{},E('a',{href:link,target:'_blank',rel:'noreferrer'},link)));
     page.append(E('h3',{},L('Attached file','附件')));
     if(!o['@id']){page.append(E('p','note',L('Save the source before attaching a file.','请先保存来源，再添加附件。')));return;}
-    const choose=E('input',{type:'file',hidden:true,onchange:attempt(async()=>{const f=choose.files[0];if(!f)return;await attach(o['@id'],f);const kept=tab.dirty;tab.kept.file={name:f.name,size:f.size};toast(L('File attached','已添加附件'));paint(tab.kept.file);if(!kept)tab.load();})}),box=E('div','row');
-    const paint=f=>box.replaceChildren(...(f?[E('a',{class:'btn',href:attachedUrl(o['@id']),download:f.name},f.name),E('span','unit',Math.ceil(f.size/1024).toLocaleString()+' kB'),button(L('Remove file','移除附件'),attempt(async()=>{await call('detach',{id:o['@id']});tab.kept.file=null;paint(null);}))]:[]),button(f?L('Replace…','替换…'):L('Attach a file…','添加附件…'),()=>choose.click()),choose);
-    paint(file);page.append(box,E('p','note',L('Files stay in this database and are not part of exports.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'附件保存在此数据库中，不随导出文件带出。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
+    const choose=E('input',{type:'file',hidden:true,onchange:attempt(async()=>{const f=choose.files[0];if(!f)return;await attach(o['@id'],f);const kept=tab.dirty;tab.kept.file={name:f.name,size:f.size,readable:/\.(pdf|txt|md|csv|tsv|xlsx)$/i.test(f.name)};toast(L('File attached','已添加附件'));paint(tab.kept.file);if(!kept)tab.load();})}),box=E('div','row');
+    const paint=f=>box.replaceChildren(...[...(f?[E('a',{class:'btn',href:attachedUrl(o['@id']),download:f.name},f.name),E('span','unit',Math.ceil(f.size/1024).toLocaleString()+' kB'),f.readable&&button(L('Read','阅读'),()=>open('paper',o['@id'],o.name)),f.readable&&button(L('Build a model…','建立模型…'),()=>build(o['@id'],o.name)),button(L('Remove file','移除附件'),attempt(async()=>{await call('detach',{id:o['@id']});tab.kept.file=null;paint(null);}))]:[]),button(f?L('Replace…','替换…'):L('Attach a file…','添加附件…'),()=>choose.click()),choose].filter(Boolean));
+    paint(file);page.append(box,zoteroSection(o,file,tab),E('p','note',L('A .zolca or JSON-LD export asks whether to include attached files. Other formats leave them out.'+(o.externalFile?' openLCA names this file: '+o.externalFile:''),'导出 .zolca 或 JSON-LD 时会询问是否包含附件，其他格式不含附件。'+(o.externalFile?' openLCA 中的文件名：'+o.externalFile:''))));
   },
   Actor(page,o,touch){
     page.append(E('div','grid2',text(L('E-mail','电子邮箱'),o,'email',touch),text(L('Website','网站'),o,'website',touch),text(L('Telephone','电话'),o,'telephone',touch),text(L('Fax','传真'),o,'telefax',touch),
@@ -47,7 +57,7 @@ export const records={
   },
   Location(page,o,touch){
     page.append(E('div','grid3',text(L('Code','代码'),o,'code',touch,{placeholder:'CN'}),field(L('Latitude','纬度'),numeric(o,'latitude',touch)),field(L('Longitude','经度'),numeric(o,'longitude',touch))));
-    if(o.geometry)page.append(E('p','note',L('This location has a map shape ('+o.geometry.type+'). It is kept and exported.','该地点含有地图形状（'+o.geometry.type+'），会保留并导出。')));
+    page.append(placeShape(o,touch));
   },
   Currency(page,o,touch){
     const own=!o.refCurrency||o.refCurrency['@id']===o['@id'];
@@ -104,7 +114,7 @@ export const records={
     page.append(E('div','grid2',text(L('Code','代码'),o,'code',touch),refField(L('Source','来源'),o,'source','Source',touch)),box,sets);
     attempt(async()=>{const rows=new Map((await call('list',{type:'ImpactCategory'})).map(r=>[r.id,r.unit]));for(const c of o.impactCategories)c.refUnit??=rows.get(c['@id']);paint();})();
   },
-  ImpactCategory(page,o,touch,{places={}}){
+  ImpactCategory(page,o,touch,{places={}},tab){
     o.impactFactors??=[];
     const box=E('div',{}),list=E('div',{}),units=new Map();let query='',shown=200;sheetKeys(box);
     const search=E('input',{type:'search',placeholder:L('Search flows','搜索流'),oninput:e=>{query=e.target.value.toLowerCase();shown=200;paint();}}),count=E('small',{});
@@ -131,6 +141,8 @@ export const records={
     box.append(E('div','group-head',E('h3',{},L('Impact factors','特征化因子'),count),E('span','row',search,button(labelled('plus',L('Factor','因子')),()=>picker('Flow',L('Flow','流'),r=>{places[r.id]=r.category;o.impactFactors.unshift({'@type':'ImpactFactor',flow:{...refOf('Flow',r),flowType:r.flowType},value:0});query=search.value='';touch();paint();list.querySelector('tbody input')?.select();}),'small'))),list);
     page.append(E('div','grid2',text(L('Reference unit','参考单位'),o,'refUnit',touch,{placeholder:'kg CO2 eq'}),text(L('Code','代码'),o,'code',touch),
       field(L('Direction','方向'),select([['',L('Not given: decided by the flow','未指定：由流决定')],['OUTPUT',L('Outputs to nature count as positive','向自然的输出为正')],['INPUT',L('Inputs from nature count as positive','来自自然的输入为正')]],o.direction||'',e=>{if(e.target.value)o.direction=e.target.value;else delete o.direction;touch();})),
-      refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch));
+      refField(L('Source','来源'),o,'source','Source',touch)),box,parameterTable(o,'IMPACT_SCOPE',touch,touch),
+      o['@id']?section(tab,'similar',L('Similar categories','相似的类别'),'',()=>similarCategories(o,open)):'',
+      section(tab,'regional',L('Factors for places from a map','根据地图计算地点因子'),'',()=>regional(o,touch,paint,places,tab.regional??={})));
   }
 };

@@ -7,8 +7,8 @@ import {invalid} from './errors.mjs';
 const DENSE=700,TOLERANCE=1e-10,ROUNDING=1e-13,ACCEPTED=1e-11;
 
 export class Matrix{
-  constructor(n,entries){ // entries: Map<column, Map<row, value>> as an array of Maps
-    this.n=n;
+  constructor(n,entries,halt){ // entries: Map<column, Map<row, value>> as an array of Maps
+    this.n=n;this.halt=halt;
     const rows=new Int32Array(n+1),cols=new Int32Array(n+1);let count=0;
     for(let j=0;j<n;j++)for(const [i,v] of entries[j])if(v){rows[i+1]++;cols[j+1]++;count++;}
     for(let i=0;i<n;i++){rows[i+1]+=rows[i];cols[i+1]+=cols[i];}
@@ -84,6 +84,7 @@ export class Matrix{
     const n=this.n,{start,index,value}=transpose?this.col:this.row,x=Float64Array.from(d);
     let last=Infinity,stale=0;
     for(let turn=0;turn<2000;turn++){
+      this.halt?.();
       // Suppliers come after their consumers, so demand is settled going down and intensities going up.
       for(let s=0;s<n;s++){
         const i=transpose?n-1-s:s;let sum=d[i],own=1;
@@ -108,6 +109,7 @@ export class Matrix{
     const dot=(a,b)=>{let z=0;for(let i=0;i<n;i++)z+=a[i]*b[i];return z;};
     let rho=1,alpha=1,omega=1;
     for(let turn=0;turn<5000;turn++){
+      this.halt?.();
       const next=dot(r0,r);if(!next)break; // a shadow residual with full support avoids an early breakdown for unit demand
       const beta=next/rho*(alpha/omega);rho=next;
       for(let i=0;i<n;i++)p[i]=r[i]+beta*(p[i]-omega*v[i]);
@@ -121,5 +123,46 @@ export class Matrix{
     }
     return x;
   }
+}
+// Loops in which one unit of a product needs, all the way round, one unit or more of itself. The equations still have a solution there,
+// often a plausible one with turned signs, but no amount of production could meet the demand. Gives the members of the first such loop.
+// A group of processes that need each other (a strongly connected part) is sound if some production in it leaves something over for others.
+// The solution x mostly shows that already, otherwise the group is solved for one unit of each product. A group with credits inside is not
+// judged, because a credit can make up for the need.
+export function overdrawn(columns,x){
+  const n=columns.length,order=new Int32Array(n).fill(-1),low=new Int32Array(n),on=new Uint8Array(n),stack=[];let count=0;
+  for(let s=0;s<n;s++){
+    if(order[s]>=0)continue;
+    const work=[[s,null]];
+    while(work.length){
+      const top=work.at(-1),j=top[0];
+      if(!top[1]){order[j]=low[j]=count++;stack.push(j);on[j]=1;top[1]=columns[j].entries();}
+      let down=false;
+      for(let e=top[1].next();!e.done;e=top[1].next()){
+        const [i,v]=e.value;if(!v)continue;
+        if(order[i]<0){work.push([i,null]);down=true;break;}
+        if(on[i])low[j]=Math.min(low[j],order[i]);
+      }
+      if(down)continue;
+      work.pop();if(work.length)low[work.at(-1)[0]]=Math.min(low[work.at(-1)[0]],low[j]);
+      if(low[j]!==order[j])continue;
+      const part=[];let i;do{i=stack.pop();on[i]=0;part.push(i);}while(i!==j);
+      if((part.length>1||columns[j].get(j))&&!sound(columns,x,part))return part;
+    }
+  }
+  return null;
+}
+function sound(columns,x,part){
+  if(part.every(j=>!x[j]))return true;
+  const at=new Map(part.map((j,k)=>[j,k])),inside=part.map(()=>new Map()),left=part.map(j=>x[j]),size=part.map(j=>Math.abs(x[j]));
+  for(const [k,j] of part.entries())for(const [i,v] of columns[j]){
+    const r=at.get(i);if(r===undefined||!v)continue;
+    if(v<0)return true;
+    inside[k].set(r,v);left[r]-=v*x[j];size[r]+=Math.abs(v*x[j]);
+  }
+  // All of it runs the same way and something is left over.
+  for(const way of [1,-1])if(part.every((j,k)=>x[j]*way>0&&left[k]*way>=-1e-12*size[k])&&left.some((v,k)=>v*way>1e-9*size[k]))return true;
+  let y;try{y=new Matrix(part.length,inside).solve(new Float64Array(part.length).fill(1)).x;}catch(e){if(!e.statusCode)throw e;return false;}
+  return y.every(v=>v>0);
 }
 const singular=()=>invalid('The process network has no stable solution. Check for a process that consumes as much of its own product as it makes.');
