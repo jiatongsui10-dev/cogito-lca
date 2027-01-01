@@ -5,6 +5,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import {Store} from '../core/store.mjs';
 import {order,received,readPackage,importObjects,writePackage} from '../core/exchange-zip.mjs';
+import {uncertaintyFaults} from '../core/checks.mjs';
 import {withLinks} from '../core/links.mjs';
 import {withEvidence} from '../core/manage.mjs';
 import {writeStudy} from './study.mjs';
@@ -25,6 +26,8 @@ async function read(){
   const store=new Store(job.database),result={added:0,updated:0,kept:0,problems:[]};
   // A new database is thrown away if anything goes wrong; an existing one is changed in one step or not at all.
   store.db.exec(job.fresh?'PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;PRAGMA cache_size=-200000':'PRAGMA busy_timeout=5000;PRAGMA cache_size=-100000');
+  // The data come in as they are, but what an editor would refuse is named.
+  let faults=0;const named=[],unsure=o=>{for(const f of uncertaintyFaults(o)){if(f.reason!=='unknown'&&++faults<=5)named.push((o.name||o['@id'])+', '+f.at+': '+f.field+' = '+f.value);}};
   store.bulk=new Map();const head='{"object":';
   store.db.exec('BEGIN IMMEDIATE');
   try{
@@ -39,15 +42,16 @@ async function read(){
         const exists=!job.fresh&&store.q.get.get(o.object['@type'],o.object['@id']);
         if(exists&&job.mode!=='replace'){result.kept++;return;}
         // The text is kept as it came. Writing it again from the object would take longer than reading it.
-        const object=received(o.object);store.write(object,object===o.object&&text.startsWith(head)?text.slice(head.length,-1):undefined);store.touched.clear();result[exists?'updated':'added']++;
+        const object=received(o.object);if(text.includes('distributionType'))unsure(object);store.write(object,object===o.object&&text.startsWith(head)?text.slice(head.length,-1):undefined);store.touched.clear();result[exists?'updated':'added']++;
       },c=>{child=c;});
     }else{
       // Without the converter, openLCA 2 packages still work.
       for(const f of readdirSync(path.join(job.folder,'in'),{recursive:true,withFileTypes:true}).filter(f=>f.isFile())){
-        const {objects}=await readPackage(readFileSync(path.join(f.parentPath,f.name)));say({found:'jsonld'});
+        const {objects}=await readPackage(readFileSync(path.join(f.parentPath,f.name)));for(const o of objects)unsure(o);say({found:'jsonld'});
         store.db.exec('COMMIT');const r=importObjects(store,objects,job.mode);for(const k of ['added','updated','kept'])result[k]+=r[k];store.db.exec('BEGIN IMMEDIATE');
       }
     }
+    if(faults)result.problems.push(['Distributions with impossible values, which have no effect in a simulation. "Check" lists them all. For example: '+named.join('; '),faults]);
     store.db.prepare('INSERT INTO batches(at,label,actor) VALUES(?,?,?)').run(new Date().toISOString(),'Import: '+result.added+' added, '+result.updated+' updated','import');
     store.bump();say({stage:'finish',done:0,total:0});store.db.exec('COMMIT');
     if(job.fresh)store.db.exec('PRAGMA journal_mode=WAL;ANALYZE');

@@ -70,6 +70,7 @@ const zh=[
   [/^No process, flow or impact method could be read from these files(.*)$/,'未能从这些文件读取任何过程、流或评价方法$1'],[/^Not enough free disk space: about (\d+) GB is needed and (\d+) GB is free$/,'磁盘空间不足：约需 $1 GB，可用 $2 GB'],[/^There is not enough free disk space$/,'磁盘空间不足'],
   [/^This computer has too little free memory for this file$/,'可用内存不足，无法读取该文件'],[/^The file converter is missing\..*$/,'缺少文件转换组件，请重新安装 Cogito LCA'],[/^The file could not be read: (.*)$/,'无法读取文件：$1'],
   [/^Wait until the (import|current import or export) has finished$/,'请等待导入或导出完成'],[/^This database has no processes to export$/,'该数据库没有可导出的过程'],
+  [/^Distributions with impossible values, which have no effect in a simulation\. "Check" lists them all\. For example: (.+)$/,'部分不确定性分布的数值无效，模拟时不起作用，可在「检查」中查看全部。例如：$1'],[/^No distribution in this system can be used\. Check the database to see what is wrong with them$/,'该系统的不确定性分布均无效，请检查数据库了解原因'],
   [/^The uncertainty of "(.+)" needs a number$/,'请填写「$1」不确定性的数值'],[/^The uncertainty of "(.+)" needs a positive geometric standard deviation$/,'「$1」的几何标准差必须为正数'],
   [/^The uncertainty of "(.+)" needs a standard deviation of 0 or more$/,'「$1」的标准差不能为负'],[/^The limits of the uncertainty of "(.+)" are in the wrong order$/,'「$1」的不确定性上下限顺序有误'],
   [/^(?:Unit|Parameter|Flow property|Impact category|Social indicator|Normalisation and weighting set) "(.+)" is listed twice$/,'「$1」重复列出'],[/^The data quality of (.+) does not fit "(.+)"$/,'$1 的数据质量评分与「$2」不符'],
@@ -127,6 +128,8 @@ const zh=[
   [/^No process of these product systems has costs$/,'这些产品系统的过程均无成本数据'],[/^A table has no ([xy]) values$/,'表格没有 $1 值'],[/^This file is not a system dynamics model in XMILE$/,'该文件不是 XMILE 格式的系统动力学模型'],[/^This file holds no model$/,'该文件不含模型'],[/^This file holds (\d+) models\. Only the first is read$/,'该文件含 $1 个模型，仅读取第一个'],[/^The file asks for the method (.+)\. Euler is used, as in openLCA$/,'文件指定的积分方法为 $1。与 openLCA 相同，此处使用 Euler 法'],[/^Elements of the kind "(.*)" are left out$/,'未读取类型为「$1」的元素'],[/^This file is not valid XML$/,'该文件不是有效的 XML'],
   [/^Parameter "(.*)" belongs to a process and is linked at a product system\. Its link is left out$/,'参数「$1」属于过程，应在产品系统中链接，此链接未使用'],[/^"(.*)" has no parameter "(.*)"\. Its link is left out$/,'「$1」没有参数「$2」，此链接未使用'],[/^No system uses parameter "(.*)"\. Its link is left out$/,'没有产品系统使用参数「$1」，此链接未使用'],[/^This model uses random numbers\. Each run gives other results$/,'该模型使用随机数，每次运行的结果不同'],[/^"(.*)" is not a finite number from (.+) on$/,'「$1」自 $2 起不是有限数值'],[/^This simulation is no longer in memory\. Run it again\.$/,'该模拟已不在内存中，请重新运行']
 ];
+// Why a distribution cannot be used.
+export const faultText=f=>({unknown:L('this kind of distribution is not known','未知的分布类型'),number:L('a number is missing','缺少数值'),geomSd:L('the geometric standard deviation must be positive','几何标准差必须为正数'),sd:L('the standard deviation must be 0 or more','标准差不能为负'),order:L('the limits are in the wrong order','上下限顺序有误')})[f.reason]||'';
 export function say(message){
   if(ui.language!=='zh')return message;
   for(const [pattern,text] of zh)if(pattern.test(message))return message.replace(pattern,text);

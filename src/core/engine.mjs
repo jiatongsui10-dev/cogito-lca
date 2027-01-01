@@ -2,6 +2,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {invalid} from './errors.mjs';
 import {scope} from './formula.mjs';
 import {Matrix} from './solver.mjs';
+import {uncertaintyFault} from './checks.mjs';
 import {normalised,subject,loop} from './analysis.mjs';
 
 export const allocations=['DEFAULT','NONE','PHYSICAL','ECONOMIC','CAUSAL'];
@@ -612,15 +613,20 @@ export class Engine{
     const plain=this.calculate(args),still=this.results.get(plain.id),usable=new Set(plain.impacts.filter(i=>i.amount!==null).map(i=>i.id));this.results.delete(plain.id);
     if(!usable.size&&!plain.costs)throw invalid(plain.method?'No impact category of this method has a result':'Choose an impact method');
     const first=this.build(args),categories=this.factors(args.method,first,random).categories.filter(c=>usable.has(c.id)),seen=new Set(),used=new Set();
-    const count=list=>(list||[]).filter(distributed).length;
+    // A distribution with impossible limits has no effect. openLCA does not mention it, here the result names it.
+    const unusable=[],count=(list,owner)=>(list||[]).filter(x=>{
+      if(!distributed(x))return false;const f=uncertaintyFault(x.uncertainty);if(!f||f.reason==='geomSd'&&x.uncertainty.geomSd<0)return true;
+      unusable.push({...(owner&&{owner:{type:owner.type||'Process',id:owner['@id'],name:owner.name}}),at:x.name||this.object('Flow',x.flow?.['@id'])?.name||'?',...f});return false;
+    }).length;
     const walk=b=>b.nodes.reduce((s,n)=>{
       if(seen.has(n.process))return s;seen.add(n.process);
       if(n.inner)return s+walk(n.inner);
       if(n.type!=='Process')return s;
-      const p=this.object('Process',n.process);return s+count(p.exchanges)+count(p.parameters);
+      const p=this.object('Process',n.process);return s+count(p.exchanges,p)+count(p.parameters,p);
     },0);
     for(const list of first.bio)for(const x of list)used.add(x.flow);
-    const uncertain=walk(first)+count(this.cache.get('#globals'))+count([...first.redefs.values()])+categories.reduce((s,c)=>s+[...c.uncertain].filter(id=>used.has(id)).length,0);
+    const uncertain=walk(first)+count(this.cache.get('#globals'))+count([...first.redefs.values()])+categories.reduce((s,c)=>{const o=this.object('ImpactCategory',c.id),by={'@id':c.id,name:c.name,type:'ImpactCategory'};return s+count(o.parameters,by)+count((o.impactFactors||[]).filter(f=>used.has(f.flow?.['@id'])&&(!f.location?.['@id']||first.regional)),by);},0);
+    if(!uncertain&&unusable.length)throw invalid('No distribution in this system can be used. Check the database to see what is wrong with them');
     if(!uncertain)throw invalid('No exchange, parameter or impact factor in this system has an uncertainty distribution');
     const pins=[...new Set(args.pins||[])].slice(0,10).map(id=>first.nodes.findIndex(n=>n.process===id)).filter(j=>j>=0);
     // One row for each category, one for costs, and two for each pinned process: its direct value and the one with its supply chain.
@@ -661,7 +667,7 @@ export class Engine{
     }
     if(!done)throw halted;
     const failed=counts[0].failed;
-    return {runs:done,requested:runs,valid:done-failed-partial,partial,failed,problems:[...found.values()].map(({at,...p})=>p),...(raw&&{marks}),uncertain,seed:args.seed??1,revision:this.store.revision,pins:pins.map(j=>first.nodes[j].name),rows:rows.map(({k,pin,...r},i)=>{
+    return {runs:done,requested:runs,valid:done-failed-partial,partial,failed,problems:[...found.values()].map(({at,...p})=>p),...(raw&&{marks}),uncertain,...(unusable.length&&{unusable:unusable.slice(0,200)}),seed:args.seed??1,revision:this.store.revision,pins:pins.map(j=>first.nodes[j].name),rows:rows.map(({k,pin,...r},i)=>{
       const v=values[i].filter(x=>x!==null).sort((a,b)=>a-b),n=v.length,m=n?v.reduce((s,a)=>s+a,0)/n:null,at=q=>n?v[Math.round(q*(n-1))]:null;
       return {...r,status:!n?'failed':counts[i].partial||counts[i].failed?worse(r.status,'partial'):r.status,counts:counts[i],...(raw&&{values:values[i]}),histogram:histogram(v),mean:m,sd:n>1?Math.sqrt(v.reduce((s,a)=>s+(a-m)**2,0)/(n-1)):null,p5:at(.05),median:at(.5),p95:at(.95)};
     })};
