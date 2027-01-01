@@ -80,7 +80,6 @@ You can return at any time. **Import / export** writes `.zolca` and openLCA JSON
 - The Windows app and its installer are not signed yet, so Windows shows a SmartScreen warning.
 - A calculation keeps the network of the background database in memory. With ecoinvent, plan for 3 GB of free memory.
 - Attached files are written to `.zolca` and JSON-LD files only.
-- On one Windows laptop, the check of a database of the size of ecoinvent ended the calculation service in the desktop app in most attempts. No data was lost, and the cause is still being looked for.
 - Writing an openLCA library of 25,000 processes takes about 8 minutes.
 - The interface is in English and Chinese.
 - Comments and reviews of the Collaboration Server are not supported, and work with a running Collaboration Server has not been tested.

@@ -80,7 +80,6 @@
 - Windows 程序及其安装包尚未签名，Windows 会显示 SmartScreen 警告。
 - 计算时，背景数据库的网络保存在内存中。使用 ecoinvent 时请预留约 3 GB 可用内存。
 - 附件仅写入 `.zolca` 和 JSON-LD 文件。
-- 在一台 Windows 笔记本电脑上，桌面程序检查 ecoinvent 规模的数据库时，计算服务多数情况下会意外结束。数据没有丢失，原因仍在查找。
 - 将 25,000 个过程写为 openLCA 库约需 8 分钟。
 - 界面提供中文和英文。
 - 不支持 Collaboration Server 的评论和评审功能，也未与实际运行的 Collaboration Server 进行过测试。
