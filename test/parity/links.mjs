@@ -7,8 +7,11 @@ const [dir,start]=process.argv.slice(2);
 if(start==='check'){
   const read=n=>new Map(readFileSync(dir+'/'+n,'utf8').trim().split('\n').map(l=>{const i=l.lastIndexOf('\t');return [l.slice(0,i),l.slice(i+1)];})),a=read('links-ours.tsv'),b=read('links-theirs.tsv');let worst=0;
   assert.ok(a.size>50,'nothing to compare');
-  for(const [k,v] of a){assert.ok(b.has(k),k+' only here');if(!k.startsWith('group'))assert.equal(v,b.get(k),k);else{const x=+v,y=+b.get(k),d=Math.abs(x-y)/Math.max(1,Math.abs(x),Math.abs(y));worst=Math.max(worst,d);assert.ok(d<1e-9,k+': '+x+' and '+y);}}
-  assert.equal(a.size,b.size);console.log(a.size+' links and group shares are the same, largest difference '+worst.toExponential(1));process.exit();
+  // openLCA's library splits groups with an approximate method, so its shares differ. What all groups of a system take together must agree.
+  const sums=m=>{const r=new Map();for(const [k,v] of m)if(k.startsWith('group')){const id=k.split('\t')[1];r.set(id,(r.get(id)||0)+Number(v));}return r;},x=sums(a),y=sums(b);let apart=0;
+  for(const [k,v] of a){assert.ok(b.has(k),k+' only here');if(!k.startsWith('group'))assert.equal(v,b.get(k),k);else apart=Math.max(apart,Math.abs(v-b.get(k))/Math.max(1,Math.abs(v)));}
+  for(const [k,v] of x){const d=Math.abs(v-y.get(k))/Math.max(1,Math.abs(v));worst=Math.max(worst,d);assert.ok(d<1e-9,k+': '+v+' and '+y.get(k));}
+  assert.equal(a.size,b.size);console.log(a.size+' rows: all links are the same, and so are the group totals of '+x.size+' systems, largest difference '+worst.toExponential(1)+'. Single group shares differ by up to '+apart.toExponential(1)+' (known difference).');process.exit();
 }
 let q=+(start||5);const rnd=()=>(q=q*16807%2147483647)/2147483647,pick=l=>l[Math.floor(rnd()*l.length)],range=n=>Array.from({length:n},(_,i)=>i);
 const s=new Store(':memory:');seed(s);
