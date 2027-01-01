@@ -60,6 +60,25 @@ openLCA writes the distributions of a library into files, but its own reader doe
 - A parameter range ends exactly at the given last value.
 - A model moved to a database with other units keeps its uncertainties. Before, they were dropped for amounts whose unit changed.
 
+### Corrected after 0.18.0
+
+Earlier versions showed these results as complete, or showed a number where there is none. Repeat the calculation if one of them fits your model:
+
+| What was wrong | What happens now |
+|---|---|
+| A parameter set or scenario names a parameter that no longer exists, for example after it was renamed. The value had no effect and nothing said so | The result is incomplete and names the parameter |
+| A loop needs more of its own products than it makes. The equations still have a solution, often a plausible one with the wrong sign | No result. The message names the processes |
+| An amount, an impact factor or an allocation factor has no value | It still counts as 0, and the result is incomplete |
+| A conversion factor of 0 counted as 1 | The calculation stops and names the flow |
+| A price has no usable currency | The costs are incomplete, the impacts are not affected |
+| An incomplete result saved as a process, result, EPD or scenario lost its mark | The mark and its reasons are saved with it, and every model that uses it is incomplete too. Data sets saved earlier carry no mark, so save them again |
+| A formula with `random()` did not follow the seed of a simulation | The same seed gives the same runs. A single calculation warns that its result changes each time |
+| Another program changed the open database. The next calculation used the old data | The new data are used |
+| A random draw too large for a number counted as 0 | The run counts as failed |
+| The sensitivity list showed a parameter with the value 0 as one without influence | It shows no influence value, because a share of 0 moves nothing |
+
+Exported workbooks now name the version of the program, the database and its version. A loop that contains a credit is not judged, because a credit can make up for the need.
+
 ### Corrected in 0.17.4
 
 These faults of 0.17.3 and earlier can concern results you already have:
@@ -75,6 +94,7 @@ These faults of 0.17.3 and earlier can concern results you already have:
 - **Regionalised, with processes that have no place:** openLCA can drop the place of other processes, depending on their order. This program keeps it.
 - **Several possible suppliers and none chosen:** openLCA takes any of them. This program takes one from the same place and shows a warning.
 - **A process names a supplier that is gone:** this program reports it and uses no other one.
+- **A loop that needs more than it makes:** openLCA shows the solution of the equations. This program shows none and names the processes.
 - **Analysis groups:** shares are exact here. `olca-core` 2.7.1 uses an approximate method.
 - **Factors from a map:** openLCA leaves out shapes whose outline crosses itself. This program repairs them and says so.
 
@@ -88,7 +108,15 @@ These faults of 0.17.3 and earlier can concern results you already have:
 
 ## Repeat the checks
 
-The comparisons are in the folder `test` of the source code. `npm test` runs the program's own tests. `test/parity` compares with `olca-core`, including the 100 models (`test/parity/hundred.mjs`) and a whole database of your own, such as ecoinvent (`test/parity/database.mjs`). All test data in the repository are generated, so no licensed data are needed.
+`npm run accept` runs all checks of the source code and ends with one of three answers. It needs about five minutes.
+
+- `VERIFIED`: everything that is required ran and passed.
+- `NOT VERIFIED`: something failed.
+- `INCONCLUSIVE`: nothing failed, but something required did not run, for example because openLCA's library is missing (`node converter/build.mjs` gets it).
+
+Required are the program's own tests, ten comparisons with `olca-core`, and a test of the tests: 20 deliberate faults are put into copies of the program, and the tests must notice each of them. Among the tests are laws that hold for every correct program. For example, 150 random models must equal a solution in exact fractions, in every unit and order. The checks run with temporary databases, and your own data are compared before and after. `--database=<file.sqlite>` also calculates a copy of a real database, `--window` adds the tests in a browser. The report is in `acceptance/last/report.md`. An installer can be built only from a state of the program that ended with `VERIFIED`.
+
+The single comparisons are in the folder `test` of the source code. `npm test` runs the program's own tests. `test/parity` compares with `olca-core`, including the 100 models (`test/parity/hundred.mjs`) and a whole database of your own, such as ecoinvent (`test/parity/database.mjs`). All test data in the repository are generated, so no licensed data are needed.
 
 ## What to report in a study
 
